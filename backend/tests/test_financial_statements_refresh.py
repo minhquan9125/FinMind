@@ -1,7 +1,7 @@
 """BCTC refresh job, fully offline: fake Vietcap capture, fake Vietstock catalog and downloads,
 throwaway database on the test cluster 127.0.0.1:15434 (never production 15433)."""
 import asyncio
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from decimal import Decimal
 import hashlib
 import json
@@ -19,6 +19,46 @@ from pypdf import PdfWriter
 from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 
 from backend.scripts import refresh_financial_statements as job
+
+
+def test_report_inputs_includes_cash_flow_with_independent_quarter_basis():
+    records = []
+    for year in (2025, 2026):
+        for quarter in range(1, 5):
+            period = f'{year}-Q{quarter}'
+            records.extend((
+                dict(period_code=period, section='INCOME_STATEMENT', code='NET_REVENUE', value='25'),
+                dict(period_code=period, section='CASH_FLOW', code='CASH_FLOW_OPERATING', value=str(quarter * 10)),
+            ))
+        records.extend((
+            dict(period_code=f'{year}-YEAR', section='INCOME_STATEMENT', code='NET_REVENUE', value='100'),
+            dict(period_code=f'{year}-YEAR', section='CASH_FLOW', code='CASH_FLOW_OPERATING', value='40'),
+        ))
+    result = job.report_inputs(records, 'TECH')['2026-Q3']
+    assert result['values']['CASH_FLOW_OPERATING'] == Decimal('30')
+    assert result['prior_values']['CASH_FLOW_OPERATING'] == Decimal('30')
+    assert result['quarter_basis'] == 'STANDALONE_QUARTER'
+    assert result['cash_flow_quarter_basis'] == 'UNKNOWN'
+
+
+def test_cash_flow_conclusion_requires_its_own_value_unit_and_period_basis():
+    base = dict(status='VERIFIED', unit_status='VERIFIED', statement_scope='CONSOLIDATED',
+                period_basis='STANDALONE_QUARTER', comparison_basis='AS_REPORTED',
+                fiscal_label_convention='CALENDAR', fiscal_year_end='12-31',
+                period_start=date(2025, 7, 1), period_end=date(2025, 9, 30),
+                reason_codes=[], evidence=[],
+                checks={'CASH_FLOW_OPERATING': {'result': 'NOT_FOUND'},
+                        'period_basis_by_section': {'CASH_FLOW': 'UNKNOWN'}, 'comparison': {}})
+    missing = job.conclusion_for_section(base, 'CASH_FLOW')
+    assert missing['status'] == 'PARTIAL'
+    assert missing['period_basis'] == 'UNKNOWN'
+    found = {**base, 'evidence': [{'metric': 'CASH_FLOW_OPERATING', 'page': 12}],
+             'checks': {'CASH_FLOW_OPERATING': {'result': 'FOUND', 'unit_matches_page': True},
+                        'period_basis_by_section': {'CASH_FLOW': 'STANDALONE_QUARTER'},
+                        'comparison': {'CASH_FLOW_OPERATING': 'AS_REPORTED'}}}
+    assert job.conclusion_for_section(found, 'CASH_FLOW')['status'] == 'VERIFIED'
+    bad = {**found, 'checks': {**found['checks'], 'CASH_FLOW_OPERATING': {'result': 'MISMATCH'}}}
+    assert job.conclusion_for_section(bad, 'CASH_FLOW')['status'] == 'MISMATCH'
 from backend.src.financial import exact_json, mapping
 from backend.src.financial import verification_store as store
 from backend.tests.financial_db_fixture import create_financial_db, drop_financial_db

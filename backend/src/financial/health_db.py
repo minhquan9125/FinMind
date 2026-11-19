@@ -16,7 +16,8 @@ SELECT c.symbol, c.industry_type, m.section, m.code, p.period_code, o.value, o.u
        s.name AS source_name, rp.source_uri, rp.sha256, s.approval_status, l.report_id, l.report_version,
        l.restated_from_id, v.status AS v_status, v.unit AS v_unit, v.unit_status, v.statement_scope AS v_scope,
        v.period_basis, v.period_start, v.period_end, v.fiscal_year_end, v.fiscal_label_convention,
-       v.comparison_basis
+       v.comparison_basis, v.checks::text AS v_checks, v.evidence::text AS v_evidence,
+       d.title AS source_document_title, d.source_url AS source_document_url
 FROM latest l
 JOIN companies c ON c.company_id = l.company_id
 JOIN reporting_periods p ON p.period_id = l.period_id
@@ -27,6 +28,7 @@ LEFT JOIN ingestion_jobs j ON j.job_id = l.job_id
 LEFT JOIN sources s ON s.source_id = j.source_id
 LEFT JOIN LATERAL (SELECT * FROM financial_report_verifications v WHERE v.report_id = l.report_id
                    ORDER BY v.verified_at DESC, v.verification_id DESC LIMIT 1) v ON true
+LEFT JOIN documents d ON d.document_id = v.document_id
 WHERE l.report_version = l.top_version AND ($2::text[] IS NULL OR m.code = ANY($2::text[]))
 ORDER BY c.symbol, p.period_code, m.code
 """
@@ -34,6 +36,17 @@ ORDER BY c.symbol, p.period_code, m.code
 
 def _loads(text):
     return json.loads(text, parse_float=Decimal, parse_int=Decimal)
+
+
+def _source_page(evidence, code):
+    if isinstance(evidence, str):
+        evidence = _loads(evidence)
+    for item in evidence or []:
+        if isinstance(item, dict) and item.get('metric') == code:
+            page = item.get('page')
+            if isinstance(page, (int, Decimal)) and not isinstance(page, bool) and page > 0 and page == int(page):
+                return int(page)
+    return None
 
 
 def _payload_value(payload, locator, period_code):
@@ -49,7 +62,40 @@ def _payload_value(payload, locator, period_code):
 
 def _merge(row, locator):
     """Copy each verification field into the locator only when its own check passed."""
+    if row['section'] == 'CASH_FLOW':
+        for key in ('unit_status', 'statement_scope', 'period_basis', 'comparison_basis',
+                    'reported_comparison_basis', 'fiscal_label_convention', 'fiscal_year_end',
+                    'period_start', 'period_end'):
+            locator.pop(key, None)
     if row['v_status'] is None or row['v_status'] == 'MISMATCH':
+        return
+    checks = (_loads(row['v_checks']) if isinstance(row['v_checks'], str) else row['v_checks']) or {}
+    metric_comparison = (checks.get('comparison') or {}).get(row['code'], row['comparison_basis'])
+    if metric_comparison == 'RESTATED':
+        locator['reported_comparison_basis'] = 'RESTATED'
+    if row['section'] == 'CASH_FLOW':
+        evidence = (_loads(row['v_evidence']) if isinstance(row['v_evidence'], str) else row['v_evidence']) or []
+        own = checks.get(row['code']) or {}
+        if (own.get('result') != 'FOUND' or not own.get('unit_matches_page')
+                or not any(e.get('metric') == row['code'] and e.get('page') for e in evidence
+                           if isinstance(e, dict))):
+            return
+        basis = (checks.get('period_basis_by_section') or {}).get('CASH_FLOW')
+        if row['unit_status'] == 'VERIFIED':
+            locator['unit_status'] = 'VERIFIED'
+        if row['v_scope'] not in (None, 'UNKNOWN'):
+            locator['statement_scope'] = row['v_scope']
+        if basis in _PERIOD_BASIS:
+            locator['period_basis'] = _PERIOD_BASIS[basis]
+        if metric_comparison == 'AS_REPORTED':
+            locator['comparison_basis'] = metric_comparison
+        if row['fiscal_label_convention'] not in (None, 'UNKNOWN'):
+            locator['fiscal_label_convention'] = row['fiscal_label_convention']
+            if row['fiscal_year_end']:
+                locator['fiscal_year_end'] = row['fiscal_year_end']
+        for key in ('period_start', 'period_end'):
+            if row[key] is not None:
+                locator[key] = row[key].isoformat()
         return
     # the unit check covers money only, never ratio units
     if row['unit_status'] == 'VERIFIED' and row['section'] != 'RATIO':
@@ -61,8 +107,8 @@ def _merge(row, locator):
     elif row['period_basis'] in _PERIOD_BASIS:
         locator['period_basis'] = _PERIOD_BASIS[row['period_basis']]
     # A restated prior period is not comparable: leave the basis unknown so the pair is never compared.
-    if row['comparison_basis'] not in (None, 'UNKNOWN', 'RESTATED'):
-        locator['comparison_basis'] = row['comparison_basis']
+    if metric_comparison not in (None, 'UNKNOWN', 'RESTATED'):
+        locator['comparison_basis'] = metric_comparison
     if row['fiscal_label_convention'] not in (None, 'UNKNOWN'):
         locator['fiscal_label_convention'] = row['fiscal_label_convention']
         if row['fiscal_year_end']:
@@ -89,6 +135,7 @@ async def fetch_health_records(conn, symbols: list[str], *, metric_codes: list[s
         pid = row['payload_id']
         value = _payload_value(payloads.get(pid), locator, row['period_code'])
         _merge(row, locator)
+        source_page = _source_page(row['v_evidence'], row['code']) if row['v_status'] != 'MISMATCH' else None
         unit, currency = row['unit'], row['currency']
         if locator.get('unit_status') == 'VERIFIED' and row['section'] != 'RATIO' and row['unit'] != 'VND_PER_SHARE':
             unit = row['v_unit'] or 'VND'
@@ -100,6 +147,9 @@ async def fetch_health_records(conn, symbols: list[str], *, metric_codes: list[s
             # ids as text: the calculator's provenance check requires strings, and asyncpg returns UUID objects
             observation_id=_id(row['observation_id']), payload_id=_id(pid), source_name=row['source_name'],
             source_uri=row['source_uri'], sha256=row['sha256'], approval_status=row['approval_status'],
+            source_document_title=row['source_document_title'] if source_page is not None else None,
+            source_document_url=row['source_document_url'] if source_page is not None else None,
+            source_page=source_page,
             report_id=_id(row['report_id']), report_version=row['report_version'],
             restated_from_id=_id(row['restated_from_id'])))
     return records
