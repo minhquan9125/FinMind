@@ -5,6 +5,7 @@ pydantic>=2.9.2
 pydantic-settings>=2.5.2
 asyncpg>=0.30.0
 python-dotenv>=1.0.0
+cryptography>=43
 sqlalchemy[asyncio]>=2.0.0
 pgvector>=0.3.4
 pypdf>=5,<7
@@ -26,3 +27,4 @@ scikit-learn==1.9.1
 joblib==1.6.0
 
 jsonschema==4.26.0
+openpyxl>=3.1

@@ -26,6 +26,18 @@ def test_default_style_adds_vnd_and_hides_source_cautions():
     assert result['presentation']['unit_annotations'][0]['source_unit_verified'] is False
 
 
+def test_ratio_without_source_percent_unit_is_not_silently_multiplied_or_labelled():
+    ev={'e1':{'passage':'VCB | năm 2025\nTỷ suất lợi nhuận trên tài sản (ROA): 0.009991'}}
+    draft={'claims':[{'text':'ROA được ghi nhận là 0.009991.','evidence_ids':['e1']}],
+           'citations':[{'evidence_id':'e1','citation_number':1}],'cautions':[]}
+    result=presentation.present_answer(draft,ev,{'source_type':'BCTC','metric_code':'ROA'})
+    assert '0,009991' in result['draft']
+    assert result['claims']==draft['claims']
+    assert ev['e1']['passage'].endswith('0.009991')
+    assert 'chưa tự quy đổi' in result['draft']
+    assert '1.00%' not in result['draft']
+
+
 @pytest.mark.parametrize('unit', ['triệu VND', 'tỷ VND', 'VND', 'USD', 'triệu USD'])
 def test_explicit_source_unit_preserved_without_conversion(unit):
     ev = evidence()
@@ -70,7 +82,8 @@ def test_user_debt_example_keeps_number_and_citation():
     scope = {'source_type': 'BCTC', 'metric_code': 'TOTAL_LIABILITIES'}
     draft = validate_grounded(payload(text, quote), ev, scope)
     result = presentation.present_answer(draft, ev, scope)
-    assert result['draft'] == text[:-1]+' VND. [1]'
+    # same value, written with Vietnamese separators
+    assert result['draft'] == 'Tổng nợ phải trả của FPT tại cuối quý 1/2026 là 28.464.058.214.856 VND. [1]'
 
 
 def test_news_and_unknown_metrics_do_not_get_assumed_currency():
@@ -121,3 +134,13 @@ def test_caution_only_model_output_cannot_become_a_blank_successful_answer():
     output = asyncio.run(complete_retrieval('Tiền FPT?', result, provider=Provider()))
     assert output['answering']['status'] != 'DRAFT_READY'
     assert output['answering']['message']
+
+
+def test_source_numbers_are_written_the_vietnamese_way_without_changing_value():
+    from src.b1_answering.application.presentation import vietnamese_number
+    assert vietnamese_number('35,197,940.00') == '35.197.940'
+    assert vietnamese_number('3.071.970.196,00') == '3.071.970.196'
+    assert vietnamese_number('1,234,567.5') == '1.234.567,5'
+    assert vietnamese_number('0.1673') == '0,1673'
+    assert vietnamese_number('1.474') == '1.474'      # ambiguous: left as written
+    assert vietnamese_number('2025') == '2025'

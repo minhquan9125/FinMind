@@ -66,13 +66,8 @@ dist-ssr/
 .DS_Store
 Thumbs.db
 
-# Downloaded/generated company-report artifacts (keep scripts and manifests tracked)
-outputs/docker-backup-*/
-outputs/vps-backup-*/
-outputs/admin-ingestion/
-outputs/wbs16-jobs/
-outputs/ocr-ai-demo/
-outputs/tools/
+# Generated outputs and downloaded company-report artifacts
+outputs/
 *.dump
 .runtime-gpu/
 .runtime-contract/
@@ -83,6 +78,8 @@ data/references/vietstock/annual_reports/searchable/
 data/references/vietstock/annual_reports/extracted/
 data/references/vietstock/annual_reports/ocr_standard/**/.cache/
 data/references/vietstock/annual_reports/ocr_standard/**/work/
+/data_pipeline/ScrapersOHLCV/pip/cache/
+/data_pipeline/ScrapersOHLCV/data/runtime/
 /.drive-token.json
 /.drive-client-secret.json
 /finmind-ocr-drive-*/
@@ -91,7 +88,7 @@ data/references/vietstock/annual_reports/ocr_standard/**/work/
 /tmp/codex-backup-demo-safe-20260930/
 /tmp/codex-backup-demo-safe2/
 /tmp/codex-backup-sanitized/
-/tmp/codex-backup-demo-safe-20260930.tar
-/tmp/codex-backup-demo-safe-20260930/
-/tmp/codex-backup-demo-safe2/
-/tmp/codex-backup-sanitized/
+
+# Frontend build plugins are source code, not generated build output.
+!frontend/build/
+!frontend/build/**

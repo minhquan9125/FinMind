@@ -103,7 +103,7 @@ def test_live_service_sends_natural_prompt_and_accepts_rewording():
     out = asyncio.run(complete_retrieval('Tiền FPT quý 2/2026?', copy.deepcopy(result), provider=Provider()))
     assert out['answering']['status'] == 'DRAFT_READY'
     manifest = out['answering']['manifest']
-    assert manifest['prompt_version'] == 'b1-grounded-v8'
+    assert manifest['prompt_version'] == 'b1-grounded-v11'
     assert not manifest['components']['extractive_claim_check']
     assert not manifest['components']['b3_answer_verification']
     assert out['answering']['budget']['calls_used'] == 1
@@ -186,6 +186,22 @@ def test_unlabelled_claims_are_still_bulleted():
     assert draft == '• Nợ phải trả trên tổng tài sản của FPT là 41,54%. [1]'
 
 
+@pytest.mark.parametrize('text', ['Giá:', 'Xu hướng giá: ', 'Tin tức: [1]', '• [1]', 'Nhận định tổng hợp: ...'])
+def test_heading_only_claim_cannot_become_a_citation_only_answer(text):
+    with pytest.raises(CitationError, match='UNSUPPORTED_CLAIM'):
+        grounded.validate_grounded(payload(text=text), evidence(), {'source_type': 'MARKET_ANALYSIS'})
+
+
+def test_empty_analysis_sections_are_dropped_but_supported_content_is_preserved():
+    bad = payload(text='Giá:')['claims'][0]
+    good = payload()['claims'][0]
+    result = grounded.validate_grounded({'claims': [bad, good]}, evidence(), {'source_type': 'MARKET_ANALYSIS'})
+    assert result['claims'] == [good]
+    assert TEXT in result['draft']
+    assert 'Giá:' not in result['draft']
+    assert len(result['citations']) == 1
+
+
 def test_analysis_prompt_asks_for_plain_language_and_group_labels():
     from src.b1_answering.core.policy import Limits
     ev = {'h': dict(evidence_id='h', source_id='s', chunk_id='c', source_sha256='a'*64,
@@ -193,6 +209,25 @@ def test_analysis_prompt_asks_for_plain_language_and_group_labels():
     text = grounded.build_grounded_request('phân tích fpt', ev, Limits.load(),
                                            {'source_type': 'MARKET_ANALYSIS'})['systemInstruction']['parts'][0]['text']
     assert 'người không chuyên' in text and '"Xu hướng giá:' in text
+
+
+@pytest.mark.parametrize('company',['BID','CMG','CTG','ELC','FPT','ICT','ITD','MBB','TCB','VCB'])
+def test_default_analysis_is_short_but_explicit_details_remain_available(company):
+    scope={'source_type':'MARKET_ANALYSIS'}
+    short=grounded.build_grounded_request(f'phân tích {company}',evidence(),Limits.load(),scope)
+    full=grounded.build_grounded_request(f'phân tích chi tiết {company}',evidence(),Limits.load(),scope)
+    claims=lambda request:request['generationConfig']['responseJsonSchema']['properties']['claims']
+    assert claims(short)['maxItems']==4
+    assert claims(short)['items']['properties']['text']['maxLength']==600
+    assert claims(full)['maxItems']==12
+    prompt=short['systemInstruction']['parts'][0]['text']
+    assert 'chỉ 2–3 số liệu chính' in prompt
+    assert 'doanh thu và lợi nhuận so với cùng kỳ năm trước' in prompt
+    assert 'Bắt buộc kết thúc' in prompt and 'Nhận định tổng hợp:' in prompt
+    assert 'lý do phân loại xu hướng' in prompt
+    assert 'không phải nguyên nhân kinh tế' in prompt
+    assert 'Các ý số liệu dài tối đa 240 ký tự' in prompt
+    assert 'trả lời chi tiết theo các nhóm' not in prompt
 
 
 @pytest.mark.parametrize('claim,source', [('19.150 VND', '19,150 VND'), ('19,150 VND', '19.150 VND'),

@@ -13,6 +13,7 @@ import unicodedata
 from .adapters import AdapterResult, MockContentAdapter, MockGraphAdapter
 from .schemas import RouterOutput, RouterScope, RouterTask
 from ..input_normalization import normalize_user_text
+from ..conversation_actions import is_list_followup
 from .intent_policy import (
     contains, resolve_intent, EVENT_TERMS, MARKET_TERMS, KNOWLEDGE_TERMS,
     GRAPH_TERMS, PROFILE_TERMS, CONTENT_TERMS, MARKET_ANALYSIS_TERMS,
@@ -58,6 +59,10 @@ def personnel_filters(text: str) -> dict:
             break
     if not result and re.search(r"\b(?:hdqt|hoi dong quan tri)\b", text):
         result.update(position_code="BOARD", relation_types=["HOLDS_ROLE"])
+    if not result and re.search(r'\bban dieu hanh\b',text):
+        result.update(position_code='EXECUTIVE_BOARD',relation_types=['HOLDS_ROLE'])
+    if not result and re.search(r'\b(?:ban lanh dao|nhan su|nhung nguoi giu chuc vu)\b',text):
+        result.update(relation_types=['HOLDS_ROLE'])
     for stage, relation, pattern in events:
         if re.search(rf"\b(?:{pattern})\b", text):
             result.update(event_type=stage, relation_types=[relation])
@@ -69,10 +74,15 @@ def personnel_filters(text: str) -> dict:
     if not result.get('relation_types'):
         for pattern, relation in ((r'co dong|so huu|cam nhieu co phieu', 'OWNS_SHARES'),
                                   (r'cong ty con', 'HAS_SUBSIDIARY'),
-                                  (r'cong ty lien ket', 'HAS_ASSOCIATE')):
+                                  (r'cong ty lien ket', 'HAS_ASSOCIATE'),
+                                  (r'cong ty me', 'HAS_SUBSIDIARY'),
+                                  (r'doi tac|hop tac|bat tay', 'COOPERATES_WITH')):
             if re.search(rf'\b(?:{pattern})\b', text):
                 result['relation_types'] = [relation]
                 break
+    if result.get('relation_types') == ['HAS_SUBSIDIARY'] and re.search(
+            r'\bcong ty me\b|\bla cong ty con cua\b', text):
+        result['relation_direction'] = 'INCOMING'
     return result
 
 
@@ -81,6 +91,9 @@ def position_matches(position, requested, code=None):
     code = code or personnel_filters(norm).get('position_code')
     if requested == 'BOARD':
         return code in {'BOARD', 'BOARD_CHAIR', 'DEPUTY_BOARD_CHAIR', 'BOARD_MEMBER'}
+    if requested == 'EXECUTIVE_BOARD':
+        return bool(code in {'CEO','DEPUTY_CEO','CFO','CHIEF_ACCOUNTANT','EXECUTIVE_BOARD'}
+                    or re.search(r'\b(?:tong giam doc|giam doc|ke toan truong|ban dieu hanh)\b',norm))
     return not requested or code == requested
 
 
@@ -257,6 +270,7 @@ class SessionScope:
     position_code: str | None = None
     event_type: str | None = None
     relation_types: tuple[str, ...] = ()
+    relation_direction: str | None = None
 
 
 @dataclass(frozen=True)
@@ -276,7 +290,8 @@ DEFAULT_COMPANIES = {
     "bid": ("BID",), "bidv": ("BID",),
     "ctg": ("CTG",), "vietinbank": ("CTG",),
     "tcb": ("TCB",), "techcombank": ("TCB",),
-    "cmg": ("CMG",), "cmc": ("CMG",), "elc": ("ELC",), "ssi": ("SSI",),
+    "cmg": ("CMG",), "cmc": ("CMG",), "elc": ("ELC",), "elcom": ("ELC",),
+    "ctin": ("ICT",), "mb": ("MBB",), "ssi": ("SSI",),
     "hpg": ("HPG",), "hoa phat": ("HPG",),
     "mwg": ("MWG",), "the gioi di dong": ("MWG",), "bach hoa xanh": ("MWG",),
     "vnm": ("VNM",), "vinamilk": ("VNM",),
@@ -298,6 +313,10 @@ NON_COMPANY_CODES = {
     "BCTC", "BCTN", "CEO", "CFO", "CTCP", "HNX", "HOSE", "UPCOM", "TTCK", "VNI",
     "DCA", "ETF", "EPS", "ROE", "ROA", "RSI", "MACD", "GDP", "LNST", "LNTT",
     "VCSH", "VNINDEX", "VN", "INDEX", "FOMO", "FUD", "ATO", "ATC",
+    # Place names and banking terms written in capitals in news ("chi nhánh TP.HCM", "máy ATM", "cho vay SME").
+    "TPHCM", "ATM", "SME", "NHNN", "CPI", "FDI", "IPO", "ESG", "NIM", "NPL", "CASA",
+    "ATM", "PGD", "SWIFT", "VSDC", "ESG", "SME", "AI", "CNTT",
+    "CRM", "UBCK", "UBCKNN", "BLQ", "CBTT", "HDQT", "NQ", "III",
 }
 
 METRICS = {
@@ -351,8 +370,7 @@ class ScopeResolver:
             raise ValueError("question must be a nonempty string")
         normalized = _normalize(question)
         today = self.reference_date or datetime.now(timezone(timedelta(hours=7))).date()
-        list_followup = bool(re.fullmatch(
-            r"(?:co the )?(?:liet ke|ke|cho xem danh sach)(?: ra)?(?: khong| xem)?", normalized))
+        list_followup = is_list_followup(question)
         if list_followup and context and context.confirmed and context.topic and context.operation and context.route_hint:
             if context.ambiguous_companies:
                 return self._clarify(question, RouterScope(), ("companies",), "AMBIGUOUS_CONTEXT",
@@ -375,15 +393,17 @@ class ScopeResolver:
                     return self._clarify(question, RouterScope(), ("companies",),
                                          "AMBIGUOUS_COMPANY", "Tên này chỉ nhiều công ty. Bạn muốn hỏi công ty nào?")
                 candidate_hits.extend((match.start(), company_id) for company_id in company_ids)
-        for ticker_match in re.finditer(r"(?<![A-Za-z0-9])[A-Z][A-Z0-9]{2,4}(?![A-Za-z0-9])", question):
+        from ..input_normalization import company_token_text
+        for ticker_match in re.finditer(r"(?<![A-Za-z0-9])[A-Z][A-Z0-9]{2,4}(?![A-Za-z0-9])", company_token_text(question)):
             ticker = ticker_match.group(0)
             if (ticker not in NON_COMPANY_CODES and len(ticker) == 3
                     and ticker.lower() not in TICKER_STOP_WORDS
                     and _normalize(ticker) == ticker.lower()):
                 candidate_hits.append((ticker_match.start(), ticker))
         # Unknown lower-case symbols are accepted only in explicit ticker syntax.
-        for match in re.finditer(r"\b(?:ma|co phieu)\s+([a-z]{3})\b", normalized):
-            token = match.group(1)
+        # Preserve the marker's accent: "mà nếu" is not "mã NEU".
+        for match in re.finditer(r"\b(?:mã|ma|cổ phiếu|co phieu)\s+([a-z]{3})\b", question, re.I):
+            token = match.group(1).lower()
             if token not in TICKER_STOP_WORDS and token.upper() not in NON_COMPANY_CODES:
                 candidate_hits.append((match.start(1), token.upper()))
         companies = list(dict.fromkeys(company for _, company in sorted(candidate_hits)))
@@ -442,7 +462,8 @@ class ScopeResolver:
         explicit_reference = bool(re.search(
             r"\b(?:con|vay|cung ky|cong ty do|luc nay|no|con nay|ma nay|ben do|ong ay|ma do)\b", normalized,
         ))
-        bare_followup = bool(re.fullmatch(r"con\s+\w+(?:\s+\w+)?", normalized)) and bool(companies)
+        from ..followup_scope import company_continuation
+        bare_followup = company_continuation(question,companies,self.company_registry)
         if bare_followup and context and context.confirmed and context.topic and context.route_hint:
             scope = RouterScope(**{
                 key: list(getattr(context, key)) if isinstance(getattr(context, key), tuple) else getattr(context, key)
@@ -461,7 +482,9 @@ class ScopeResolver:
             if not companies and len(context.companies) == 1:
                 companies = list(context.companies)
             if explicit_reference:
-                if not periods:
+                graph_from_market = (contains(normalized, GRAPH_TERMS)
+                    and context.source_type in ('PRICE', 'MARKET_ANALYSIS'))
+                if not periods and not graph_from_market:
                     periods = list(context.periods)
                 new_operation = contains(normalized, GRAPH_TERMS + PROFILE_TERMS + CONTENT_TERMS
                                          + MARKET_ANALYSIS_TERMS + KNOWLEDGE_TERMS)
@@ -521,7 +544,7 @@ class ScopeResolver:
             if context and not context.companies and context.topic and context.route_hint:
                 intent = RetrievalIntent(context.route_hint, context.topic)
                 metric = context.metric_code
-                personnel = {k: getattr(context, k) for k in ("person_name", "position_code", "event_type", "relation_types")}
+                personnel = {k: getattr(context, k) for k in ("person_name", "position_code", "event_type", "relation_types", "relation_direction")}
             else:
                 intent = RetrievalIntent("VECTOR", "COMPANY_PROFILE")
         inherit_operation = (context and context.confirmed and explicit_reference and not independent_scope
@@ -532,7 +555,7 @@ class ScopeResolver:
         if inherit_operation:
             from .intent_policy import RetrievalIntent
             intent = RetrievalIntent(context.route_hint, context.topic, not context.companies)
-            personnel = {k: getattr(context, k) for k in ("person_name", "position_code", "event_type", "relation_types")}
+            personnel = {k: getattr(context, k) for k in ("person_name", "position_code", "event_type", "relation_types", "relation_direction")}
         if personnel.get("person_name"):
             from .intent_policy import RetrievalIntent
             intent = RetrievalIntent("GRAPH", "PERSON_LOOKUP", True)
@@ -542,10 +565,13 @@ class ScopeResolver:
                             topic=intent.topic, detected_industry=detected_industry,
                             entity_mentions=entity_mentions, **personnel,
                             **reporting_filters(normalized, periods, metric))
-        scope.source_type = ("COMPANY_PROFILE" if intent.topic == "COMPANY_PROFILE" else "BCTN" if contains(normalized, ("bctn", "bao cao thuong nien"))
+        from ..source_intent import generic_annual_report
+        annual_source=generic_annual_report(normalized)
+        scope.source_type = ("COMPANY_PROFILE" if intent.topic == "COMPANY_PROFILE" else "NEWS" if contains(normalized, ("tin tuc", "bai bao", "theo tin")) else "BCTN" if annual_source or contains(normalized, ("bctn", "bao cao thuong nien"))
                              else "PRICE" if metric == "STOCK_PRICE" else
                              "BCTN" if intent.route == "GRAPH" else "BCTC")
-        if inherit_operation and context.source_type and metric != "STOCK_PRICE":
+        if (inherit_operation and context.source_type and not annual_source and metric != "STOCK_PRICE"
+                and not contains(normalized, ("tin tuc", "bai bao", "theo tin", "bctn", "bao cao thuong nien", "bctc", "bao cao tai chinh"))):
             scope.source_type = context.source_type
         if context and context.confirmed and explicit_reference and not independent_scope and metric != "STOCK_PRICE" and not contains(
                 normalized, ("hop nhat", "rieng le", "cong ty me")):
@@ -660,6 +686,15 @@ class ExecutionResult:
     reason_code: str
     adapter_results: tuple[AdapterResult, ...] = ()
     execution_mode: str = "MOCK"
+
+    @property
+    def consolidation(self) -> dict[str, Any]:
+        from .evidence import consolidate
+        return consolidate(self.decision, self.adapter_results)
+
+    @property
+    def evidence(self) -> list[dict[str, Any]]:
+        return self.consolidation["evidence"]
 
 
 @dataclass(frozen=True)
@@ -870,7 +905,7 @@ class DecisionEngine:
                     if partials[-1].status != "OK":
                         break
                 failure = next((p for p in partials if p.status != "OK"), None)
-                result = failure or replace(partials[0],
+                result = replace(failure or partials[0],
                     data=tuple(row for p in partials for row in p.data),
                     evidence=tuple(row for p in partials for row in p.evidence))
             else:
@@ -881,10 +916,20 @@ class DecisionEngine:
                 break
         status = next((item.status for item in results if item.status != "OK"), "OK")
         reason = next((item.reason_code for item in results if item.status != "OK"), "MOCK_EXECUTION_OK")
+        from .evidence import consolidate
+        consolidated = consolidate(decision, tuple(results))
+        if status == "OK" and consolidated["rejected_evidence"]:
+            status = "INSUFFICIENT_EVIDENCE"
+            reason = "EVIDENCE_FILTERED"
+        if status == "OK" and consolidated["alignment_warnings"]:
+            status = "INSUFFICIENT_EVIDENCE"
+            reason = "CROSS_BRANCH_VERSION_UNVERIFIED"
         # Determine execution mode from adapter types
         from .adapters import MockGraphAdapter as _MockG, MockContentAdapter as _MockC
         live_adapters = not (isinstance(self.graph_adapter, _MockG) and isinstance(self.content_adapter, _MockC))
         mode = "LIVE" if live_adapters else "MOCK"
+        if status == "OK" and live_adapters:
+            reason = "LIVE_EXECUTION_OK"
         return ExecutionResult(decision, status, reason, tuple(results), execution_mode=mode)
 
     def shadow(

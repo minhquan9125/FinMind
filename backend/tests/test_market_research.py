@@ -38,6 +38,36 @@ class Repository:
         return {'symbol': symbol, 'articles': []}
 
 
+def test_independent_analysis_reads_start_together_and_keep_both_results():
+    async def check():
+        entered=set();both=asyncio.Event()
+        async def read(kind):
+            entered.add(kind)
+            if len(entered)==2:both.set()
+            await asyncio.wait_for(both.wait(),2)
+            return {'kind':kind}
+        market=MarketResearch(Repository(),services=lambda:(None,None),
+            trend_reader=lambda symbol:read('trend'),health_reader=lambda symbol:read('health'))
+        market._lookup=lambda scope,previous,trend,health:dict(trend=trend,health=health)
+        result=await market.lookup({'source_type':'MARKET_ANALYSIS','companies':['FPT']})
+        assert result=={'trend':{'kind':'trend'},'health':{'kind':'health'}}
+        assert 'analysis_issues'not in result
+    asyncio.run(check())
+
+
+def test_technical_only_analysis_does_not_read_unrequested_financial_health():
+    from unittest.mock import AsyncMock
+    trend=AsyncMock(return_value={'kind':'trend'})
+    health=AsyncMock(side_effect=AssertionError('BCTC health was not requested'))
+    market=MarketResearch(Repository(),services=lambda:(None,None),trend_reader=trend,health_reader=health)
+    market._lookup=lambda scope,previous,trend,health:dict(trend=trend,health=health)
+    result=asyncio.run(market.lookup({'source_type':'MARKET_ANALYSIS','companies':['FPT'],
+        '_market_request':{'focus':'TECHNICAL'}}))
+    assert result=={'trend':{'kind':'trend'},'health':None}
+    trend.assert_awaited_once_with('FPT')
+    health.assert_not_awaited()
+
+
 class Live:
     def __init__(self, payload=None): self.calls = []; self.payload = payload or quote()
     def refresh(self, symbol): self.calls.append(symbol); return copy.deepcopy(self.payload)
@@ -60,6 +90,37 @@ class News:
 
 def scope(question):
     return analyze_live(question, today=NOW.date())['scope']
+
+
+def test_analysis_permission_errors_are_not_reported_as_absent_data():
+    class InsufficientPrivilegeError(Exception): pass
+    async def denied(symbol): raise InsufficientPrivilegeError('private detail')
+    market=MarketResearch(Repository(),services=lambda:(Live(),None),now=lambda:NOW,
+        trend_reader=denied,health_reader=denied)
+    result=asyncio.run(market.lookup(scope('phân tích FPT')))
+    assert result['analysis_issues']==dict(price_trend='DB_READ_PERMISSION_DENIED',financial_health='DB_READ_PERMISSION_DENIED')
+    assert 'private detail' not in str(result)
+    assert result['evidence_pack']['items']
+
+
+@pytest.mark.parametrize('symbol', ['BID','CMG','CTG','ELC','FPT','ICT','ITD','MBB','TCB','VCB'])
+def test_latest_news_excludes_recommendations_before_result_limit(symbol):
+    entries = [dict(article(ident=str(90000+i)), title=f'Khuyến nghị mua {symbol}') for i in range(4)]
+    entries += [dict(article(day=f'2026-10-{22-i}T02:00:00+00:00', ident=str(80000+i)),
+                     title=f'{symbol} công bố kết quả kinh doanh {i}') for i in range(3)]
+    market = MarketResearch(Repository(), services=lambda: (None, News(entries)), now=lambda: NOW)
+    result = market._news(symbol, dict(_market_request=dict(action='LIST')), News(entries), None)
+    items = result['evidence_pack']['items']
+    assert len(items) == 3
+    assert [item['title'] for item in items] == [entry['title'] for entry in entries[4:]]
+
+
+def test_latest_news_does_not_replace_recommendation_only_feed_with_advice():
+    news = News([dict(article(), title='Khuyến nghị mua FPT')])
+    result = MarketResearch(Repository(), services=lambda: (None, news), now=lambda: NOW)._news(
+        'FPT', dict(_market_request=dict(action='LIST')), news, None)
+    assert result['status'] == 'NO_DATA'
+    assert 'evidence_pack' not in result
 
 
 def test_company_profile_is_searchable_without_financial_metric_or_period():
@@ -528,7 +589,7 @@ def test_router_factory_uses_configured_market_service_objects(monkeypatch):
     live, news = Live(), News()
     api.configure_market_services(live, news)
     try:
-        assert api.get_store().engine.market.services() == (live, news)
+        assert api.get_store().engine.market.services() == (live, None)
     finally:
         api.configure_market_services()
 
@@ -553,7 +614,11 @@ def test_news_company_can_be_supported_by_source_title_without_inventing_other_f
     with pytest.raises(CitationError): validate_grounded(payload, evidence, {'source_type': 'NEWS'})
 
 
-def test_current_news_pipeline_calls_gemini_without_corpus_search():
+def test_stored_news_summary_calls_gemini_without_live_fetch(monkeypatch):
+    from tests.stored_news_fixture import stored_pack
+    async def read(retriever, scope):
+        return stored_pack([article()],scope,'FPT công bố kết quả kinh doanh mới.')
+    monkeypatch.setattr('src.retrieval_orchestration.stored_news.latest_news',read)
     class ForbiddenRetriever:
         async def retrieve(self, *args): raise AssertionError('must not query frozen corpus')
     class Provider:
@@ -573,7 +638,7 @@ def test_current_news_pipeline_calls_gemini_without_corpus_search():
         # Use an explicit clock argument on the service, not the machine's timezone.
         result = await engine.answer('tóm tắt tin tức mới hôm nay của FPT', 'session', today=NOW.date())
         assert result['answering']['status'] == 'DRAFT_READY'
-        assert result['evidence_pack']['schema_version'] == '1.2'
+        assert result['evidence_pack']['schema_version'] == '1.1'
         assert provider.calls == 1
         price = await engine.answer('giá cổ phiếu FPT hôm nay', 'session', today=NOW.date())
         assert price['answering']['status'] == 'DRAFT_READY'
@@ -868,6 +933,20 @@ def test_analysis_questions_carry_their_focus(question, focus):
     assert decision['scope']['_market_request']['focus'] == focus
 
 
+STATED_LONG = {'_investor_focus': {'focus': 'FINANCIAL', 'source': 'STATED'}}
+
+
+@pytest.mark.parametrize('question,context,focus,source', [
+    ('Phân tích VCB cho người lướt sóng', None, 'TECHNICAL', 'QUESTION'),
+    ('Phân tích VCB', STATED_LONG, 'FINANCIAL', 'STATED'),
+    ('Xu hướng giá VCB', STATED_LONG, 'TECHNICAL', 'QUESTION'),
+    ('Phân tích VCB', None, 'STOCK', 'DEFAULT'),
+])
+def test_analysis_focus_uses_words_then_session_focus(question, context, focus, source):
+    request = analyze_live(question, context)['scope']['_market_request']
+    assert (request['focus'], request['focus_source']) == (focus, source)
+
+
 @pytest.mark.parametrize('question', [
     'doanh thu fpt 2025', 'xu hướng doanh thu fpt', 'thuyết minh bctc fpt',
     'phân tích tài chính fpt năm 2025',  # a dated period stays with reports: health shows the latest period only
@@ -909,3 +988,75 @@ def test_financial_focus_without_verified_bctc_says_so():
         stock = await engine.answer('phân tích cổ phiếu fpt', 'session', today=NOW.date())
         assert 'Chưa có số liệu tài chính' not in stock['answering']['draft']
     asyncio.run(run())
+
+
+def test_analysis_answer_states_its_focus():
+    class Provider:
+        async def count_tokens(self, request): return 100
+        async def generate(self, request):
+            item = json.loads(request['contents'][0]['parts'][0]['text'])['evidence'][0]
+            text = item['passage'].splitlines()[0]
+            return {'model_version': 'fake', 'usage': {'input_tokens': 100, 'output_tokens': 40, 'total_tokens': 140},
+                    'payload': {'claims': [{'text': text, 'evidence_ids': [item['evidence_id']],
+                                           'support_quotes': [{'evidence_id': item['evidence_id'], 'quote': text}]}]}}
+    async def run():
+        bridge = MarketResearch(Repository(), services=lambda: (Live(), News()), now=lambda: NOW)
+        engine = LiveResearchService(object(), provider=Provider(), market=bridge)
+        stated = await engine.answer('phân tích fpt', 'session', {'_investor_focus': {'focus': 'FINANCIAL', 'source': 'STATED'}},
+                                     today=NOW.date())
+        assert stated['answering']['draft'].startswith(
+            'Phân tích theo hướng dài hạn (cơ bản), theo bạn đã nêu. '
+            'Muốn đổi, hãy nói “phân tích theo hướng ngắn hạn” hoặc “phân tích chung”.\n\n')
+        asked = await engine.answer('phân tích kỹ thuật fpt', 'session', today=NOW.date())
+        assert asked['answering']['draft'].startswith('Phân tích theo hướng ngắn hạn (kỹ thuật), theo câu hỏi của bạn.\n\n')
+        plain = await engine.answer('phân tích cổ phiếu fpt', 'session', today=NOW.date())
+        assert not plain['answering']['draft'].startswith('Phân tích theo hướng')
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize('followup', ['chi tiết hơn về fpt', 'chi tiết hơn', 'nói rõ hơn đi', 'phân tích kỹ hơn',
+                                      'cụ thể hơn được không'])
+def test_more_detail_after_an_analysis_repeats_that_analysis(followup):
+    first = analyze_live('phân tích fpt')
+    again = analyze_live(followup, first['scope'])
+    assert again['scope']['source_type'] == 'MARKET_ANALYSIS'
+    assert again['scope']['companies'] == ['FPT']
+    assert again['scope']['_market_request']['focus'] == first['scope']['_market_request']['focus']
+
+
+def test_more_detail_without_a_previous_analysis_is_not_forced_into_analysis():
+    assert analyze_live('chi tiết hơn về fpt')['scope'].get('source_type') != 'MARKET_ANALYSIS'
+
+
+def test_detail_followup_asks_for_the_detailed_analysis_prompt():
+    from src.b1_answering.evidence.grounded import wants_detailed_analysis
+    assert wants_detailed_analysis('nói rõ hơn đi') and wants_detailed_analysis('chi tiết hơn về fpt')
+    assert not wants_detailed_analysis('phân tích fpt')
+
+
+def test_detail_followup_goes_to_the_analysis_not_the_graph_router():
+    class Provider:
+        async def count_tokens(self, request): return 100
+        async def generate(self, request):
+            item = json.loads(request['contents'][0]['parts'][0]['text'])['evidence'][0]
+            text = item['passage'].splitlines()[0]
+            return {'model_version': 'fake', 'usage': {'input_tokens': 100, 'output_tokens': 40, 'total_tokens': 140},
+                    'payload': {'claims': [{'text': text, 'evidence_ids': [item['evidence_id']],
+                                           'support_quotes': [{'evidence_id': item['evidence_id'], 'quote': text}]}]}}
+    class Router:
+        async def answer(self, *args, **kwargs): raise AssertionError('graph router must not take the follow-up')
+    async def run():
+        bridge = MarketResearch(Repository(), services=lambda: (Live(), News()), now=lambda: NOW)
+        first = await LiveResearchService(object(), provider=Provider(), market=bridge).answer(
+            'phân tích fpt', 'session', today=NOW.date())
+        engine = LiveResearchService(object(), provider=Provider(), market=bridge, hybrid_router=Router())
+        again = await engine.answer('chi tiết hơn về fpt', 'session', first['scope'], today=NOW.date())
+        assert again['scope']['source_type'] == 'MARKET_ANALYSIS'
+        assert again['answering']['status'] == 'DRAFT_READY'
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize('question', ['VCB dạo này', 'VCB bữa giờ', 'VCB bữa h', 'VCB hỗm rồi', 'VCB hỗm roài',
+                                      'VCB hỗm h', 'VCB hỗm giờ', 'VCB hỗm giừo'])
+def test_regional_words_for_lately_ask_for_the_analysis(question):
+    assert analyze_live(question)['scope']['source_type'] == 'MARKET_ANALYSIS'

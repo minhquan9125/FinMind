@@ -16,7 +16,7 @@ export default function AdminConfigurationPage() {
   const [data, setData] = useState(null), [form, setForm] = useState(null), [reason, setReason] = useState("");
   const [error, setError] = useState(""), [message, setMessage] = useState(""), [busy, setBusy] = useState(false), [revision, setRevision] = useState(0);
   useEffect(() => {
-    const abort = new AbortController(); setError("");
+    const abort = new AbortController(); setError(""); setMessage(""); setReason("");
     getOperations("/budget", abort.signal).then(result => {
       if (!abort.signal.aborted) { setData(result); setForm(structuredClone(result.config)); }
     }).catch(e => { if (!abort.signal.aborted) setError(e.message); });
@@ -32,7 +32,7 @@ export default function AdminConfigurationPage() {
     finally { setBusy(false); }
   }
   return <AdminLayout>
-    <header className="flex flex-wrap items-center justify-between gap-3"><div><h1 className="text-xl font-bold">Ngưỡng & ngân sách API</h1><p className="mt-2 text-sm text-slate-500">Cấu hình ngân sách thật, đơn giá do admin cung cấp và lịch sử phiên bản trên máy này.</p></div>
+    <header className="flex flex-wrap items-center justify-between gap-3"><div><h1 className="text-xl font-semibold">Ngưỡng & ngân sách API</h1><p className="mt-2 text-sm text-slate-500">Cấu hình ngân sách thật, đơn giá do admin cung cấp và lịch sử phiên bản trên máy này.</p></div>
       <Button variant="secondary" disabled={busy} onClick={() => { if (!form || confirm("Tải lại sẽ bỏ các chỉnh sửa chưa lưu. Tiếp tục?")) setRevision(v => v + 1); }}>Tải lại</Button></header>
     {error && <ErrorState message={error} />}{message && <p role="status" className="rounded-lg bg-green-50 p-4 text-green-800">{message}</p>}
     {!data && !error && <Skeleton rows={6} />}

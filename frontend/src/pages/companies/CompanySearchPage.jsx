@@ -1,110 +1,267 @@
+import UserShell from "../../shared/ui/UserShell.jsx";
+import DeskHeader from "../../shared/ui/DeskHeader.jsx";
+import AppIcon from "../../shared/ui/AppIcon.jsx";
 import { useEffect, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "../../app/router.jsx";
-import { Card, EmptyState, ErrorState, Input, Sidebar, Skeleton, StatusBadge } from "../../shared/ui/index.js";
-import { userMenu } from "../../mocks/componentMock.js";
+import { Link, useAuth, useSearchParams } from "../../app/router.jsx";
+import {
+  Drawer,
+  EmptyState,
+  ErrorState,
+  Skeleton,
+} from "../../shared/ui/index.js";
 import { getCompanies } from "./api.js";
 import { searchCompanies } from "./companySearch.js";
+import { getWatchlist } from "../watchlist/api.js";
+import { getRevealed, visibleCompanies } from "./visibleCompanies.js";
 
-const menuPaths = {
-  dashboard: "/dashboard",
-  companies: "/companies",
-  copilot: "/research",
-  watchlist: "/watchlist",
-  graph: "/graph",
-};
+function CompanyPreview({ company }) {
+  return (
+    <>
+      <div className="desk-preview-kicker">Hồ sơ doanh nghiệp</div>
+      <span className="desk-large-ticker">{company.id}</span>
+      <h2>{company.name}</h2>
+      <dl>
+        <div>
+          <dt>Ngành</dt>
+          <dd>{company.sector}</dd>
+        </div>
+        <div>
+          <dt>Sàn giao dịch</dt>
+          <dd>{company.exchange || "Chưa có dữ liệu"}</dd>
+        </div>
+      </dl>
+      <Link className="desk-primary" to={`/companies/${company.id}`}>
+        Mở hồ sơ <AppIcon name="arrow" />
+      </Link>
+      <Link
+        className="desk-secondary"
+        to={`/research?company=${company.id}&question=${encodeURIComponent("Giới thiệu tổng quan về " + company.id)}`}
+      >
+        <AppIcon name="copilot" />
+        Hỏi về {company.id}
+      </Link>
+      <p className="desk-preview-note">
+        Xem báo cáo, tin tức và các quan hệ có nguồn tại trang doanh nghiệp.
+      </p>
+    </>
+  );
+}
 
 export default function CompanySearchPage() {
-  const navigate = useNavigate();
+  const { user } = useAuth();
+  const userId = user?.id;
   const [params] = useSearchParams();
-  const fixture = ["empty", "error", "loading"].includes(params.get("fixture")) ? params.get("fixture") : "success";
   const [companies, setCompanies] = useState([]);
-  const [search, setSearch] = useState("");
+  const [followed, setFollowed] = useState([]);
+  const [search, setSearch] = useState(() => params.get("search") || "");
+  useEffect(() => {
+    setSearch(params.get("search") || "");
+  }, [params]);
+  const [sector, setSector] = useState("");
+  const [view, setView] = useState("table");
+  const [selectedId, setSelectedId] = useState(null);
+  const [previewOpen, setPreviewOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [retryCount, setRetryCount] = useState(0);
 
   useEffect(() => {
-    if (fixture === "loading") {
-      setLoading(true);
-      setError(null);
-      return;
-    }
     let cancelled = false;
     setLoading(true);
     setError(null);
-    getCompanies(fixture === "error" && retryCount > 0 ? "success" : fixture)
-      .then((data) => { if (!cancelled) setCompanies(data); })
-      .catch((caught) => { if (!cancelled) setError(caught.message); })
-      .finally(() => { if (!cancelled) setLoading(false); });
-    return () => { cancelled = true; };
-  }, [fixture, retryCount]);
+    const watchlist =
+      userId
+        ? getWatchlist()
+            .then(({ items }) => items.map(({ ticker }) => ticker))
+            .catch(() => [])
+        : [];
+    Promise.all([getCompanies(), watchlist])
+      .then(([catalog, tickers]) => {
+        if (cancelled) return;
+        setCompanies(catalog);
+        setFollowed(tickers);
+      })
+      .catch((caught) => {
+        if (!cancelled) setError(caught.message);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [retryCount, userId]);
 
-  const visible = searchCompanies(companies, search);
-  function renderGroup(sector) {
-    const group = visible.filter((company) => company.sector === sector);
-    if (group.length === 0) return null;
-    return (
-      <Card key={sector} className="mb-4">
-        <div className="mb-3 flex items-center justify-between border-b border-slate-100 pb-2">
-          <h3 className="flex items-center gap-2 text-xs font-bold tracking-wider text-slate-800">
-            <span className="h-2 w-2 rounded-full bg-blue-600" />{sector.toUpperCase()}
-          </h3>
-          <span className="text-[11px] font-medium text-slate-500">{search ? `${group.length} kết quả` : `${group.length} doanh nghiệp niêm yết`}</span>
-        </div>
-        <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-5">
-          {group.map((company) => (
-            <article key={company.id} className="flex flex-col justify-between rounded-lg border border-slate-200 bg-white p-3.5 transition-colors hover:border-blue-300">
-              <div>
-                <div className="mb-1.5 flex items-center justify-between gap-2">
-                  <strong className="text-sm text-slate-900">{company.id}</strong>
-                  <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600">{company.sector}</span>
-                </div>
-                <p className="mb-3 truncate text-xs text-slate-600" title={company.name}>{company.name}</p>
-              </div>
-              <Link to={`/companies/${company.id}`} className="inline-flex min-h-8 w-full items-center justify-center rounded-lg bg-blue-50 px-3 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-100">
-                Xem doanh nghiệp
-              </Link>
-            </article>
-          ))}
-        </div>
-      </Card>
-    );
-  }
-
+  // Search stays inside the codes with full data (plus opened/followed ones); no placeholder for other codes.
+  const catalog = visibleCompanies(companies, getRevealed(userId), followed);
+  const shown = new Set(catalog.map((company) => company.id));
+  const sectors = [...new Set(catalog.map((company) => company.sector))];
+  const visible = searchCompanies(catalog, search).filter(
+    (company) =>
+      shown.has(company.id) && (!sector || company.sector === sector),
+  );
+  const selected =
+    visible.find((company) => company.id === selectedId) || visible[0];
   return (
-    <div className="flex min-h-screen bg-[#F8FAFC] text-[#0F172A]">
-      <Sidebar groups={userMenu} activeId="companies" onSelect={(id) => navigate(menuPaths[id])}
-        profile={{ initials: "NA", name: "Nguyễn Văn A", role: "Nhà nghiên cứu" }}
-        onProfile={() => navigate("/profile")} onLogout={() => navigate("/login")} />
-      <main className="min-w-0 flex-1">
-        <header className="flex h-16 items-center justify-end border-b border-slate-200 bg-white px-4 sm:px-6 lg:px-8">
-          <StatusBadge tone="neutral">Dữ liệu minh họa · Mock</StatusBadge>
-        </header>
-        <div className="mx-auto w-full max-w-[1240px] space-y-6 px-4 py-6 sm:px-6 lg:px-8">
-          <h1 className="text-2xl font-bold tracking-tight">Doanh nghiệp</h1>
-          <Card>
-            <Input type="search" label="Tìm doanh nghiệp" placeholder="Nhập tên hoặc mã doanh nghiệp..." autoComplete="off"
-              value={search} onChange={(event) => setSearch(event.target.value)} />
-            <p aria-live="polite" className="mt-2 text-xs text-slate-500">
-              {loading ? "Đang tải danh sách..." : search ? `${visible.length} kết quả phù hợp` : `${companies.length} doanh nghiệp trong phạm vi nghiên cứu`}
-            </p>
-          </Card>
-
-          {loading ? <Skeleton rows={5} /> : error ? (
-            <ErrorState message={error} onRetry={() => setRetryCount((count) => count + 1)} />
-          ) : companies.length === 0 ? (
-            <EmptyState title="Chưa có doanh nghiệp" description="Danh sách doanh nghiệp minh họa hiện đang rỗng." />
+    <UserShell activeId="companies" className="fm-company-catalog desk-catalog">
+      <DeskHeader
+        title="Bắt đầu từ một doanh nghiệp."
+        section="Danh mục"
+        description="Tìm mã, khám phá dữ liệu và giữ lại những câu hỏi bạn muốn tìm hiểu."
+      ></DeskHeader>
+      <main className="approved-catalog">
+        <section className="fm-card approved-catalog-surface">
+          <div className="approved-catalog-toolbar">
+            <label className="approved-catalog-search">
+              <AppIcon name="search" />
+              <input
+                type="search"
+                placeholder="Mã cổ phiếu hoặc tên doanh nghiệp…"
+                aria-label="Tìm doanh nghiệp"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+              />
+            </label>
+            <select
+              aria-label="Lọc theo ngành"
+              value={sector}
+              onChange={(event) => setSector(event.target.value)}
+            >
+              <option value="">Tất cả ngành</option>
+              {sectors.map((item) => (
+                <option key={item}>{item}</option>
+              ))}
+            </select>
+            <div className="approved-view-toggle">
+              <button
+                type="button"
+                aria-pressed={view === "table"}
+                aria-label="Hiển thị bảng"
+                onClick={() => setView("table")}
+              >
+                <AppIcon name="compare" />
+              </button>
+              <button
+                type="button"
+                aria-pressed={view === "cards"}
+                aria-label="Hiển thị thẻ"
+                onClick={() => setView("cards")}
+              >
+                <AppIcon name="dashboard" />
+              </button>
+            </div>
+          </div>
+          <p className="approved-catalog-count" aria-live="polite">
+            {loading ? "Đang tải danh mục…" : `${visible.length} doanh nghiệp`}{" "}
+            · Giá, báo cáo tài chính và nguồn hiển thị ở hồ sơ từng mã.
+          </p>
+          {loading ? (
+            <Skeleton rows={6} />
+          ) : error ? (
+            <ErrorState
+              message={error}
+              onRetry={() => setRetryCount((count) => count + 1)}
+            />
+          ) : !visible.length ? (
+            <EmptyState
+              title="Không tìm thấy doanh nghiệp"
+              description="Thử đổi từ khóa hoặc chọn lại ngành."
+            />
+          ) : view === "table" ? (
+            <div className="approved-catalog-table-scroll">
+              <table className="approved-catalog-table">
+                <thead>
+                  <tr>
+                    <th>Doanh nghiệp</th>
+                    <th>Ngành</th>
+                    <th>Sàn</th>
+                    <th>Kỳ báo cáo gần nhất</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {visible.map((company) => (
+                    <tr key={company.id}>
+                      <td>
+                        <Link
+                          className="approved-catalog-company"
+                          to={`/companies/${company.id}`}
+                        >
+                          <span>{company.id}</span>
+                          <div>
+                            <strong>{company.id}</strong>
+                            <small>{company.name}</small>
+                          </div>
+                        </Link>
+                      </td>
+                      <td>{company.sector}</td>
+                      <td>{company.exchange || "—"}</td>
+                      <td>{company.latestPeriod || "Chưa có dữ liệu"}</td>
+                      <td>
+                        <button
+                          type="button"
+                          className="approved-catalog-preview"
+                          onClick={() => {
+                            setSelectedId(company.id);
+                            setPreviewOpen(true);
+                          }}
+                        >
+                          Xem nhanh <AppIcon name="arrow" />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           ) : (
-            <>
-              <section aria-labelledby="supported-title">
-                <h2 id="supported-title" className="text-sm font-bold">Doanh nghiệp được hỗ trợ</h2>
-                <p className="mb-4 mt-0.5 text-xs text-slate-500">Khám phá các doanh nghiệp hiện nằm trong phạm vi nghiên cứu của FinMind.</p>
-                {visible.length === 0 ? <EmptyState title="Không tìm thấy doanh nghiệp phù hợp" description="Nhập mã cổ phiếu gồm 3 chữ cái, ví dụ CTR." /> : [...new Set(visible.map((company) => company.sector))].map(renderGroup)}
-              </section>
-            </>
+            <div className="approved-catalog-cards">
+              {visible.map((company) => (
+                <article key={company.id}>
+                  <Link to={`/companies/${company.id}`}>
+                    <span className="approved-company-monogram">
+                      {company.id}
+                    </span>
+                    <h2>{company.name}</h2>
+                  </Link>
+                  <p>
+                    {company.sector} · {company.exchange || "Chưa có sàn"}
+                  </p>
+                  <div>
+                    <Link to={`/companies/${company.id}`}>
+                      Mở hồ sơ <AppIcon name="arrow" />
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedId(company.id);
+                        setPreviewOpen(true);
+                      }}
+                    >
+                      Xem nhanh
+                    </button>
+                  </div>
+                </article>
+              ))}
+            </div>
           )}
-        </div>
+        </section>
+        <footer className="approved-footer">
+          <span>FinMind · Nghiên cứu doanh nghiệp có nguồn</span>
+          <span>Chỉ hỗ trợ nghiên cứu · Không phải khuyến nghị đầu tư</span>
+        </footer>
       </main>
-    </div>
+      <Drawer
+        open={previewOpen}
+        title="Hồ sơ doanh nghiệp"
+        onClose={() => setPreviewOpen(false)}
+      >
+        {selected && (
+          <div className="desk-company-preview desk-company-preview-drawer">
+            <CompanyPreview company={selected} />
+          </div>
+        )}
+      </Drawer>
+    </UserShell>
   );
 }
