@@ -40,6 +40,21 @@ class BatchTests(unittest.TestCase):
         self.assertEqual(set(self.fetch.call_args.args[0]), set(symbols))
         self.assertEqual(self.service.read("FPT", 250)["bars"][0]["close"], "61")
 
+    def test_new_source_overlay_and_archive_keep_fhsc_identity(self):
+        snapshots = []
+        self.service.snapshot_sink = snapshots.append
+        self.service.set_tracked_symbols({"FPT": "HOSE"})
+        self.fetch.side_effect = lambda symbols: {
+            "fetched_at": self.now.isoformat(), "source": "vnstock_fhsc",
+            "rows": [quote(symbol, source="vnstock_fhsc") for symbol in symbols],
+        }
+        self.service.watch("one", "FPT")
+        self.service.tick()
+        result = self.service.read("FPT", 250)
+        self.assertEqual(result["source"], "vnstock_fhsc")
+        self.assertEqual(result["bars"][0]["source"], "vnstock_fhsc")
+        self.assertEqual(snapshots[0]["source"], "vnstock_fhsc")
+
     def test_switch_unsubscribe_and_expiry_stop_collection(self):
         self.service.watch("one", "FPT")
         self.service.watch("one", "VCB")

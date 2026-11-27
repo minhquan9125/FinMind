@@ -244,7 +244,8 @@ class LiveCoordinator:
                     accepted_symbols.add(symbol)
                     # Only tracked project stocks are archived; a viewer's other symbols stay cache-only.
                     if symbol in self._tracked:
-                        snapshots.append({'symbol':symbol,'fetched_at':result['fetched_at'],'rows':[dict(row)]})
+                        snapshots.append({'symbol':symbol,'fetched_at':result['fetched_at'],
+                                          'source':bar['source'],'rows':[dict(row)]})
                 except (ValueError, TypeError, KeyError, OSError):
                     continue
         if self.snapshot_sink is not None:
@@ -493,7 +494,7 @@ class LiveCoordinator:
                     "poll_seconds": self.poll_seconds, "reason": reason}
         ordered = sorted(bars.values(), key=lambda bar: bar["date"])
         return {**data, "bars": ordered[-limit:],
-                "source": "vnstock_kbs" if valid else data.get("source"),
+                "source": checked["source"] if valid else data.get("source"),
                 "fetched_at": entry[2] if valid else data.get("fetched_at"), "live": live}
 
     def status(self):

@@ -20,6 +20,9 @@ def _price(value):
 
 def normalize_quote(row, fetched_at, *, today, automatic, previous=None):
     try:
+        source = row.get("source", "vnstock_kbs")
+        if source not in {"vnstock_kbs", "vnstock_fhsc", "vnstock_tcbs"}:
+            raise ValueError("Nguồn bảng giá không được hỗ trợ.")
         symbol = row["symbol"]
         if not isinstance(symbol, str) or not re.fullmatch(r"[A-Z]{3}", symbol):
             raise ValueError("Mã cổ phiếu không hợp lệ.")
@@ -45,7 +48,7 @@ def normalize_quote(row, fetched_at, *, today, automatic, previous=None):
             if old_day > day:
                 raise ValueError("Nguồn trả ngày cũ hơn bản đã lưu.")
             if old_day == day:
-                if previous.get("source") != "vnstock_kbs" or any(previous.get(field) != "unknown" for field in ("price_basis", "volume_basis")):
+                if previous.get("source") != source or any(previous.get(field) != "unknown" for field in ("price_basis", "volume_basis")):
                     raise ValueError("Không trộn nguồn hoặc cơ sở giá khác nhau.")
                 if previous.get("status") == "closed":
                     raise ValueError("Không mở lại nến đã đối soát đóng phiên.")
@@ -59,6 +62,6 @@ def normalize_quote(row, fetched_at, *, today, automatic, previous=None):
                     status = "pending_reconciliation"
         return {"date": day.isoformat(), **{key: str(value) for key, value in prices.items()},
                 "volume": volume, "status": status, "quality": "complete", "price_basis": "unknown",
-                "volume_basis": "unknown", "source": "vnstock_kbs"}
+                "volume_basis": "unknown", "source": source}
     except (KeyError, TypeError, DecimalException, OverflowError):
         raise ValueError("Bảng điện thiếu trường hoặc sai kiểu dữ liệu.") from None

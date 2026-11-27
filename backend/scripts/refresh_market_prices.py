@@ -88,10 +88,11 @@ def entrade_rows(symbol, raw: bytes, basis: dict, stored_days: set, since: date,
     return rows
 
 
-def plan_index(stored: list, offered: list, through: date, symbol: str = "VNINDEX", ambiguous=()) -> list:
+def plan_index(stored: list, offered: list, through: date, symbol: str = "VNINDEX", ambiguous=(),
+               *, source_name: str = "vnstock_kbs") -> list:
     """Offered index bars after the latest stored day. Stored days must match the source exactly."""
-    if not stored or {row["source_name"] for row in stored} != {"vnstock_kbs"}:
-        raise ValueError(f"{symbol}: stored series is empty or not from vnstock_kbs")
+    if not stored or {row["source_name"] for row in stored} != {source_name}:
+        raise ValueError(f"{symbol}: stored series is empty or not from {source_name}")
     by_day = {bar["date"]: bar for bar in offered}
     overlap = 0
     for row in stored:
@@ -111,11 +112,13 @@ def plan_index(stored: list, offered: list, through: date, symbol: str = "VNINDE
 
 
 def plan_index_or_block(stored: list, offered: list, through: date,
-                        symbol: str = "VNINDEX", ambiguous=()) -> tuple[list, str | None]:
+                        symbol: str = "VNINDEX", ambiguous=(), *,
+                        source_name: str = "vnstock_kbs") -> tuple[list, str | None]:
     """Daily index plan; a source that now disagrees with a stored day blocks that index only,
     so the stock bars and the other indexes of the same run are still appended."""
     try:
-        return plan_index(stored, offered, through, symbol, ambiguous), None
+        return plan_index(stored, offered, through, symbol, ambiguous,
+                          source_name=source_name), None
     except ValueError as exc:
         return [], str(exc)
 
@@ -134,9 +137,11 @@ async def plan_daily_index(index_history, index: str, stored: list, through: dat
     path = folder / f"{index}-raw.json"
     try:
         _save(path, raw)
+        info["source"] = raw.get("source", "vnstock_kbs")
         clean, ambiguous = drop_ambiguous_days(raw)
         bars = normalize_index_history(index, clean, max_age_days=BACKFILL_DAYS)["bars"]
-        rows, blocked = plan_index_or_block(stored, bars, through, index, ambiguous)
+        rows, blocked = plan_index_or_block(stored, bars, through, index, ambiguous,
+                                            source_name=info["source"])
     except (ValueError, KeyError, TypeError, AttributeError, OSError) as exc:
         return [], {**info, "blocked": f"{type(exc).__name__}: {exc}"}
     return rows, {**info, "new_dates": [bar["date"] for bar in rows], "ambiguous_days_skipped": ambiguous,
@@ -174,7 +179,7 @@ def drop_ambiguous_days(raw: dict) -> tuple[dict, list]:
 
 
 def plan_index_backfill(symbol: str, stored: list, offered: list, through: date | None = None,
-                        anchor: int = 20) -> dict:
+                        anchor: int = 20, *, source_name: str = "vnstock_kbs") -> dict:
     """Offered bars older than the first stored day, plus closed days (<= through) after the last one.
 
     Each edge is extended only when its `anchor` nearest stored days all agree with the source and at
@@ -185,8 +190,8 @@ def plan_index_backfill(symbol: str, stored: list, offered: list, through: date 
     if not stored:
         return {"rows": list(offered), "initial_load": True, "matched_overlap": 0,
                 "mismatched_days": [], "blocked_edges": []}
-    if {row["source_name"] for row in stored} != {"vnstock_kbs"}:
-        raise ValueError(f"{symbol}: stored series is not from vnstock_kbs")
+    if {row["source_name"] for row in stored} != {source_name}:
+        raise ValueError(f"{symbol}: stored series is not from {source_name}")
     by_day = {bar["date"]: bar for bar in offered}
     matched, mismatched = 0, []
     for row in stored:
@@ -256,7 +261,8 @@ async def run_index_backfill(apply: bool, *, now: datetime | None = None, index_
             clean, ambiguous = drop_ambiguous_days(raw)
             offered = normalize_index_history(symbol, clean, max_age_days=BACKFILL_DAYS)["bars"]
             try:
-                plan = plan_index_backfill(symbol, stored[symbol], offered, through=closed_through(now))
+                plan = plan_index_backfill(symbol, stored[symbol], offered, through=closed_through(now),
+                                           source_name=raw.get("source", "vnstock_kbs"))
             except ValueError as exc:
                 # A source that disagrees with one stored index blocks that index only; nothing of it is written.
                 report["indexes"][symbol] = {"stored_before": len(stored[symbol]), "blocked": str(exc),
@@ -286,7 +292,7 @@ async def run_index_backfill(apply: bool, *, now: datetime | None = None, index_
                     chain += [{"trade_date": bar["date"], "close": bar["close"]} for bar in plan["rows"]]
                     stats = {s["trade_date"]: s for s in _indicators(sorted(chain, key=lambda r: r["trade_date"]))}
                     payload_id = await ingest.store_payload(
-                        conn, path, "vnstock_kbs", "MARKET_DATA", f"{symbol} history backfill in index points",
+                        conn, path, raw.get("source", "vnstock_kbs"), "MARKET_DATA", f"{symbol} history backfill in index points",
                         raw, len(raw["rows"]), immutable=True)
                     name, exchange = INDEX_META[symbol]
                     await conn.executemany(
@@ -393,7 +399,7 @@ async def _write(conn, plans: list, index_plans: dict) -> None:
         closes += [{"trade_date": bar["date"], "close": bar["close"]} for bar in index_new]
         stats = {s["trade_date"]: s for s in _indicators(closes)}
         payload_id = await ingest.store_payload(
-            conn, index_path, "vnstock_kbs", "MARKET_DATA", f"{symbol} history in index points; provisional observations",
+            conn, index_path, index_raw.get("source", "vnstock_kbs"), "MARKET_DATA", f"{symbol} history in index points; provisional observations",
             index_raw, len(index_raw["rows"]), immutable=True)
         name, exchange = INDEX_META[symbol]
         await conn.executemany(

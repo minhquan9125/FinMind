@@ -1,6 +1,6 @@
 # Đưa giá OHLCV và tin FireAnt lên trang doanh nghiệp
 
-Trang `/companies/FPT` đọc lịch sử OHLCV và tin từ file đã lưu. Khi panel Tổng quan đang hiển thị, frontend đăng ký mã với API; backend gom các mã đang được xem vào **một request bảng giá KBS mỗi 5 giây trong phiên**. Giá mới được ghép vào nến ngày trong bộ nhớ. Tin FireAnt vẫn chỉ đọc file.
+Trang `/companies/FPT` đọc lịch sử OHLCV và tin từ file đã lưu. Khi panel Tổng quan đang hiển thị, frontend đăng ký mã với API; backend gom các mã đang được xem vào **một request bảng giá Vnstock 6 mỗi 5 giây trong phiên**. Nguồn mặc định là FHSC và cần `FHSC_API_KEY`; có thể chọn TCBS bằng `FINMIND_VNSTOCK_SOURCE=tcbs` cùng `TCBS_API_KEY`. Giá mới được ghép vào nến ngày trong bộ nhớ. Tin FireAnt vẫn chỉ đọc file.
 
 ```text
 ScrapersOHLCV/data/stocks/<MÃ>/data.json ─┐
@@ -87,7 +87,9 @@ Biến môi trường đặt trước khi khởi động API:
 | `FINMIND_LIVE_POLL_SECONDS` | `5` | Khoảng cách tối thiểu giữa request nguồn, không nhận giá trị dưới 5 |
 | `FINMIND_LIVE_MAX_WAIT_SECONDS` | `8` | Số giây tối đa một lượt hỏi giá/lịch sử của người dùng được xếp hàng chờ lượt lấy giá đang chạy thay vì báo bận ngay. Không làm tăng số request tới nguồn và không rút ngắn khoảng cách 5 giây; đặt `0` để về hành vi báo bận ngay. Vòng tự thu thập nền không chờ |
 | `FINMIND_LIVE_ENABLED` | `1` | Đặt `0` để tắt collector và tải lịch sử SDK; API đọc file và lấy tin thủ công vẫn hoạt động |
-| `FINMIND_VNSTOCK_PYTHON` | Python SDK đã có, nếu không có thì Python hiện chạy API | Đường dẫn Python có `vnstock==4.0.9` và `vnai==2.6.3` |
+| `FINMIND_VNSTOCK_PYTHON` | Python SDK đã có, nếu không có thì Python hiện chạy API | Đường dẫn Python có `vnstock==6.0.1` và `vnstock-oapi==0.1.2` |
+| `FINMIND_VNSTOCK_SOURCE` | `fhsc` | Nguồn Open API: `fhsc` hoặc `tcbs` |
+| `FHSC_API_KEY` / `TCBS_API_KEY` | Chưa có | Khóa API của nguồn được chọn; có thể đặt trong `.env` gốc, không đặt ở frontend |
 | `FINMIND_DATA_ROOT` | Gốc repo | Gốc chứa dữ liệu và runtime mới |
 
 Ví dụ đổi khoảng lấy giá thành 10 giây trong PowerShell:

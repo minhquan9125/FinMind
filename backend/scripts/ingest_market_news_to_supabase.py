@@ -290,7 +290,8 @@ async def apply_live(conn: Any, plan: dict[str, Any]) -> dict[str, str]:
     from backend.src.market_data.activity_store import upsert_activity
     from backend.src.market_data.universe import BACKGROUND_SYMBOLS
     async with conn.transaction():
-        tracked = not plan['is_index'] and plan['symbol'] in PROJECT_SYMBOLS.union(BACKGROUND_SYMBOLS) and plan['source']=='vnstock_kbs'
+        tracked = (not plan['is_index'] and plan['symbol'] in PROJECT_SYMBOLS.union(BACKGROUND_SYMBOLS)
+                   and plan['source'] in {'vnstock_kbs', 'vnstock_fhsc', 'vnstock_tcbs'})
         if tracked:
             company = await conn.fetch('SELECT company_id FROM public.companies WHERE symbol=$1',plan['symbol'])
             sources = await conn.fetch('SELECT source_id FROM public.sources WHERE name=$1',plan['source'])

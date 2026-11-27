@@ -16,6 +16,9 @@ def normalize_history(symbol, result, *, is_index=False, max_age_days=366):
         from .live import stock_symbol
         stock_symbol(symbol)
     stamp = datetime.fromisoformat(result["fetched_at"])
+    source = result.get("source", "vnstock_kbs")
+    if source not in {"vnstock_kbs", "vnstock_fhsc", "vnstock_tcbs"}:
+        raise ValueError("Nguồn lịch sử giá không được hỗ trợ.")
     if stamp.tzinfo is None:
         raise ValueError("Thiếu múi giờ nguồn.")
     rows = result["rows"]
@@ -44,10 +47,10 @@ def normalize_history(symbol, result, *, is_index=False, max_age_days=366):
         if type(volume) is not int or not 0 <= volume <= (1 << 63) - 1:
             raise ValueError("Khối lượng không hợp lệ.")
         bars[day] = {"date": day.isoformat(), **{key: str(value) for key, value in prices.items()},
-                     "volume": volume, "source": "vnstock_kbs", "status": "pending_reconciliation",
+                     "volume": volume, "source": source, "status": "pending_reconciliation",
                      "quality": "complete", "price_basis": "index_points" if is_index else "unknown", "volume_basis": "unknown"}
         if not is_index and result.get('price_unit') == 'thousand_vnd':
             bars[day]['price_unit'] = 'thousand_vnd'
-    return {"symbol": symbol, "interval": "1D", "source": "vnstock_kbs", "fetched_at": result["fetched_at"],
+    return {"symbol": symbol, "interval": "1D", "source": source, "fetched_at": result["fetched_at"],
             "price_unit": "points" if is_index else ('thousand_vnd' if result.get('price_unit') == 'thousand_vnd' else 'unknown'),
             "bars": [bars[day] for day in sorted(bars)]}

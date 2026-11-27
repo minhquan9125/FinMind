@@ -8,6 +8,8 @@ import sys
 import threading
 import time
 
+from dotenv import dotenv_values
+
 
 class CollectorLock:
     def __init__(self, path):
@@ -59,7 +61,21 @@ class BatchSDKClient:
         import time
         if time.monotonic() < self.restart_after:
             raise RuntimeError("SDK đang nghỉ sau lỗi; thử lại sau.")
-        env = {**os.environ, "FINMIND_LIVE_SDK_HOME": str(self.home), "PYTHONDONTWRITEBYTECODE": "1"}
+        configured = {}
+        for path in (self.root / ".env", self.root / "backend/.env"):
+            if path.is_file():
+                configured.update({key: value for key, value in dotenv_values(path).items()
+                                   if key in {"FINMIND_VNSTOCK_SOURCE", "FHSC_API_KEY", "TCBS_API_KEY"}
+                                   and value})
+        source = (os.getenv("FINMIND_VNSTOCK_SOURCE") or configured.get("FINMIND_VNSTOCK_SOURCE") or "fhsc").lower()
+        if source not in {"fhsc", "tcbs"}:
+            raise ValueError("FINMIND_VNSTOCK_SOURCE must be fhsc or tcbs")
+        key_name = source.upper() + "_API_KEY"
+        env = {**os.environ, "FINMIND_LIVE_SDK_HOME": str(self.home),
+               "FINMIND_VNSTOCK_SOURCE": source, "PYTHONDONTWRITEBYTECODE": "1"}
+        key = os.getenv(key_name) or configured.get(key_name)
+        if key:
+            env[key_name] = key
         self.process = subprocess.Popen(
             [self.executable, "-B", "-m", "backend.src.market_data.sdk_worker"], cwd=self.root,
             env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,

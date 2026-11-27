@@ -39,9 +39,10 @@ class SourceMappingTests(unittest.IsolatedAsyncioTestCase):
             async def execute(self,sql,*args):self.writes.append(sql)
         conn=Connection()
         env=json.loads(Path('backend/tests/fixtures/market_activity.json').read_text(encoding='utf-8'))
-        result=await ingest.apply_live(conn,{'symbol':'FPT','source':'vnstock_kbs','is_index':False,
-            'live':env,'live_path':ingest.PROJECT_ROOT/'outputs/unknown-mapping.json'})
-        self.assertEqual(result['activity_status'],'rejected')
+        for source in ('vnstock_kbs', 'vnstock_fhsc', 'vnstock_tcbs'):
+            result=await ingest.apply_live(conn,{'symbol':'FPT','source':source,'is_index':False,
+                'live':env,'live_path':ingest.PROJECT_ROOT/'outputs/unknown-mapping.json'})
+            self.assertEqual(result['activity_status'],'rejected')
         self.assertEqual(conn.writes,[])
 
 

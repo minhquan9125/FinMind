@@ -73,6 +73,13 @@ def ingest_module():
     return ingest
 
 
+def source_from_envelope(envelope):
+    source = envelope.get('source', 'vnstock_kbs')
+    if source not in {'vnstock_kbs', 'vnstock_fhsc', 'vnstock_tcbs'}:
+        raise ValueError('Unsupported market-data source')
+    return source
+
+
 async def flush_pending_activity(pool, repository, *, timeout=15):
     ingest = ingest_module()
     result={'saved':0,'rejected':0,'failed':0,'deferred':0}
@@ -84,7 +91,7 @@ async def flush_pending_activity(pool, repository, *, timeout=15):
     # re-importing the same frequently changing snapshots every minute.
     for item in sorted(repository.pending_activity(),key=last_import):
         relative=item['path'].relative_to(repository.root.resolve())
-        plan={'symbol':item['symbol'],'source':'vnstock_kbs','is_index':False,
+        plan={'symbol':item['symbol'],'source':source_from_envelope(item['envelope']),'is_index':False,
               'live':item['envelope'],'live_path':ingest.PROJECT_ROOT/relative}
         try:
             async with asyncio.timeout(max(0,deadline-asyncio.get_running_loop().time())):

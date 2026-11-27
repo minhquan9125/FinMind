@@ -94,17 +94,39 @@ class SDKTests(unittest.TestCase):
             self.assertIn("market-live", kwargs["env"]["FINMIND_LIVE_SDK_HOME"])
             self.assertEqual(self.client.responses.get(timeout=1), None)
 
+    def test_child_receives_source_key_from_project_env(self):
+        with tempfile.TemporaryDirectory() as folder:
+            Path(folder, ".env").write_text("FHSC_API_KEY=sample-test-key\n", encoding="utf-8")
+            client = BatchSDKClient(folder)
+            child = Mock()
+            child.stdout.readline.return_value = ""
+            with patch.dict(os.environ, {"FHSC_API_KEY": ""}), \
+                 patch("backend.src.market_data.sdk.subprocess.Popen", return_value=child) as spawn:
+                client._start()
+                self.assertEqual(spawn.call_args.kwargs["env"]["FHSC_API_KEY"], "sample-test-key")
+                client.close()
+
 
 class SDKChildTests(unittest.TestCase):
     def run_child(self, request, *, session_open=True):
         with tempfile.TemporaryDirectory() as folder:
-            frame = MagicMock()
-            frame.copy.return_value = frame
-            frame.to_json.return_value = json.dumps([quote()])
+            quote_frame = MagicMock()
+            quote_frame.copy.return_value = quote_frame
+            quote_frame.to_json.return_value = json.dumps([{
+                "symbol": "FPT", "exchange": "HOSE", "time": "2026-11-27T02:30:00Z",
+                "open_price": 60000, "high_price": 62000, "low_price": 59000,
+                "close_price": 61000, "total_volume": 100,
+            }])
+            history_frame = MagicMock()
+            history_frame.copy.return_value = history_frame
+            history_frame.to_json.return_value = json.dumps([{
+                "time": "2026-11-26T00:00:00Z", "open": 60, "high": 62,
+                "low": 59, "close": 61, "volume": 100,
+            }])
             market = Mock()
-            market.quote.return_value = frame
-            market.index.return_value.ohlcv.return_value = frame
-            market.equity.return_value.ohlcv.return_value = frame
+            market.quote.return_value = quote_frame
+            market.index.return_value.ohlcv.return_value = history_frame
+            market.equity.return_value.ohlcv.return_value = history_frame
             module = types.ModuleType("vnstock")
             module.Market = Mock(return_value=market)
             output = io.StringIO()
@@ -116,15 +138,16 @@ class SDKChildTests(unittest.TestCase):
 
     def test_batch_goes_to_public_sdk_once(self):
         result, market = self.run_child('{"symbols":["FPT","VCB","FPT"],"automatic":true}')
-        market.quote.assert_called_once_with(symbol=["FPT", "VCB"], get_all=True)
+        market.quote.assert_called_once_with(["FPT", "VCB"])
         self.assertEqual(result["rows"][0]["close_price"], "61000")
+        self.assertEqual(result["rows"][0]["source"], "vnstock_fhsc")
 
     def test_index_history_calls_public_index_api_only(self):
         result, market = self.run_child('{"action":"index_history","symbol":"UPCOMINDEX"}')
         self.assertIn("rows", result)
         market.index.assert_called_once_with("UPCOMINDEX")
         self.assertEqual(market.index.return_value.ohlcv.call_args.kwargs["interval"], "1D")
-        self.assertEqual(market.index.return_value.ohlcv.call_args.kwargs["count"], 250)
+        self.assertEqual(market.index.return_value.ohlcv.call_args.kwargs["limit"], 250)
         market.quote.assert_not_called()
         result, market = self.run_child('{"action":"index_history","symbol":"../FPT"}')
         self.assertIn("error", result)
@@ -136,7 +159,7 @@ class SDKChildTests(unittest.TestCase):
         result, market = self.run_child('{"action":"index_history","symbol":"VNINDEX","days":400}')
         self.assertIn("rows", result)
         kwargs = market.index.return_value.ohlcv.call_args.kwargs
-        self.assertEqual((kwargs["start"], kwargs["count"]), (str(today - timedelta(days=400)), 300))
+        self.assertEqual((kwargs["start"], kwargs["limit"]), (str(today - timedelta(days=400)), 300))
         for days in ("400", 0, 401):
             result, market = self.run_child(json.dumps({"action": "index_history", "symbol": "VNINDEX", "days": days}))
             self.assertIn("error", result)
@@ -154,7 +177,7 @@ class SDKChildTests(unittest.TestCase):
         result, market = self.run_child('{"action":"stock_history","symbol":"CTR"}', session_open=False)
         self.assertIn("rows", result)
         market.equity.assert_called_once_with("CTR")
-        self.assertEqual(market.equity.return_value.ohlcv.call_args.kwargs["count"], 250)
+        self.assertEqual(market.equity.return_value.ohlcv.call_args.kwargs["limit"], 250)
         market.index.assert_not_called()
         market.quote.assert_not_called()
 

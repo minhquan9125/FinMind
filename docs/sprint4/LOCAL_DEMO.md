@@ -60,9 +60,10 @@ py -3.12 -m venv data_pipeline/ScrapersOHLCV/.agent-state/vnstock-venv
 ```
 
 Nếu đã cài SDK trong `.venv` chính thì không bắt buộc tạo môi trường thứ hai.
-Nếu SDK yêu cầu tài khoản/hạn mức, dùng cơ chế chính thức của SDK và cấu hình của
-nhóm. Có SDK chưa đồng nghĩa nguồn luôn trả dữ liệu. Không có SDK thì chỉ các bản
-giá đã lưu dùng được; dễ gặp lỗi tải giá mới dù đăng nhập và Chat vẫn mở được.
+Vnstock 6 cần khóa Open API của nguồn giá. Đặt `FHSC_API_KEY` trong `.env` gốc,
+hoặc đặt `TCBS_API_KEY` cùng `FINMIND_VNSTOCK_SOURCE=tcbs`. Backend chỉ chuyển
+khóa của nguồn được chọn vào tiến trình SDK; không gửi khóa cho frontend.
+Không có khóa thì chỉ các bản giá đã lưu dùng được; đăng nhập và Chat vẫn mở được.
 
 ### OCR và frontend
 

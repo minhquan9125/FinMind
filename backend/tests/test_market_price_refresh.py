@@ -37,6 +37,17 @@ def index_bar(day, close="1700.5", volume=10):
 
 
 class RefreshPlanningTests(unittest.TestCase):
+    def test_fhsc_history_never_extends_kbs_index_series(self):
+        offered = [index_bar(10), index_bar(11), index_bar(12)]
+        fhsc = [{**index_row(10), "source_name": "vnstock_fhsc"},
+                {**index_row(11), "source_name": "vnstock_fhsc"}]
+        self.assertEqual([bar["date"] for bar in plan_index(
+            fhsc, offered, date(2026, 11, 12), source_name="vnstock_fhsc")],
+            ["2026-11-12"])
+        with self.assertRaises(ValueError):
+            plan_index([index_row(10), index_row(11)], offered,
+                       date(2026, 11, 12), source_name="vnstock_fhsc")
+
     def test_today_is_final_only_after_the_close(self):
         self.assertEqual(closed_through(datetime(2026, 11, 12, 15, 29, tzinfo=VN)), date(2026, 11, 11))
         self.assertEqual(closed_through(datetime(2026, 11, 12, 15, 30, tzinfo=VN)), date(2026, 11, 12))

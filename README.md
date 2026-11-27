@@ -52,7 +52,7 @@ npm.cmd --prefix frontend ci
 
 Dependency embedding có Torch nên lần cài đầu có thể tải nhiều GB. Chờ lệnh kết thúc thành công. Không cần `npm install` trong backend: package đó chỉ là lệnh gọi Python. `.venv` phải nằm tại **FinMind/.venv**, không phải `backend/.venv`; không cần activate.
 
-Để tải giá mới từ vnstock/KBS trên máy mới, cài thêm SDK vào chính môi trường này:
+Để tải giá mới bằng Vnstock 6, cài SDK và cấu hình `FINMIND_VNSTOCK_SOURCE=fhsc` cùng `FHSC_API_KEY` trong `.env` của backend (hoặc dùng `tcbs` cùng `TCBS_API_KEY`). Không đưa khóa vào Git. Dữ liệu KBS đã lưu vẫn giữ nguồn cũ:
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install -r data_pipeline/ScrapersOHLCV/requirements/vnstock.txt
