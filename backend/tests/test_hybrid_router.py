@@ -830,6 +830,29 @@ def test_bctn_coverage_task_is_not_bctc():
     assert seen == ["ANNUAL_REPORT"]
 
 
+@pytest.mark.parametrize("report_name", ["BCTN", "báo cáo thường niên", "annual report"])
+def test_annual_report_names_keep_company_year_and_document_filter(report_name):
+    import asyncio
+    from src.retrieval_orchestration.hybrid_router.adapters import LiveContentAdapter
+
+    calls = []
+
+    async def scoped(question, company, period, top_k, **filters):
+        calls.append((company, period, filters.get("doc_type")))
+        return {"results": []}
+
+    async def check():
+        adapter = LiveContentAdapter(None, asyncio.get_running_loop(), scope_search_fn=scoped)
+        decision = engine().decide(f"{report_name} FPT năm 2025 nói gì về quản trị rủi ro?")
+        assert decision.scope.source_type == "BCTN"
+        assert decision.scope.companies == ["FPT"]
+        assert decision.scope.periods == ["2025"]
+        await asyncio.to_thread(adapter.execute, decision.tasks[0])
+
+    asyncio.run(check())
+    assert calls == [("FPT", "2025", "ANNUAL_REPORT")]
+
+
 def test_factory_wires_reporting_callback_and_filters_verified_headers(monkeypatch):
     import asyncio
     from src.core import db

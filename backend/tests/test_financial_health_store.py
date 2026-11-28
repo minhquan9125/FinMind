@@ -33,6 +33,17 @@ def record(code='NET_REVENUE', section='INCOME_STATEMENT', *, symbol='FPT',
 
 
 class FinancialStoreTests(unittest.TestCase):
+    def test_report_exposes_pdf_page_for_each_period_value(self):
+        rows = [record(period='2026-Q2', value='120', source_document_title='BCTC 2026',
+                       source_document_url='https://issuer.example/2026.pdf', source_page=7),
+                record(period='2025-Q2', value='100', source_document_title='BCTC 2025',
+                       source_document_url='https://issuer.example/2025.pdf', source_page=6)]
+        pair = build_report(rows)['analyses']['FPT']['metric_inputs']['revenue']
+        self.assertEqual((pair['current']['source_document_url'], pair['current']['source_page']),
+                         ('https://issuer.example/2026.pdf', 7))
+        self.assertEqual((pair['prior']['source_document_url'], pair['prior']['source_page']),
+                         ('https://issuer.example/2025.pdf', 6))
+
     def test_verified_metadata_and_provenance_map_to_canonical_fact(self):
         rows = canonical_rows([record()])
         self.assertEqual(len(rows),1)

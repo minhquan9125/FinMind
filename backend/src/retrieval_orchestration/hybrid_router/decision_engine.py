@@ -30,6 +30,7 @@ def _normalize(text: str) -> str:
     text = unicodedata.normalize("NFKD", text.casefold().replace("đ", "d"))
     text = "".join(char for char in text if not unicodedata.combining(char))
     text = " ".join(re.sub(r"[^a-z0-9]+", " ", text).split())
+    text = re.sub(r"\bannual report\b", "bao cao thuong nien", text)
     aliases = {"bn": "bao nhieu", "cp": "co phieu", "ko": "khong",
                "kh": "khong", "nhtas": "nhat", "ln": "loi nhuan"}
     return " ".join(aliases.get(token, token) for token in text.split())

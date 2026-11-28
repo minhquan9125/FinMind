@@ -132,6 +132,41 @@ def test_comparison_basis():
     assert decide(report(), evid())['comparison_basis'] == 'UNKNOWN'
 
 
+def test_cash_flow_operating_has_its_own_source_check_and_comparison():
+    cash = D(7_000_000_000)
+    prior = D(6_000_000_000)
+    pages = PAGES + [UNIT + 'Lưu chuyển tiền thuần từ hoạt động kinh doanh 7.000 6.000\n']
+    out = decide(report(values={**TECH, 'CASH_FLOW_OPERATING': cash},
+                        prior_values={**PRIOR, 'CASH_FLOW_OPERATING': prior}), evid(pages))
+    assert out['checks']['CASH_FLOW_OPERATING']['result'] == 'FOUND'
+    assert out['checks']['CASH_FLOW_OPERATING']['unit_matches_page'] is True
+    assert out['checks']['comparison']['CASH_FLOW_OPERATING'] == 'AS_REPORTED'
+    assert any(e['metric'] == 'CASH_FLOW_OPERATING' and e['page'] == 4 for e in out['evidence'])
+
+
+def test_cash_flow_basis_stays_unknown_when_income_quarters_are_verified():
+    out = decide(report(period_code='2025-Q3', quarter_basis='STANDALONE_QUARTER',
+                        cash_flow_quarter_basis='UNKNOWN',
+                        values={**TECH, 'CASH_FLOW_OPERATING': D(7_000_000_000)}),
+                 evid(PAGES + [UNIT + 'Lưu chuyển tiền thuần từ hoạt động kinh doanh 7.000\n']))
+    assert out['period_basis'] == 'STANDALONE_QUARTER'
+    assert out['checks']['period_basis_by_section']['CASH_FLOW'] == 'UNKNOWN'
+
+
+def test_cash_flow_value_elsewhere_on_page_is_not_a_cash_flow_match():
+    out = decide(report(values={**TECH, 'CASH_FLOW_OPERATING': TECH['NET_REVENUE']}), evid())
+    assert out['checks']['CASH_FLOW_OPERATING']['result'] == 'NOT_FOUND'
+    assert not any(e['metric'] == 'CASH_FLOW_OPERATING' for e in out['evidence'])
+
+
+def test_cash_flow_prior_must_be_on_its_own_labeled_row():
+    pages = PAGES + [UNIT + 'Lưu chuyển tiền thuần từ hoạt động kinh doanh 7.000\n'
+                     'Khoản mục khác 7.000 6.000\n']
+    out = decide(report(values={**TECH, 'CASH_FLOW_OPERATING': D(7_000_000_000)},
+                        prior_values={**PRIOR, 'CASH_FLOW_OPERATING': D(6_000_000_000)}), evid(pages))
+    assert out['checks']['comparison']['CASH_FLOW_OPERATING'] == 'UNKNOWN'
+
+
 def test_same_conclusion_ignores_ids_and_time():
     a = decide(report(), evid())
     b = {**a, 'verified_at': 1, 'verification_id': 2, 'job_id': 3, 'supersedes_id': 4}

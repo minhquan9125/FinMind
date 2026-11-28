@@ -48,6 +48,24 @@ def result(rows):
 
 
 class CompanyFinancialTests(unittest.TestCase):
+    def test_yoy_inputs_list_both_values_and_their_separate_sources(self):
+        out = result([fact('revenue', '100', '2025-Q2'), fact('revenue', '120', '2026-Q2')])
+        pair = out['metric_inputs']['revenue']
+        self.assertEqual(pair['current']['value'], '120')
+        self.assertEqual(pair['prior']['value'], '100')
+        self.assertEqual(pair['current']['source_uri'], 'https://issuer.example/2026-Q2.pdf')
+        self.assertEqual(pair['prior']['source_uri'], 'https://issuer.example/2025-Q2.pdf')
+        self.assertEqual(pair['comparison']['status'], 'complete')
+
+    def test_restated_prior_without_verified_comparative_is_reported_explicitly(self):
+        out = result([fact('revenue', '100', '2025-Q2'),
+                      fact('revenue', '120', '2026-Q2', comparison_basis='UNKNOWN',
+                           reported_comparison_basis='RESTATED')])
+        pair = out['metric_inputs']['revenue']
+        self.assertEqual(pair['current']['reported_comparison_basis'], 'RESTATED')
+        self.assertIn('restated_comparative_requires_verified_value', pair['comparison']['reasons'])
+        self.assertIsNone(pair['comparison']['value'])
+
     def test_exact_growth_margin_leverage_and_direct_ratios(self):
         out = result(series())
         expected = {'revenue_yoy_percent':'20.0000', 'profit_yoy_percent':'50.0000',

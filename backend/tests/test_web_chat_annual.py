@@ -36,11 +36,13 @@ def annual_pack():
     'Tóm tắt chiến lược FPT trong báo cáo thường niên năm 2025.',
     'Theo BCTN FPT năm 2025, doanh thu thuần là bao nhiêu?',
     'Báo cáo thường niên FPT năm 2025 có những nội dung gì?',
+    'Annual report FPT năm 2025 có những nội dung gì?',
 ])
 def test_explicit_annual_requests_search_without_metric_clarification(question):
     value = analyze_live(question)
     assert value['decision'] == 'SEARCH'
     assert value['scope']['source_type'] == 'BCTN'
+    assert value['scope']['companies'] == ['FPT']
     assert value['scope']['periods'] == ['2025']
     assert value['scope']['metric_code'] is None  # OCR pages do not use BCTC row codes.
     assert not value.get('clarification_options')
@@ -74,16 +76,19 @@ def test_company_clarification_keeps_annual_topic():
     assert 'chiến lược' in second['scope']['_annual_question']
 
 
-def test_annual_service_does_not_let_news_intercept_the_source_request():
+@pytest.mark.parametrize('report_name', ['BCTN', 'báo cáo thường niên', 'annual report'])
+def test_annual_service_does_not_let_news_intercept_the_source_request(report_name):
     class Retriever:
         async def retrieve(self, question, scope):
             assert 'Báo cáo thường niên' in question
             assert scope['source_type'] == 'BCTN'
+            assert scope['companies'] == ['FPT']
+            assert scope['periods'] == ['2025']
             return annual_pack()
     news = AsyncMock()
     service = LiveResearchService(Retriever(), admin_news=news)
-    result = asyncio.run(service.answer('Theo BCTN FPT năm 2025 có tin gì về chiến lược?', 'test'))
-    assert result['status'] == 'EVIDENCE_READY'
+    result = asyncio.run(service.answer(f'Theo {report_name} FPT năm 2025 có tin gì về chiến lược?', 'test'))
+    assert result['status'] == 'EVIDENCE_READY', result['reason_code']
     assert result['answering']['reason_code'] == 'PROVIDER_NOT_CONFIGURED'
     assert result['scope']['periods'] == ['2025']
     news.answer.assert_not_awaited()

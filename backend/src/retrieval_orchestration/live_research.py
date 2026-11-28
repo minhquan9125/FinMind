@@ -228,7 +228,7 @@ def _market_intent(norm, context, today):
 def annual_requested(norm, context=None):
     if re.search(r'\b(?:theo|trong|ve|doc|tim|xem)\s+(?:bai(?: viet| bao)?|tin(?: tuc)?)\b|\bbai\s+[“"‘]',norm):
         return False  # a report mentioned by an article is not the requested source
-    if re.search(r'\b(?:bctn|bao cao thuong nien)\b', norm):
+    if re.search(r'\b(?:bctn|bao cao thuong nien|annual report)\b', norm):
         return True
     from .source_intent import generic_annual_report
     if generic_annual_report(norm):return True
@@ -263,7 +263,7 @@ def _annual_company_question(question, previous, companies):
 def annual_scope(text, norm, scope, previous):
     """Report year is independent of publication dates and metric row codes."""
     previous = previous or {}
-    anchors = re.findall(r'\b(?:bctn|bao cao thuong nien)(?:\s+(?:cua\s+)?[a-z]{3})?(?:\s+nam)?\s+((?:19|20|21)\d{2})\b', norm)
+    anchors = re.findall(r'\b(?:bctn|bao cao thuong nien|annual report)(?:\s+(?:cua\s+)?[a-z]{3})?(?:\s+nam)?\s+((?:19|20|21)\d{2})\b', norm)
     years = list(dict.fromkeys(anchors or re.findall(r'\b(?:19|20|21)\d{2}\b', norm)))
     if re.search(r'\b(?:so sanh|doi chieu)\b', norm):
         years = list(dict.fromkeys(re.findall(r'\b(?:19|20|21)\d{2}\b', norm)))
@@ -331,7 +331,7 @@ def content_fallback_scope(question, decision):
         return None
     scope = decision['scope']
     inferred_report = (decision['reason_code']=='ANNUAL_REPORT_SCOPE_READY'
-                       and not re.search(r'\b(?:bctn|bao cao)\b', norm))
+                       and not re.search(r'\b(?:bctn|bao cao|annual report)\b', norm))
     if decision['reason_code']!='MISSING_METRIC' and not inferred_report:
         return None
     if (not scope.get('companies') or len(scope['companies'])!=1
