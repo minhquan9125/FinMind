@@ -41,8 +41,8 @@ export default function Sidebar({ groups = [], activeId, onSelect, brand = "FinM
     <><aside className="fm-sidebar sticky top-0 flex h-screen w-16 shrink-0 self-start flex-col border-r border-[#E2E8F0] bg-white md:w-64">
       <div className="flex h-16 shrink-0 items-center justify-center gap-2 border-b border-[#F1F5F9] md:justify-start md:px-5">
         <Link to="/" aria-label="FinMind trang chủ" className="approved-brand-mark"><FinMindMark /></Link>
-        <strong className="approved-sidebar-brand hidden text-base text-[#0F172A] md:block">{brand}<small>RESEARCH WORKSPACE</small></strong>
-        {badge && <span className="hidden rounded bg-[#EFF6FF] px-1.5 py-0.5 text-[10px] font-semibold text-[#1D4ED8] md:block">{badge}</span>}
+        <strong className="approved-sidebar-brand hidden text-base text-[#0F172A] md:block">{brand}<small>{badge === "ADMIN" ? "QUẢN TRỊ WORKSPACE" : "RESEARCH WORKSPACE"}</small></strong>
+        {badge && badge !== "ADMIN" && <span className="hidden rounded bg-[#EFF6FF] px-1.5 py-0.5 text-[10px] font-semibold text-[#1D4ED8] md:block">{badge}</span>}
       </div>
       <nav aria-label={`${brand} menu`} className="flex-1 space-y-5 overflow-y-auto px-2 py-3 md:px-3">
         {role === 'admin' && badge !== 'ADMIN' && <Link to={PATHS.admin} title="Về quản trị" className="flex items-center gap-2 rounded-lg bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-100">

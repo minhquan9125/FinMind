@@ -1,8 +1,9 @@
 // Khung chung cho các trang Admin: sidebar bên trái + vùng nội dung cuộn.
 // Dùng Sidebar từ shared/ui; mục đang chọn lấy từ URL hiện tại.
 
-import { Link, useLocation, useNavigate, useAuth } from "../../app/router.jsx";
+import { useLocation, useNavigate, useAuth } from "../../app/router.jsx";
 import { Sidebar } from "../../shared/ui";
+import "./adminWorkspace.css";
 
 // Địa chỉ lấy theo src/app/routes.js (paths.js chưa có đủ các địa chỉ admin này).
 export const ADMIN_LINKS = {
@@ -48,8 +49,6 @@ export default function AdminLayout({ children }) {
   const navigate = useNavigate();
   const { user, logout } = useAuth();
   const name = user?.name || "Quản trị viên";
-  // Mọi mục trong menu hiện đã dùng dữ liệu thật; thêm id vào mảng này khi có trang mới còn là minh họa.
-  const unfinished = [].includes(activeIdFor(pathname));
 
   return (
     <div className="fm-workspace fm-admin flex h-screen w-full overflow-hidden bg-[#F8FAFC]" data-page={activeIdFor(pathname)}>
@@ -63,15 +62,7 @@ export default function AdminLayout({ children }) {
         onLogout={async () => { await logout(); navigate("/login"); }}
       />
       <main className="fm-admin-main min-w-0 flex h-screen flex-1 flex-col overflow-y-auto">
-        <header className="fm-admin-bar">
-          <div><span className="fm-eyebrow">FinMind / Quản trị</span><p>Vận hành dữ liệu và chất lượng trả lời</p></div>
-          <Link to="/dashboard">Về không gian nghiên cứu →</Link>
-        </header>
         <div className="fm-admin-content">
-        {unfinished && <aside className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-          <strong>Chưa triển khai kết nối dữ liệu thật cho mục này.</strong>
-          <p className="mt-1">Giao diện và các số liệu bên dưới là minh họa. Thao tác tại đây chưa thay đổi cấu hình hoặc dữ liệu đang phục vụ.</p>
-        </aside>}
         {children}
         </div>
       </main>
