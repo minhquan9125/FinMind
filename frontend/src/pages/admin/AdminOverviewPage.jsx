@@ -105,7 +105,7 @@ function ServicesCard({ services }) {
 
 function OverviewContent({ data }) {
   return <div className="desk-operations-center">
-    <section className="desk-attention"><div><span className="desk-section-number">Ưu tiên xử lý</span><h2>Điều hành từ hàng đợi công việc</h2><p>Chọn nhóm nội dung cần xem. Mở danh sách trước khi quyết định thao tác.</p></div>
+    <section className="desk-attention"><div><h2>Hàng đợi nội dung</h2><p>Theo dõi bài chờ duyệt, nguồn cần kiểm tra và nội dung chờ lưu.</p></div>
       <div className="desk-attention-links">{[
         ['Nội dung chờ duyệt', data.operations?.counts ? (data.operations.counts.PENDING || 0) : null, '/admin/ingestion?workspace=queue&status=PENDING'],
         ['Nguồn cần kiểm tra', data.operations?.counts ? (data.operations.counts.QUARANTINED || 0) : null, '/admin/ingestion?workspace=queue&status=QUARANTINED'],
