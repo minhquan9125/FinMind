@@ -54,6 +54,7 @@ class KeyStore:
     def __init__(self, root, secret: Optional[str]):
         self.metrics = ResearchMetrics(root)
         self._cipher = _cipher(secret) if isinstance(secret, str) and len(secret) >= MIN_SECRET_LENGTH else None
+        if self.metrics.postgres: return
         with self.metrics.connect() as conn:
             conn.execute('''CREATE TABLE IF NOT EXISTS gemini_keys(
                 id TEXT PRIMARY KEY,label TEXT NOT NULL,secret_enc TEXT NOT NULL,fingerprint TEXT NOT NULL UNIQUE,

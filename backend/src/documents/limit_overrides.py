@@ -27,6 +27,7 @@ EDITABLE = {
 class LimitOverrides:
     def __init__(self, root):
         self.metrics = ResearchMetrics(root)
+        if self.metrics.postgres: return
         with self.metrics.connect() as conn:
             conn.execute('''CREATE TABLE IF NOT EXISTS limit_versions(
                 id TEXT PRIMARY KEY,created_at TEXT NOT NULL,actor TEXT NOT NULL,reason TEXT NOT NULL,values_json TEXT NOT NULL)''')

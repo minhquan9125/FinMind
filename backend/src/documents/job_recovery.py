@@ -8,6 +8,10 @@ import os
 
 @contextmanager
 def worker_lock(queue, ident):
+    if getattr(queue, 'postgres', False):
+        from .admin_state import worker_lock as shared_lock
+        with shared_lock(ident) as acquired: yield acquired
+        return
     path=queue.root/'worker-locks'/ (ident+'.lock');path.parent.mkdir(parents=True,exist_ok=True)
     stream=path.open('a+b');locked=False
     try:

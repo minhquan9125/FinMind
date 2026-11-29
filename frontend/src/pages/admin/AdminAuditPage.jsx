@@ -19,7 +19,7 @@ export default function AdminAuditPage() {
   }, [category, offset, refresh]);
   return <AdminLayout>
     <header className="flex flex-wrap items-center justify-between gap-4"><div><h1 className="text-2xl font-semibold">Nhật ký kiểm toán</h1>
-      <p className="mt-2 text-sm text-slate-500">Lịch sử duyệt bài và thao tác nguồn dữ liệu trên máy này, gồm quyết định tự động và thủ công.</p></div>
+      <p className="mt-2 text-sm text-slate-500">Lịch sử duyệt bài và thao tác nguồn dữ liệu trong hệ thống, gồm quyết định tự động và thủ công.</p></div>
       <Button variant="secondary" disabled={loading} onClick={() => setRefresh(v => v + 1)}>Làm mới</Button></header>
     <nav className="flex gap-3" aria-label="Loại nhật ký">{[["", "Tất cả"], ["review", "Quyết định duyệt"], ["operation", "Thao tác quản trị"]].map(([key, text]) =>
       <Button key={key} variant={category === key ? "primary" : "secondary"} onClick={() => { setCategory(key); setOffset(0); }}>{text}</Button>)}</nav>

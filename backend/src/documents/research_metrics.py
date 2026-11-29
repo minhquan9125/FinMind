@@ -68,7 +68,13 @@ def observed_details(result):
 
 class ResearchMetrics:
     def __init__(self, root):
+        from .admin_state import postgres_enabled
+        self.postgres = postgres_enabled()
         self.path = Path(root) / 'research-metrics.sqlite'
+        if self.postgres:
+            with self.connect() as conn:
+                conn.execute("INSERT OR IGNORE INTO metadata VALUES('tracking_started_at',?)", (utc_now(),))
+            return
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.connect() as conn:
             conn.executescript('''CREATE TABLE IF NOT EXISTS metadata(key TEXT PRIMARY KEY,value TEXT NOT NULL);
@@ -84,6 +90,10 @@ class ResearchMetrics:
 
     @contextmanager
     def connect(self):
+        if self.postgres:
+            from .admin_state import connect
+            with connect('research_metrics') as conn: yield conn
+            return
         conn = sqlite3.connect(self.path, timeout=5)
         conn.row_factory = sqlite3.Row
         try:

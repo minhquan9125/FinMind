@@ -11,6 +11,7 @@ DEFAULT={'mode':'unconfigured','period':'month','limit_usd':'10','warn_at':80,'r
 class ApiBudget:
     def __init__(self,root):
         self.metrics=ResearchMetrics(root)
+        if self.metrics.postgres: return
         with self.metrics.connect() as conn:
             conn.execute('''CREATE TABLE IF NOT EXISTS budget_versions(
                 id TEXT PRIMARY KEY,created_at TEXT NOT NULL,actor TEXT NOT NULL,reason TEXT NOT NULL,config TEXT NOT NULL)''')
@@ -18,7 +19,7 @@ class ApiBudget:
     def configuration(self):
         with self.metrics.connect() as conn:
             rows=conn.execute('SELECT * FROM budget_versions ORDER BY rowid DESC LIMIT 50').fetchall()
-        history=[{**dict(r),'config':json.loads(r['config'])} for r in rows]
+        history=[{**{k:v for k,v in dict(r).items() if k!='_ordinal'},'config':json.loads(r['config'])} for r in rows]
         return {'config':history[0]['config'] if history else DEFAULT,'version':history[0]['id'] if history else None,'history':history}
 
     def save(self,config,actor,reason,expected_version):
@@ -68,4 +69,4 @@ class ApiBudget:
             'warning':configured and pct>=cfg['warn_at'],'exceeded':configured and used>=limit,
             'unknown_calls':unknown,'unpriced_calls':unpriced,'complete':configured and not(unknown or unpriced),
             'by_model':[{'model':k,'estimated_usd':str(v)} for k,v in sorted(models.items())],
-            'enforcement':'WARN_ONLY','scope':'LOCAL_LIVE_WEB_CHAT'}}
+            'enforcement':'WARN_ONLY','scope':'SHARED_LIVE_WEB_CHAT' if self.metrics.postgres else 'LOCAL_LIVE_WEB_CHAT'}}

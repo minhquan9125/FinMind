@@ -31,6 +31,7 @@ def _age(iso):
 class EvaluationStore:
     def __init__(self, root):
         self.metrics = ResearchMetrics(root)
+        if self.metrics.postgres: return
         with self.metrics.connect() as conn:
             conn.executescript('''CREATE TABLE IF NOT EXISTS eval_runs(
                 id TEXT PRIMARY KEY,created_at TEXT NOT NULL,updated_at TEXT NOT NULL,actor TEXT NOT NULL,
@@ -54,10 +55,11 @@ class EvaluationStore:
         return next((r for r in map(self._effective, rows) if r['status'] == 'RUNNING'), None)
 
     def create(self, actor, total):
-        if self.active():
-            raise ValueError('EVALUATION_ALREADY_RUNNING')
         ident = str(uuid.uuid4())
         with self.metrics.connect() as conn:
+            rows = conn.execute("SELECT * FROM eval_runs WHERE status='RUNNING'").fetchall()
+            if any(self._effective(row)['status'] == 'RUNNING' for row in rows):
+                raise ValueError('EVALUATION_ALREADY_RUNNING')
             conn.execute('INSERT INTO eval_runs(id,created_at,updated_at,actor,status,total) VALUES(?,?,?,?,?,?)',
                          (ident, _now(), _now(), actor, 'RUNNING', total))
         return ident

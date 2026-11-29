@@ -79,7 +79,7 @@ function ActivityCard({ items, date, available }) {
           </li>
         ))}
       </ul>
-      {!items.length && <p className="text-sm text-slate-500">{available ? "Chưa có hoạt động quản trị được ghi nhận trên máy này." : "Chưa tải được nhật ký. Hãy làm mới để thử lại."}</p>}
+      {!items.length && <p className="text-sm text-slate-500">{available ? "Chưa có hoạt động quản trị được ghi nhận trong hệ thống." : "Chưa tải được nhật ký. Hãy làm mới để thử lại."}</p>}
       <Link to={ADMIN_LINKS.audit} className="mt-4 block text-[13px] font-medium text-blue-600 hover:underline">Xem toàn bộ trong Nhật ký kiểm toán →</Link>
     </Card>
   );
@@ -125,7 +125,7 @@ function OverviewContent({ data }) {
     <details className="desk-operation-resources"><summary><AppIcon name="compare" /><span>Ngân sách API và mức sử dụng token</span><small>Mở để xem chi tiết</small></summary><div className="desk-resource-content">
       {data.telemetry && <Card title="Token sử dụng hôm nay" action={<StatusBadge tone={data.telemetry.unknown_calls ? "warning" : "success"}>{data.telemetry.unknown_calls ? "Có lần gọi chưa xác định" : "Đã kết nối"}</StatusBadge>}>
         <div className="grid gap-4 sm:grid-cols-3">{[["Đầu vào", data.telemetry.input_tokens], ["Đầu ra", data.telemetry.output_tokens], ["Tổng do model báo", data.telemetry.total_tokens]].map(([label, value]) => <div key={label}><p className="text-xs text-slate-500">{label}</p><p className="mt-1 text-xl font-semibold">{value.toLocaleString("vi-VN")}</p></div>)}</div>
-        <p className="mt-4 text-xs text-slate-500">Chỉ tính các lần sinh câu trả lời Gemini trong Chat thật trên máy này. Bắt đầu ghi nhận: {localTime(data.telemetry.tracking_started_at)}; lịch sử trước đó chưa được cộng.</p>
+        <p className="mt-4 text-xs text-slate-500">Chỉ tính các lần sinh câu trả lời Gemini trong Chat thật trong hệ thống. Bắt đầu ghi nhận: {localTime(data.telemetry.tracking_started_at)}; lịch sử trước đó chưa được cộng.</p>
         <p className="mt-2 text-xs text-slate-500">Tổng có thể gồm token suy luận ngoài đầu vào/đầu ra. Không gọi model: 0 token. Lần gọi không có số liệu: không xác định, không cộng thành 0.</p>
         {!!data.telemetry.unknown_calls && <p className="mt-3 text-sm text-amber-700">Có {data.telemetry.unknown_calls} lần gọi chưa nhận được số token. Các tổng đang hiển thị chỉ gồm phần đã biết.</p>}
         {data.telemetry.models.length > 0 && <div className="mt-4 divide-y border-t">{data.telemetry.models.map(model => <div key={model.model} className="flex flex-wrap justify-between gap-2 py-3 text-sm"><span>{model.model}</span><span>{model.calls} lần gọi · {model.total_tokens.toLocaleString("vi-VN")} token đã biết{model.unknown_calls ? ` · ${model.unknown_calls} lần chưa xác định` : ""}</span></div>)}</div>}
@@ -167,7 +167,7 @@ function DataOperations({ data }) {
         <p className="break-all text-sm">Phiên: {data.corpus_id || "Chưa cấu hình"}</p>
         {data.storage.status === "available" ? <p className="mt-3 text-sm">{data.storage.documents.toLocaleString("vi-VN")} tài liệu · {data.storage.chunks.toLocaleString("vi-VN")} chunk · {data.storage.index_status}</p>
           : <p className="mt-3 text-sm text-amber-700">Chưa đọc được phiên dữ liệu. Kiểm tra kết nối DB và cấu hình.</p>}
-        <p className="mt-3 text-xs text-slate-500">Số liệu kho chung từ PostgreSQL; số bài và lịch sử duyệt từ hàng đợi trên máy này.</p>
+        <p className="mt-3 text-xs text-slate-500">Số liệu kho chung từ PostgreSQL; số bài và lịch sử duyệt từ hàng đợi trong hệ thống.</p>
       </Card>
     </section>
     <Card title="Các lần xử lý gần đây">

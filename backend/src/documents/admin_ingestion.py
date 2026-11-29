@@ -84,8 +84,17 @@ def now():
 
 class Queue:
     def __init__(self, root):
-        self.root = Path(root); self.root.mkdir(parents=True, exist_ok=True)
+        from .admin_state import postgres_enabled
+        self.postgres = postgres_enabled()
+        self.root = Path(root)
         self.path = self.root / 'control.sqlite'
+        if self.postgres:
+            # Local scratch files (OCR/embedding manifests) are not database state.
+            self.root.mkdir(parents=True, exist_ok=True)
+            with self.connect() as c:
+                c.execute('INSERT OR IGNORE INTO config VALUES(1,?)', (canonical(DEFAULT),))
+            return
+        self.root.mkdir(parents=True, exist_ok=True)
         with self.connect() as c:
             c.executescript('''
               CREATE TABLE IF NOT EXISTS config(id INTEGER PRIMARY KEY CHECK(id=1), value TEXT NOT NULL);
@@ -125,6 +134,10 @@ class Queue:
 
     @contextmanager
     def connect(self):
+        if self.postgres:
+            from .admin_state import connect
+            with connect('admin_ops') as c: yield c
+            return
         c = sqlite3.connect(self.path, timeout=20)
         c.row_factory = sqlite3.Row
         try:
@@ -146,7 +159,7 @@ class Queue:
         # the same corpus; otherwise this machine's own pointer, then the configured default.
         from .shared_serving import shared_pointer
         shared = shared_pointer().corpus_id()
-        if shared: return shared
+        if shared and not self.postgres: return shared
         with self.connect() as c:
             row = c.execute('SELECT corpus_id FROM serving_corpus WHERE id=1').fetchone()
             return row[0] if row else default
@@ -165,7 +178,7 @@ class Queue:
             if corpus_id:
                 from .shared_serving import shared_pointer
                 current=c.execute('SELECT corpus_id FROM serving_corpus WHERE id=1').fetchone()
-                current=shared_pointer().corpus_id() or (current[0] if current else default_corpus)
+                current=(None if self.postgres else shared_pointer().corpus_id()) or (current[0] if current else default_corpus)
                 if current not in (expected_base,corpus_id): raise ValueError('SHARED_BASE_CHANGED_REBUILD_REQUIRED')
                 c.execute('INSERT INTO serving_corpus VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET corpus_id=excluded.corpus_id,index_id=excluded.index_id',
                           (str(uuid.UUID(corpus_id)),str(uuid.UUID(ident))))
@@ -278,7 +291,7 @@ class Queue:
                 FROM jobs ORDER BY created_at DESC,id DESC LIMIT 8''')]
             serving = c.execute('SELECT corpus_id FROM serving_corpus WHERE id=1').fetchone()
             from .shared_serving import shared_pointer
-            serving = (shared_pointer().corpus_id(),) if shared_pointer().corpus_id() else serving
+            serving = (shared_pointer().corpus_id(),) if not self.postgres and shared_pointer().corpus_id() else serving
             config = {**DEFAULT, **json.loads(c.execute('SELECT value FROM config WHERE id=1').fetchone()[0])}
         return {'counts': counts, 'job_counts': jobs, 'recent_jobs': recent,
                 'corpus_id': serving[0] if serving else default_corpus,

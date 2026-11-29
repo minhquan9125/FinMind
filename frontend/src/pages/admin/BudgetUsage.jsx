@@ -14,6 +14,6 @@ export default function BudgetUsage({ data }) {
     <div role="progressbar" aria-label="Ngân sách API ước tính" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} className="mt-4 h-3 overflow-hidden rounded-full bg-slate-100"><div style={{ width: `${percent}%` }} className={`h-full ${u.exceeded ? "bg-red-600" : u.warning ? "bg-amber-500" : "bg-blue-600"}`} /></div>
     <p className="mt-3 text-xs text-slate-500">Kỳ: {localTime(u.starts_at)} → {localTime(u.ends_at)} · Cảnh báo từ {u.warn_at}%.</p>
     {!u.complete && <p className="mt-3 text-sm text-amber-800">Chỉ gồm chi phí đã tính được: {u.unknown_calls} lần thiếu token, {u.unpriced_calls} lần chưa có giá model. Chi phí thực tế có thể cao hơn phần đang hiển thị.</p>}
-    <p className="mt-3 text-xs text-slate-500">{data.config.mode === "free" ? "Ước tính 0 USD theo chế độ miễn phí do admin chọn. " : "Ước tính theo đơn giá hiện tại, áp dụng lại cho token đã ghi trong kỳ. "}Chỉ tính Chat trên máy này, không phải hóa đơn nhà cung cấp. Cảnh báo chưa tự chặn AI.</p>
+    <p className="mt-3 text-xs text-slate-500">{data.config.mode === "free" ? "Ước tính 0 USD theo chế độ miễn phí do admin chọn. " : "Ước tính theo đơn giá hiện tại, áp dụng lại cho token đã ghi trong kỳ. "}Chỉ tính Chat trong hệ thống, không phải hóa đơn nhà cung cấp. Cảnh báo chưa tự chặn AI.</p>
   </Card>;
 }

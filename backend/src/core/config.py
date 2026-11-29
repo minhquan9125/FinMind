@@ -23,6 +23,9 @@ class Settings(BaseSettings):
     admin_jobs_directory: Path = Path(__file__).resolve().parents[3] / 'outputs' / 'wbs16-jobs'
     admin_ingestion_directory: Path = Path(__file__).resolve().parents[3] / 'outputs' / 'admin-ingestion'
     admin_ingest_database_url: SecretStr | None = None
+    # Shared admin state. SQLite is an explicit test/offline option only.
+    admin_state_backend: Literal['postgres', 'sqlite'] = 'postgres'
+    admin_state_database_url: SecretStr | None = None
     tesseract_cmd: str | None = None
     pdftoppm_cmd: str | None = None
     tessdata_prefix: str | None = None
