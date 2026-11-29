@@ -56,6 +56,10 @@ nếu lệnh chưa nằm trong `PATH`.
 python ocr-router/src/main.py "data/references/vietstock/annual_reports/files_pdf/CMG/2024/CMG_2024_511722.pdf" --pages 1-3 --gemini never --out tmp/ocr-router-pilot
 ```
 
+Lệnh một PDF này chỉ dùng khi file đã có trên máy. Bản clone mới không kèm
+`files_pdf/`; dùng `run_all_reports.py --symbols CMG --years 2024` để đọc bản
+đã xác minh từ Drive theo manifest.
+
 `--gemini never` chỉ dùng OCR cục bộ. Kết quả nằm trong `pages.jsonl`,
 `summary.json` và `text/` dưới thư mục output. Dùng `--build-document-ir`
 để tạo Document IR. Trang có chữ PDF bị lỗi mã hóa sẽ đi tuyến OCR và cần

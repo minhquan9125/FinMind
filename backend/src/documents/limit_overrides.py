@@ -27,9 +27,11 @@ EDITABLE = {
 class LimitOverrides:
     def __init__(self, root):
         self.metrics = ResearchMetrics(root)
-        with self.metrics.connect() as conn:
-            conn.execute('''CREATE TABLE IF NOT EXISTS limit_versions(
-                id TEXT PRIMARY KEY,created_at TEXT NOT NULL,actor TEXT NOT NULL,reason TEXT NOT NULL,values_json TEXT NOT NULL)''')
+        from .pg_state import enabled
+        if not enabled():
+            with self.metrics.connect() as conn:
+                conn.execute('''CREATE TABLE IF NOT EXISTS limit_versions(
+                    id TEXT PRIMARY KEY,created_at TEXT NOT NULL,actor TEXT NOT NULL,reason TEXT NOT NULL,values_json TEXT NOT NULL)''')
 
     def current(self):
         """(version id or None, overrides dict) of the latest saved version."""
@@ -53,7 +55,7 @@ class LimitOverrides:
             if (row[0] if row else None) != expected_version:
                 raise ValueError('LIMITS_CONFIG_CHANGED')
             ident = str(uuid.uuid4())
-            conn.execute('INSERT INTO limit_versions VALUES(?,?,?,?,?)',
+            conn.execute('INSERT INTO limit_versions(id,created_at,actor,reason,values_json) VALUES(?,?,?,?,?)',
                          (ident, utc_now(), actor, reason.strip(), json.dumps(clean, sort_keys=True)))
         return ident
 

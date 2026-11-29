@@ -1,4 +1,4 @@
-"""Durable local LIVE web-chat statistics, independently recorded for each request."""
+"""Durable LIVE web-chat statistics, independently recorded for each request."""
 import json
 import logging
 import sqlite3
@@ -70,6 +70,11 @@ class ResearchMetrics:
     def __init__(self, root):
         self.path = Path(root) / 'research-metrics.sqlite'
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        from .pg_state import enabled
+        if enabled():
+            with self.connect() as conn:
+                conn.execute("INSERT INTO metadata(key,value) VALUES('tracking_started_at',?) ON CONFLICT DO NOTHING", (utc_now(),))
+            return
         with self.connect() as conn:
             conn.executescript('''CREATE TABLE IF NOT EXISTS metadata(key TEXT PRIMARY KEY,value TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS requests(
@@ -84,6 +89,11 @@ class ResearchMetrics:
 
     @contextmanager
     def connect(self):
+        from .pg_state import enabled, PgSession
+        if enabled():
+            with PgSession('research_metrics') as conn:
+                yield conn
+            return
         conn = sqlite3.connect(self.path, timeout=5)
         conn.row_factory = sqlite3.Row
         try:

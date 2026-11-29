@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
-import { Bot, EyeOff, MessageCircle, MousePointer2, Send, X } from "lucide-react";
+import { Bot, EyeOff, MessageCircle, Send, X } from "lucide-react";
 import { MASCOT_GREETING, MASCOT_LINES, MASCOT_TIPS } from "./mascotContent";
 import { PET_H, PET_W, useMascotBehavior } from "./useMascotBehavior";
 import { dueReminder, getGreeting, getTimelyTip, hhmm, isNight } from "./timeTalk";
@@ -162,7 +162,7 @@ function AlertMark() {
   );
 }
 
-function Pet({ chatOpen, onOpenChat, callRef }) {
+function Pet({ chatOpen, onOpenChat }) {
   const reduceMotion = usePrefersReducedMotion();
   const [bubble, setBubble] = useState(null);
   const [hovered, setHovered] = useState(false);
@@ -247,20 +247,13 @@ function Pet({ chatOpen, onOpenChat, callRef }) {
     [say, sayNextTip, burst]
   );
 
-  const { petRef, followerRef, view, handlers, callPet } = useMascotBehavior({
+  const { petRef, followerRef, view, handlers } = useMascotBehavior({
     paused: chatOpen,
     wander: !reduceMotion,
     onEvent: handleEvent,
     sleepAfterMs: isNight() ? 5000 : 8000, // ban đêm bé buồn ngủ hơn
   });
   modeRef.current = view.mode;
-
-  useEffect(() => {
-    callRef.current = callPet;
-    return () => {
-      callRef.current = null;
-    };
-  });
 
   // Gợi ý mỗi 8 giây (không làm phiền khi đang ngủ / bị kéo / đang chat)
   useEffect(() => {
@@ -379,14 +372,13 @@ function MiniChat({ onClose }) {
 export default function MascotWidget() {
   const [chatOpen, setChatOpen] = useState(false);
   const [petVisible, setPetVisible] = useState(false);
-  const callRef = useRef(null);
   const openChat = useCallback(() => setChatOpen(true), []);
 
   return (
     <>
       <style>{KEYFRAMES}</style>
 
-      {petVisible && <Pet chatOpen={chatOpen} onOpenChat={openChat} callRef={callRef} />}
+      {petVisible && <Pet chatOpen={chatOpen} onOpenChat={openChat} />}
 
       <div
         data-mascot-root
@@ -396,15 +388,6 @@ export default function MascotWidget() {
       >
         {chatOpen && <MiniChat onClose={() => setChatOpen(false)} />}
         <div className="flex items-center gap-2">
-          {petVisible && (
-            <button
-              type="button"
-              onClick={() => callRef.current?.()}
-              className="inline-flex h-9 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 shadow transition-colors hover:border-blue-300 hover:text-blue-600"
-            >
-              <MousePointer2 size={14} /> Gọi bé lại
-            </button>
-          )}
           <button
             type="button"
             onClick={() => setPetVisible((v) => !v)}

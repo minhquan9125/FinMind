@@ -31,8 +31,10 @@ def _age(iso):
 class EvaluationStore:
     def __init__(self, root):
         self.metrics = ResearchMetrics(root)
-        with self.metrics.connect() as conn:
-            conn.executescript('''CREATE TABLE IF NOT EXISTS eval_runs(
+        from .pg_state import enabled
+        if not enabled():
+            with self.metrics.connect() as conn:
+                conn.executescript('''CREATE TABLE IF NOT EXISTS eval_runs(
                 id TEXT PRIMARY KEY,created_at TEXT NOT NULL,updated_at TEXT NOT NULL,actor TEXT NOT NULL,
                 status TEXT NOT NULL,total INTEGER NOT NULL,done INTEGER NOT NULL DEFAULT 0,summary TEXT NOT NULL DEFAULT '{}');
                 CREATE TABLE IF NOT EXISTS eval_results(
@@ -54,6 +56,18 @@ class EvaluationStore:
         return next((r for r in map(self._effective, rows) if r['status'] == 'RUNNING'), None)
 
     def create(self, actor, total):
+        from .pg_state import enabled
+        if enabled():
+            ident = str(uuid.uuid4())
+            with self.metrics.connect() as conn:
+                conn.execute('BEGIN IMMEDIATE')
+                cutoff = datetime.fromtimestamp(datetime.now(timezone.utc).timestamp() - STALE_SECONDS, timezone.utc).isoformat()
+                conn.execute("UPDATE eval_runs SET status='INTERRUPTED' WHERE status='RUNNING' AND updated_at<?", (cutoff,))
+                if conn.execute("SELECT 1 FROM eval_runs WHERE status='RUNNING'").fetchone():
+                    raise ValueError('EVALUATION_ALREADY_RUNNING')
+                conn.execute('INSERT INTO eval_runs(id,created_at,updated_at,actor,status,total) VALUES(?,?,?,?,?,?)',
+                             (ident, _now(), _now(), actor, 'RUNNING', total))
+            return ident
         if self.active():
             raise ValueError('EVALUATION_ALREADY_RUNNING')
         ident = str(uuid.uuid4())

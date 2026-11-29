@@ -11,13 +11,15 @@ DEFAULT={'mode':'unconfigured','period':'month','limit_usd':'10','warn_at':80,'r
 class ApiBudget:
     def __init__(self,root):
         self.metrics=ResearchMetrics(root)
-        with self.metrics.connect() as conn:
-            conn.execute('''CREATE TABLE IF NOT EXISTS budget_versions(
-                id TEXT PRIMARY KEY,created_at TEXT NOT NULL,actor TEXT NOT NULL,reason TEXT NOT NULL,config TEXT NOT NULL)''')
+        from .pg_state import enabled
+        if not enabled():
+            with self.metrics.connect() as conn:
+                conn.execute('''CREATE TABLE IF NOT EXISTS budget_versions(
+                    id TEXT PRIMARY KEY,created_at TEXT NOT NULL,actor TEXT NOT NULL,reason TEXT NOT NULL,config TEXT NOT NULL)''')
 
     def configuration(self):
         with self.metrics.connect() as conn:
-            rows=conn.execute('SELECT * FROM budget_versions ORDER BY rowid DESC LIMIT 50').fetchall()
+            rows=conn.execute('SELECT id,created_at,actor,reason,config FROM budget_versions ORDER BY rowid DESC LIMIT 50').fetchall()
         history=[{**dict(r),'config':json.loads(r['config'])} for r in rows]
         return {'config':history[0]['config'] if history else DEFAULT,'version':history[0]['id'] if history else None,'history':history}
 
@@ -27,7 +29,7 @@ class ApiBudget:
             current=conn.execute('SELECT id FROM budget_versions ORDER BY rowid DESC LIMIT 1').fetchone()
             if (current[0] if current else None)!=expected_version:raise ValueError('BUDGET_CONFIG_CHANGED')
             ident=str(uuid.uuid4())
-            conn.execute('INSERT INTO budget_versions VALUES(?,?,?,?,?)',(ident,utc_now(),actor,reason,json.dumps(config)))
+            conn.execute('INSERT INTO budget_versions(id,created_at,actor,reason,config) VALUES(?,?,?,?,?)',(ident,utc_now(),actor,reason,json.dumps(config)))
         return ident
 
     def snapshot(self,at=None):

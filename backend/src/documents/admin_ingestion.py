@@ -1,7 +1,7 @@
-"""Durable local admin queue: immutable snapshots, review, then draft indexing.
+"""Admin queue: immutable snapshots, review, then draft indexing.
 
-SQLite is the single-machine control plane. PostgreSQL receives approved source
-snapshots and vectors only. Neither collecting nor reviewing changes live corpora.
+SQLite remains the default until the admin-state migration is verified. In
+PostgreSQL mode the queue is shared across backend instances.
 """
 import hashlib
 import json
@@ -86,6 +86,11 @@ class Queue:
     def __init__(self, root):
         self.root = Path(root); self.root.mkdir(parents=True, exist_ok=True)
         self.path = self.root / 'control.sqlite'
+        from .pg_state import enabled
+        if enabled():
+            with self.connect() as c:
+                c.execute('INSERT INTO config(id,value) VALUES(1,?) ON CONFLICT DO NOTHING', (canonical(DEFAULT),))
+            return
         with self.connect() as c:
             c.executescript('''
               CREATE TABLE IF NOT EXISTS config(id INTEGER PRIMARY KEY CHECK(id=1), value TEXT NOT NULL);
@@ -125,6 +130,11 @@ class Queue:
 
     @contextmanager
     def connect(self):
+        from .pg_state import enabled, PgSession
+        if enabled():
+            with PgSession('admin_ops', serialize=True) as c:
+                yield c
+            return
         c = sqlite3.connect(self.path, timeout=20)
         c.row_factory = sqlite3.Row
         try:
@@ -142,6 +152,11 @@ class Queue:
             return {**DEFAULT, **json.loads(c.execute('SELECT value FROM config WHERE id=1').fetchone()[0])}
 
     def serving_corpus(self, default):
+        from .pg_state import enabled
+        if enabled():
+            with self.connect() as c:
+                row = c.execute('SELECT corpus_version_id::text AS corpus_id FROM public.admin_serving_corpus WHERE id=1').fetchone()
+            return row[0] if row else default
         # The pointer shared through PostgreSQL decides when it is known, so every machine serves
         # the same corpus; otherwise this machine's own pointer, then the configured default.
         from .shared_serving import shared_pointer
@@ -152,6 +167,16 @@ class Queue:
             return row[0] if row else default
 
     def publish_corpus(self, corpus_id, index_id):
+        from .pg_state import enabled
+        if enabled():
+            with self.connect() as c:
+                c.execute('''INSERT INTO public.admin_serving_corpus(id,corpus_version_id,index_version_id,updated_by)
+                    VALUES(1,?::text::uuid,?::text::uuid,'admin') ON CONFLICT(id) DO UPDATE SET
+                    corpus_version_id=excluded.corpus_version_id,index_version_id=excluded.index_version_id,
+                    updated_at=now(),updated_by=excluded.updated_by''', (str(uuid.UUID(corpus_id)),str(uuid.UUID(index_id))))
+            from .shared_serving import shared_pointer
+            shared_pointer().set(corpus_id,index_id,'admin')
+            return
         with self.connect() as c:
             c.execute('INSERT INTO serving_corpus VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET corpus_id=excluded.corpus_id,index_id=excluded.index_id',
                       (str(uuid.UUID(corpus_id)), str(uuid.UUID(index_id))))
@@ -164,11 +189,19 @@ class Queue:
             data=json.loads(row['details']);data.update(details)
             if corpus_id:
                 from .shared_serving import shared_pointer
-                current=c.execute('SELECT corpus_id FROM serving_corpus WHERE id=1').fetchone()
-                current=shared_pointer().corpus_id() or (current[0] if current else default_corpus)
+                from .pg_state import enabled
+                current=(c.execute('SELECT corpus_version_id::text FROM public.admin_serving_corpus WHERE id=1 FOR UPDATE').fetchone()
+                         if enabled() else c.execute('SELECT corpus_id FROM serving_corpus WHERE id=1').fetchone())
+                current=(current[0] if current else default_corpus) if enabled() else (shared_pointer().corpus_id() or (current[0] if current else default_corpus))
                 if current not in (expected_base,corpus_id): raise ValueError('SHARED_BASE_CHANGED_REBUILD_REQUIRED')
-                c.execute('INSERT INTO serving_corpus VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET corpus_id=excluded.corpus_id,index_id=excluded.index_id',
-                          (str(uuid.UUID(corpus_id)),str(uuid.UUID(ident))))
+                if enabled():
+                    c.execute('''INSERT INTO public.admin_serving_corpus(id,corpus_version_id,index_version_id,updated_by)
+                        VALUES(1,?::text::uuid,?::text::uuid,'admin') ON CONFLICT(id) DO UPDATE SET
+                        corpus_version_id=excluded.corpus_version_id,index_version_id=excluded.index_version_id,
+                        updated_at=now(),updated_by=excluded.updated_by''', (str(uuid.UUID(corpus_id)),str(uuid.UUID(ident))))
+                else:
+                    c.execute('INSERT INTO serving_corpus VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET corpus_id=excluded.corpus_id,index_id=excluded.index_id',
+                              (str(uuid.UUID(corpus_id)),str(uuid.UUID(ident))))
             c.execute("UPDATE jobs SET status='ACTIVE',updated_at=?,details=? WHERE id=?",(now(),canonical(data),ident))
             for aid in data.get('article_ids',[]):
                 c.execute("UPDATE articles SET status='INDEXED' WHERE id=? AND status='APPROVED'",(aid,))
@@ -189,7 +222,7 @@ class Queue:
                 if not ids or any(c.execute('SELECT status FROM articles WHERE id=?',(aid,)).fetchone()[0]!='APPROVED' for aid in ids):
                     raise ValueError('ARTICLE_NOT_APPROVED')
                 successor=str(uuid.uuid4())
-                c.execute('INSERT INTO jobs VALUES(?,?,?,?,?,?,?,?)',(successor,'INDEX','QUEUED',actor,now(),now(),None,
+                c.execute('INSERT INTO jobs(id,kind,status,actor,created_at,updated_at,daily_key,details) VALUES(?,?,?,?,?,?,?,?)',(successor,'INDEX','QUEUED',actor,now(),now(),None,
                     canonical({'article_ids':ids,'recovered_from':ident})))
                 data['recovery_job_id']=successor
                 c.execute('UPDATE jobs SET details=? WHERE id=?',(canonical(data),ident))
@@ -245,7 +278,7 @@ class Queue:
                     payload = json.loads(c.execute('SELECT payload FROM articles WHERE id=?', (aid,)).fetchone()[0])
                     if {'OCR_REQUIRED','ATTACHMENT_TEXT_REQUIRED'} & set(auto_review_reasons(payload)):
                         raise ValueError('SOURCE_TEXT_EXTRACTION_REQUIRED')
-            c.execute('INSERT INTO jobs VALUES(?,?,?,?,?,?,?,?)',
+            c.execute('INSERT INTO jobs(id,kind,status,actor,created_at,updated_at,daily_key,details) VALUES(?,?,?,?,?,?,?,?)',
                 (ident, kind, 'QUEUED', actor, now(), now(), daily_key, canonical({'article_ids': ids})))
         return ident, True
 
@@ -276,9 +309,12 @@ class Queue:
             jobs = {r[0]: r[1] for r in c.execute('SELECT status,count(*) FROM jobs GROUP BY status')}
             recent = [dict(r) for r in c.execute('''SELECT id,kind,status,created_at,updated_at
                 FROM jobs ORDER BY created_at DESC,id DESC LIMIT 8''')]
-            serving = c.execute('SELECT corpus_id FROM serving_corpus WHERE id=1').fetchone()
+            from .pg_state import enabled
+            serving = c.execute('SELECT corpus_version_id::text FROM public.admin_serving_corpus WHERE id=1' if enabled()
+                                else 'SELECT corpus_id FROM serving_corpus WHERE id=1').fetchone()
             from .shared_serving import shared_pointer
-            serving = (shared_pointer().corpus_id(),) if shared_pointer().corpus_id() else serving
+            if not enabled():
+                serving = (shared_pointer().corpus_id(),) if shared_pointer().corpus_id() else serving
             config = {**DEFAULT, **json.loads(c.execute('SELECT value FROM config WHERE id=1').fetchone()[0])}
         return {'counts': counts, 'job_counts': jobs, 'recent_jobs': recent,
                 'corpus_id': serving[0] if serving else default_corpus,

@@ -54,14 +54,15 @@ class KeyStore:
     def __init__(self, root, secret: Optional[str]):
         self.metrics = ResearchMetrics(root)
         self._cipher = _cipher(secret) if isinstance(secret, str) and len(secret) >= MIN_SECRET_LENGTH else None
-        with self.metrics.connect() as conn:
-            conn.execute('''CREATE TABLE IF NOT EXISTS gemini_keys(
+        from ...documents.pg_state import enabled
+        if not enabled():
+            with self.metrics.connect() as conn:
+                conn.execute('''CREATE TABLE IF NOT EXISTS gemini_keys(
                 id TEXT PRIMARY KEY,label TEXT NOT NULL,secret_enc TEXT NOT NULL,fingerprint TEXT NOT NULL UNIQUE,
                 last4 TEXT NOT NULL,enabled INTEGER NOT NULL DEFAULT 1,verified INTEGER NOT NULL DEFAULT 0,
                 created_at TEXT NOT NULL,actor TEXT NOT NULL)''')
-            # Keys set in .env cannot be edited from the page, but they can be switched off: only the state
-            # is kept here, identified by the key's fingerprint, never the key.
-            conn.execute('''CREATE TABLE IF NOT EXISTS gemini_env_keys(
+                # Keys set in .env cannot be edited from the page; only their state is stored.
+                conn.execute('''CREATE TABLE IF NOT EXISTS gemini_env_keys(
                 fingerprint TEXT PRIMARY KEY,enabled INTEGER NOT NULL,updated_at TEXT NOT NULL,actor TEXT NOT NULL)''')
 
     def disabled_env(self):
@@ -94,6 +95,9 @@ class KeyStore:
             raise ValueError('KEY_DUPLICATE')
         ident = str(uuid.uuid4())
         with self.metrics.connect() as conn:
+            from ...documents.pg_state import enabled
+            if enabled():
+                conn.execute('BEGIN IMMEDIATE')
             if conn.execute('SELECT count(*) FROM gemini_keys').fetchone()[0] >= MAX_KEYS:
                 raise ValueError('KEY_LIMIT_REACHED')
             if conn.execute('SELECT 1 FROM gemini_keys WHERE fingerprint=?', (digest,)).fetchone():

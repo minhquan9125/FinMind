@@ -10,16 +10,16 @@ Run from the repository root:
 
 ```powershell
 # Save metadata and direct source URLs for the latest seven years
-backend/.venv/Scripts/python.exe data_pipeline/annual_reports/vietstock_download_annual.py --catalog-only
+.venv/Scripts/python.exe data_pipeline/annual_reports/vietstock_download_annual.py --catalog-only
 
 # Download the latest two report years (2024–2025) for the default 10-company scope
-backend/.venv/Scripts/python.exe data_pipeline/annual_reports/vietstock_download_annual.py --download
+.venv/Scripts/python.exe data_pipeline/annual_reports/vietstock_download_annual.py --download
 
 # Explicitly download the full catalog range only when needed
-backend/.venv/Scripts/python.exe data_pipeline/annual_reports/vietstock_download_annual.py --years 2019,2020,2021,2022,2023,2024,2025 --download
+.venv/Scripts/python.exe data_pipeline/annual_reports/vietstock_download_annual.py --years 2019,2020,2021,2022,2023,2024,2025 --download
 
 # Limit symbols and years
-backend/.venv/Scripts/python.exe data_pipeline/annual_reports/vietstock_download_annual.py --symbols BID,VCB --years 2024,2025 --download
+.venv/Scripts/python.exe data_pipeline/annual_reports/vietstock_download_annual.py --symbols BID,VCB --years 2024,2025 --download
 ```
 
 The manifest is `data/references/vietstock/annual_reports/manifest.json`. Downloaded files are stored under `files/{SYMBOL}/{YEAR}/`; ZIPs are retained and PDF members are extracted with path traversal checks. The manifest records the title, year, direct source URL, provider document ID, source update time, file hash, local paths, and collection status. Generated binary files are ignored by Git; the manifest and scripts remain reviewable.
