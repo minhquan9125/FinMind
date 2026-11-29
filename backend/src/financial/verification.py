@@ -25,14 +25,16 @@ LABELS = {
     'NET_REVENUE': ('doanh thu thuan',),
     'TOTAL_OPERATING_INCOME': ('tong thu nhap hoat dong',),
     'PROFIT_AFTER_TAX': ('loi nhuan sau thue',),
+    'CASH_FLOW_OPERATING': ('luu chuyen tien thuan tu hoat dong kinh doanh',
+                            'luu chuyen tien tu hoat dong kinh doanh'),
     'TOTAL_ASSETS': ('tong cong tai san', 'tong tai san'),
     'OWNERS_EQUITY': ('von chu so huu', 'tong von chu so huu'),
 }
 # "Lợi nhuận sau thuế chưa phân phối" is a balance-sheet row, not the P&L profit.
 _LABEL_EXCLUDE = ('chua phan phoi',)
 _METRICS = {
-    'BANK': ('TOTAL_OPERATING_INCOME', 'PROFIT_AFTER_TAX', 'TOTAL_ASSETS', 'OWNERS_EQUITY'),
-    'TECH': ('NET_REVENUE', 'PROFIT_AFTER_TAX', 'TOTAL_ASSETS'),
+    'BANK': ('TOTAL_OPERATING_INCOME', 'PROFIT_AFTER_TAX', 'TOTAL_ASSETS', 'OWNERS_EQUITY', 'CASH_FLOW_OPERATING'),
+    'TECH': ('NET_REVENUE', 'PROFIT_AFTER_TAX', 'TOTAL_ASSETS', 'CASH_FLOW_OPERATING'),
 }
 _REQUIRED = {
     'BANK': ('PROFIT_AFTER_TAX', 'TOTAL_ASSETS', 'OWNERS_EQUITY'),
@@ -91,13 +93,25 @@ def _period_dates(year: int, quarter: int | None, convention: str, fiscal_end: s
 
 # Balance-sheet comparatives are the prior year end, not the prior period, so only flow metrics
 # (same period last year sits in the next column) can show a restatement.
-_FLOW = frozenset({'NET_REVENUE', 'TOTAL_OPERATING_INCOME', 'PROFIT_AFTER_TAX'})
+_FLOW = frozenset({'NET_REVENUE', 'TOTAL_OPERATING_INCOME', 'PROFIT_AFTER_TAX', 'CASH_FLOW_OPERATING'})
 # OCR damage inside a figure ("6.6813.525", "82.738,A04"): such a line proves nothing either way.
 _GARBLED = re.compile(r'\d[.,]\d{4,}|\d{4,}[.,]\d{3}|\d[A-Za-zÀ-ỹ]\d|\d[.,][A-Za-z]')
 
 
 def _mismatch_lines(pages, metric):
     return [line for line in _label_lines(pages, metric) if not _GARBLED.search(line)]
+
+
+def _metric_hits(pages, value, metric):
+    if metric != 'CASH_FLOW_OPERATING':
+        return find_value(pages, value)
+    hits = []
+    for page, text in enumerate(pages, start=1):
+        for line in text.splitlines():
+            folded = _ROW_PREFIX.sub('', _fold(line).strip())
+            if folded.startswith(LABELS[metric]):
+                hits.extend({**hit, 'page': page} for hit in find_value([line], value))
+    return hits
 
 
 def _comparison_basis(pages, values, prior_values, found) -> tuple[str, dict]:
@@ -108,12 +122,16 @@ def _comparison_basis(pages, values, prior_values, found) -> tuple[str, dict]:
         prior = (prior_values or {}).get(metric)
         if prior is None or metric not in found:
             continue
-        if prior_column_value(pages, current, prior):
+        label_lines = _mismatch_lines(pages, metric)
+        comparison_pages = label_lines if metric == 'CASH_FLOW_OPERATING' else pages
+        if prior_column_value(comparison_pages, current, prior):
             detail[metric] = 'AS_REPORTED'
             continue
         as_reported = False
-        on_label = [line for line in _mismatch_lines(pages, metric) if find_value([line], current)]
-        if on_label and not any(find_value([line], prior) for line in on_label):
+        on_label = [line for line in label_lines if find_value([line], current)]
+        has_comparative = metric != 'CASH_FLOW_OPERATING' or any(
+            len([n for n in numbers_in(line) if abs(n) >= 1000]) >= 2 for line in on_label)
+        if on_label and has_comparative and not any(find_value([line], prior) for line in on_label):
             detail[metric] = 'RESTATED'
             restated = True
         else:
@@ -157,7 +175,7 @@ def decide(report: dict, evidence: dict) -> dict:
             if value is None:
                 checks[metric] = {'result': 'NOT_PROVIDED'}
                 continue
-            hits = find_value(pages, value)
+            hits = _metric_hits(pages, value, metric)
             if hits:
                 found.add(metric)
                 any_hit = True
@@ -171,7 +189,8 @@ def decide(report: dict, evidence: dict) -> dict:
                 own = [page_unit(pages[h['page'] - 1]) for h in hits]
                 metric_unit_ok = (any(u == h['unit'] for u, h in zip(carried, hits))
                                   and not any(u is not None and u != h['unit'] for u, h in zip(own, hits)))
-                unit_ok = unit_ok and metric_unit_ok
+                if metric != 'CASH_FLOW_OPERATING':
+                    unit_ok = unit_ok and metric_unit_ok
                 checks[metric] = {'result': 'FOUND', 'value': str(value),
                                   'pages': sorted({h['page'] for h in hits}), 'unit_matches_page': metric_unit_ok}
             # shortcut: only |n| >= 1000 counts as an amount; line codes like (60 = 50 - 51) are not.
@@ -187,7 +206,8 @@ def decide(report: dict, evidence: dict) -> dict:
         missing = [x for x in _REQUIRED[industry] if x not in found]
         if any(m in _REQUIRED[industry] for m in mismatched):
             reasons.append('VALUE_MISMATCH')
-        elif mismatched:  # e.g. a bank's total operating income: not required, so never a MISMATCH
+        elif any(metric != 'CASH_FLOW_OPERATING' for metric in mismatched):
+            # Cash flow gets its own conclusion for its own report; it must not downgrade income/balance.
             reasons.append('OPTIONAL_VALUE_MISMATCH')
         if missing:
             reasons.append('VALUE_NOT_FOUND')
@@ -202,6 +222,10 @@ def decide(report: dict, evidence: dict) -> dict:
         period_basis = 'ANNUAL'
     else:
         period_basis = report.get('quarter_basis') or 'UNKNOWN'
+    checks['period_basis_by_section'] = {
+        'INCOME_STATEMENT': period_basis,
+        'CASH_FLOW': ('ANNUAL' if quarter is None else report.get('cash_flow_quarter_basis') or 'UNKNOWN'),
+    }
     if period_basis == 'UNKNOWN':
         reasons.append('PERIOD_BASIS_UNKNOWN')
 

@@ -46,8 +46,9 @@ ANNUAL_YEARS = (2024, 2025)
 QUARTER_FROM = '2025-Q1'
 MAX_NEW_VERSIONS = 4
 PDF_MAGIC = b'%PDF'
-VERIFY_SECTIONS = ('INCOME_STATEMENT', 'BALANCE_SHEET')
-VERIFY_CODES = ('NET_REVENUE', 'TOTAL_OPERATING_INCOME', 'PROFIT_AFTER_TAX', 'TOTAL_ASSETS', 'OWNERS_EQUITY')
+VERIFY_SECTIONS = ('INCOME_STATEMENT', 'BALANCE_SHEET', 'CASH_FLOW')
+VERIFY_CODES = ('NET_REVENUE', 'TOTAL_OPERATING_INCOME', 'PROFIT_AFTER_TAX', 'TOTAL_ASSETS', 'OWNERS_EQUITY',
+                'CASH_FLOW_OPERATING')
 # Income-statement flow metrics only: period-end balances do not add up over quarters.
 FLOW_CODES = {'BANK': ('TOTAL_OPERATING_INCOME', 'PROFIT_AFTER_TAX'), 'TECH': ('NET_REVENUE', 'PROFIT_AFTER_TAX')}
 SCOPE_ORDER = {'CONSOLIDATED': 0, 'SEPARATE': 1}
@@ -87,7 +88,7 @@ def capture(fetch_vietcap, symbol: str, profile: dict, folder: Path) -> tuple[li
 
 
 def report_inputs(records: list, industry: str) -> dict:
-    """decide() report dicts per period, from the captured values (IS + BS)."""
+    """decide() inputs per period, retaining cash flow's separate period basis."""
     values: dict[str, dict] = {}
     for r in records:
         if r['section'] in VERIFY_SECTIONS and r['code'] in VERIFY_CODES:
@@ -96,12 +97,55 @@ def report_inputs(records: list, industry: str) -> dict:
     for period, current in values.items():
         basis = None
         if '-Q' in period:
-            flow = lambda p: {k: v for k, v in values.get(p, {}).items() if k in FLOW_CODES[industry]}
-            basis = quarter_basis(flow(f'{period[:4]}-YEAR'), {q: flow(f'{period[:4]}-Q{q}') for q in (1, 2, 3, 4)
-                                                                 if f'{period[:4]}-Q{q}' in values})
+            flow = lambda p, codes: {k: v for k, v in values.get(p, {}).items() if k in codes}
+            quarters = lambda codes: {q: flow(f'{period[:4]}-Q{q}', codes) for q in (1, 2, 3, 4)
+                                     if f'{period[:4]}-Q{q}' in values}
+            basis = quarter_basis(flow(f'{period[:4]}-YEAR', FLOW_CODES[industry]), quarters(FLOW_CODES[industry]))
+            cash_basis = quarter_basis(flow(f'{period[:4]}-YEAR', ('CASH_FLOW_OPERATING',)),
+                                       quarters(('CASH_FLOW_OPERATING',)))
+        else:
+            cash_basis = 'ANNUAL'
         out[period] = dict(period_code=period, industry=industry, values=current,
-                           prior_values=values.get(_prior(period)), quarter_basis=basis)
+                           prior_values=values.get(_prior(period)), quarter_basis=basis,
+                           cash_flow_quarter_basis=cash_basis)
     return out
+
+
+def conclusion_for_section(conclusion: dict, section: str) -> dict:
+    """Keep CASH_FLOW verification independent of income and balance-sheet checks."""
+    if section != 'CASH_FLOW':
+        return conclusion
+    code = 'CASH_FLOW_OPERATING'
+    checks = conclusion.get('checks') or {}
+    check = checks.get(code) or {}
+    basis = (checks.get('period_basis_by_section') or {}).get(section, 'UNKNOWN')
+    comparison = (checks.get('comparison') or {}).get(code, 'UNKNOWN')
+    evidence = [item for item in conclusion.get('evidence') or []
+                if isinstance(item, dict) and item.get('metric') == code and item.get('page')]
+    found = check.get('result') == 'FOUND' and bool(evidence)
+    unit_ok = found and check.get('unit_matches_page') is True
+    reasons = []
+    if check.get('result') == 'MISMATCH':
+        reasons.append('VALUE_MISMATCH')
+    elif not found:
+        reasons.append('VALUE_NOT_FOUND')
+    if found and not unit_ok:
+        reasons.append('UNIT_UNVERIFIED')
+    if conclusion.get('statement_scope') not in ('CONSOLIDATED', 'SEPARATE'):
+        reasons.append('SCOPE_UNKNOWN')
+    if basis not in ('ANNUAL', 'STANDALONE_QUARTER', 'YEAR_TO_DATE'):
+        reasons.append('PERIOD_BASIS_UNKNOWN')
+    if not conclusion.get('fiscal_year_end') or conclusion.get('fiscal_label_convention') in (None, 'UNKNOWN'):
+        reasons.append('FISCAL_YEAR_UNKNOWN')
+    if not conclusion.get('period_start') or not conclusion.get('period_end'):
+        reasons.append('PERIOD_WINDOW_UNKNOWN')
+    if 'FISCAL_QUARTER_CALENDAR_ASSUMED' in conclusion.get('reason_codes', []):
+        reasons.append('FISCAL_QUARTER_CALENDAR_ASSUMED')
+    status = ('MISMATCH' if 'VALUE_MISMATCH' in reasons else
+              'PARTIAL' if reasons else 'VERIFIED')
+    return {**conclusion, 'status': status, 'unit_status': 'VERIFIED' if unit_ok else 'UNKNOWN',
+            'period_basis': basis, 'comparison_basis': comparison, 'evidence': evidence,
+            'reason_codes': reasons}
 
 
 def _sha(data: bytes) -> str:
@@ -337,27 +381,29 @@ async def _store(conn, company_id, records, raw, pdfs, choices, item, write_symb
         rows = {r['statement_scope']: r for r in await conn.fetch(LATEST, company_id, period, list(VERIFY_SECTIONS))}
         for section in VERIFY_SECTIONS:
             row = rows.get(section)
+            section_conclusion = conclusion_for_section(conclusion, section)
             if apply:
                 if row is None:
                     continue
-                added = await store.append_verification(conn, row['report_id'], documents_job, conclusion) is not None
+                added = await store.append_verification(conn, row['report_id'], documents_job, section_conclusion) is not None
             elif (period, section) in fresh:
                 added = True  # a new report or version starts without a verification
             elif row is None:
                 continue
             else:
                 current = await store.current_verification(conn, row['report_id'])
-                added = not (current and same_conclusion({k: current.get(k) for k in conclusion}, conclusion))
-            item[conclusion['status'].lower()] += 1
+                added = not (current and same_conclusion(
+                    {k: current.get(k) for k in section_conclusion}, section_conclusion))
+            item[section_conclusion['status'].lower()] += 1
             item['verifications_added'] += added
-            if added and conclusion['status'] == 'MISMATCH':
+            if added and section_conclusion['status'] == 'MISMATCH':
                 quarantined += 1
                 if apply:
                     await store.quarantine(conn, documents_job, payload_id=row['payload_id'],
                                            reason_code='VERIFICATION_MISMATCH',
-                                           reasons={'reason_codes': conclusion['reason_codes'],
+                                           reasons={'reason_codes': section_conclusion['reason_codes'],
                                                     'report_id': row['report_id'],
-                                                    'document_id': conclusion['document_id']})
+                                                    'document_id': section_conclusion['document_id']})
     if apply:
         await store.finish_job(conn, numbers_job, ok=len(records), quarantined=0, status='SUCCEEDED')
         await store.finish_job(conn, documents_job, ok=item['verifications_added'], quarantined=quarantined,

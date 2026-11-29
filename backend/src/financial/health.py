@@ -96,6 +96,8 @@ def _issues(row):
         reasons.append('unverified_scope')
     if not _text(row.get('comparison_basis')):
         reasons.append('unverified_comparison_basis')
+    if row.get('reported_comparison_basis') == 'RESTATED':
+        reasons.append('restated_comparative_requires_verified_value')
     if not _window_ok(row):
         reasons.append('unverified_or_invalid_period_window')
     if row.get('metric') in ('assets','equity','liabilities') and row.get('basis') != 'INSTANT':
@@ -153,6 +155,18 @@ def _signal(rows, operation, *, yoy=False, denominator=False):
                 inputs=ids,comparison=comparison)
 
 
+def _input_fact(row):
+    if row is None:
+        return None
+    fields = ('period', 'source_period', 'observation_id', 'report_id', 'report_version',
+              'payload_id', 'source_name', 'source_uri', 'source_sha256', 'source_document_title',
+              'source_document_url', 'source_page', 'unit', 'currency', 'basis', 'scope',
+              'comparison_basis', 'reported_comparison_basis', 'fiscal_year_end', 'fiscal_label_convention',
+              'period_start', 'period_end', 'published_at', 'approval_status')
+    return {'value': str(row['value']) if row['value'] is not None else None,
+            'raw_value': row['raw_value'], **{key: row.get(key) for key in fields}}
+
+
 def analyze_company(rows, *, symbol, period):
     """Return per-metric evidence and quality; no synthetic overall health score."""
     if not isinstance(symbol, str) or not re.fullmatch(r'[A-Z][A-Z0-9]{2,9}', symbol):
@@ -206,5 +220,10 @@ def analyze_company(rows, *, symbol, period):
         usable = any(value['value'] is not None for value in signals.values())
         status = 'complete' if statuses and all(s=='complete' for s in statuses) else 'provisional' if usable else 'insufficient_data'
         evidence = [{**row,'value':str(row['value']) if row['value'] is not None else None} for row in selected.values()]
+        metric_inputs = {metric: {
+            'current': _input_fact(get(metric)), 'prior': _input_fact(get(metric, prior)),
+            'comparison': signals[metric + '_yoy_percent'],
+        } for metric in ('revenue', 'profit', 'operating_cash_flow')}
         return dict(symbol=symbol,industry=industry,period=period,status=status,signals=signals,
-                    warnings=sorted({r for signal in signals.values() for r in signal['reasons']}),evidence=evidence)
+                    warnings=sorted({r for signal in signals.values() for r in signal['reasons']}),
+                    evidence=evidence, metric_inputs=metric_inputs)

@@ -1,0 +1,30 @@
+{
+  "report_type": "bctc_period_metrics_implementation",
+  "date": "2026-11-19",
+  "branch": "backup-demo",
+  "status": "implemented_live_readonly_qa_exported_db_integration_pending",
+  "scope": {
+    "metrics": ["revenue", "profit", "operating_cash_flow"],
+    "companies": ["VCB", "BID", "CTG", "MBB", "TCB", "FPT", "CMG", "ELC", "ITD", "ICT"],
+    "data_writes": false,
+    "live_financial_values_extracted": true
+  },
+  "changes": [
+    "JSON phân tích có metric_inputs.current và metric_inputs.prior cho từng chỉ tiêu; mỗi giá trị giữ số gốc, số sau quy đổi, đơn vị, kỳ thực, phạm vi, mã nguồn, hash và trang PDF khi tìm thấy dòng chỉ tiêu.",
+    "Đầu vào refresh có CASH_FLOW_OPERATING; cơ sở kỳ của dòng tiền được xác định riêng với chỉ tiêu kết quả kinh doanh.",
+    "Xác minh PDF kiểm nhãn dòng tiền, giá trị, đơn vị, cột kỳ trước và trang bằng chứng cho CASH_FLOW độc lập.",
+    "Kỳ trước đã điều chỉnh được ghi rõ RESTATED; chưa tính tăng trưởng khi chưa có giá trị so sánh đã xác minh."
+  ],
+  "verification": {
+    "command": "D:\\finmind\\.venv\\Scripts\\python.exe -m pytest backend/tests/test_financial_statements_refresh.py backend/tests/test_financial_health.py backend/tests/test_financial_verification.py backend/tests/test_financial_cash_flow_metadata.py backend/tests/test_financial_health_store.py backend/tests/test_financial_peers.py --deselect=backend/tests/test_financial_statements_refresh.py::RefreshTests -q -p no:cacheprovider",
+    "result": "113 passed, 14 deselected, 75 subtests passed",
+    "db_integration": "blocked",
+    "live_readonly_export": "4 trường hợp QA, 12 cặp chỉ tiêu; xem qa-response-2026-11-19.json",
+    "db_blocker": "PostgreSQL test tại 127.0.0.1:15434 từ chối kết nối; máy không có tiến trình PostgreSQL test hoặc Docker Engine đang chạy.",
+    "git_diff_check": "passed"
+  },
+  "remaining_evidence": [
+    "Cần xác minh cơ sở kỳ Q3/2026 của FPT, ELC, TCB và cơ sở so sánh năm 2025 của ELC từ BCTC gốc trước khi công bố tăng trưởng.",
+    "Cần chạy refresh và test tích hợp khi DB test sẵn sàng."
+  ]
+}

@@ -30,12 +30,15 @@ def canonical_rows(records):
             scale=row.get('scale',1),currency=row.get('currency'),
             basis=locator.get('period_basis','UNKNOWN'),scope=locator.get('statement_scope','UNKNOWN'),
             comparison_basis=locator.get('comparison_basis','UNKNOWN'),
+            reported_comparison_basis=locator.get('reported_comparison_basis'),
             fiscal_year_end=locator.get('fiscal_year_end'),fiscal_label_convention=locator.get('fiscal_label_convention'),
             period_start=locator.get('period_start'),
             period_end=locator.get('period_end'),ratio_definition=locator.get('ratio_definition'),
             published_at=row.get('published_at'),observation_id=row.get('observation_id'),
             payload_id=row.get('payload_id'),source_name=row.get('source_name'),source_uri=row.get('source_uri'),
             source_sha256=row.get('sha256'),approval_status=row.get('approval_status'),
+            source_document_title=row.get('source_document_title'),
+            source_document_url=row.get('source_document_url'),source_page=row.get('source_page'),
             source_locator=locator,report_id=row.get('report_id'),report_version=row.get('report_version'),
             restated_from_id=row.get('restated_from_id')))
     return result
