@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from pydantic import SecretStr, Field
+from pydantic import SecretStr, Field, field_validator
 ENV_PATH = Path(__file__).resolve().parents[2] / ".env"
 ENV_FILES = (ENV_PATH.parent.parent / ".env", ENV_PATH)
 
@@ -90,7 +90,15 @@ class Settings(BaseSettings):
 
 
     # Cấu hình Auth / JWT (Tự phát triển - Custom Auth)
-    jwt_secret_key: SecretStr = SecretStr("cadcf6b6010185805672e56de43183706ab20fe8d6d25f383d3111fceb4e36d1")
+    jwt_secret_key: SecretStr
+
+    @field_validator('jwt_secret_key')
+    @classmethod
+    def validate_jwt_secret(cls, value: SecretStr) -> SecretStr:
+        secret = value.get_secret_value().strip()
+        if len(secret) < 32 or secret.lower().startswith(('replace-', 'change-me', 'your-secret')):
+            raise ValueError('JWT_SECRET_KEY must be a generated secret of at least 32 characters')
+        return value
     access_token_minutes: int = 15
     refresh_token_days: int = 7
 

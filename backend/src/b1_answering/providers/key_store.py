@@ -99,7 +99,7 @@ class KeyStore:
                 raise ValueError('KEY_LIMIT_REACHED')
             if conn.execute('SELECT 1 FROM gemini_keys WHERE fingerprint=?', (digest,)).fetchone():
                 raise ValueError('KEY_DUPLICATE')
-            conn.execute('INSERT INTO gemini_keys VALUES(?,?,?,?,?,?,?,?,?)',
+            conn.execute('INSERT INTO gemini_keys(id,label,secret_enc,fingerprint,last4,enabled,verified,created_at,actor) VALUES(?,?,?,?,?,?,?,?,?)',
                          (ident, label.strip(), self._cipher.encrypt(key.encode('utf-8')).decode('ascii'), digest,
                           key[-4:], 1, int(bool(verified)), utc_now(), str(actor)))
         return self._item(ident)

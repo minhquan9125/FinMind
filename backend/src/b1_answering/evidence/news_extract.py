@@ -26,6 +26,27 @@ def missing_years(question, evidence):
 def source_excerpt(question, evidence, scope):
     """Return exact, validated passages only; never infer facts or repair OCR."""
     query = _fold(question)
+    if (scope.get('_admin_source_url') and re.search(
+            r'\b(?:tom tat|noi dung|noi gi|noi ve gi|ke ro hon)\b', query)):
+        claims=[]
+        ordered=sorted(evidence.items(),key=lambda pair:
+            ((pair[1].get('locator') or {}).get('reconstruction') or {}).get('chunk_index',0))
+        for eid,item in ordered:
+            if (item.get('source_type')!='NEWS' or item.get('source_verified') is not True
+                    or (item.get('locator') or {}).get('url')!=scope['_admin_source_url']):continue
+            for line in item['passage'].splitlines()[1:]:
+                if len(line.strip())<40:continue
+                quote=line.strip()
+                if len(quote)>300:quote=quote[:300].rsplit(' ',1)[0]
+                claim={'text':quote,'evidence_ids':[eid],
+                       'support_quotes':[{'evidence_id':eid,'quote':quote}]}
+                try:validate_grounded({'claims':[claim]},evidence,scope)
+                except CitationError:continue
+                if not any(c['text']==quote for c in claims):claims.append(claim)
+                break
+            if len(claims)==2:break
+        if claims:return validate_grounded({'claims':claims},evidence,scope)
+        return None
     reason = any(term in query for term in ('nguyen nhan', 'vi sao', 'tai sao'))
     all_metrics = ('doanh thu','loi nhuan gop','loi nhuan sau thue',
                    'chi phi tai chinh','loi nhuan khac')

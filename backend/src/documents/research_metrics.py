@@ -1,4 +1,5 @@
-"""Durable local LIVE web-chat statistics, independently recorded for each request."""
+"""Shared LIVE chat statistics with optional authenticated user/conversation links."""
+import asyncio
 import json
 import logging
 import sqlite3
@@ -7,12 +8,14 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from contextlib import contextmanager
+from contextvars import ContextVar
 
 from starlette.concurrency import run_in_threadpool
 
 from ..core.usage_tracking import generation_calls
 
 VN = timezone(timedelta(hours=7))
+request_owner = ContextVar('research_request_owner', default=(None, None))
 
 
 def utc_now():
@@ -87,6 +90,9 @@ class ResearchMetrics:
             conn.execute("INSERT OR IGNORE INTO metadata VALUES('tracking_started_at',?)", (utc_now(),))
             if 'details' not in {r[1] for r in conn.execute('PRAGMA table_info(requests)')}:
                 conn.execute("ALTER TABLE requests ADD COLUMN details TEXT NOT NULL DEFAULT '{}'")
+            for name in ('user_id', 'conversation_id'):
+                if name not in {r[1] for r in conn.execute('PRAGMA table_info(requests)')}:
+                    conn.execute(f'ALTER TABLE requests ADD COLUMN {name} TEXT')
 
     @contextmanager
     def connect(self):
@@ -102,7 +108,8 @@ class ResearchMetrics:
         finally:
             conn.close()
 
-    def record(self, ident, created_at, duration_ms, result, calls, *, failed=False, question=None):
+    def record(self, ident, created_at, duration_ms, result, calls, *, failed=False, question=None,
+               user_id=None, conversation_id=None):
         answer = result.get('answering') or {}
         # User question and source identifiers only: never the model prompt,
         # retrieved source text, generated answer, keys or raw exceptions.
@@ -129,11 +136,11 @@ class ResearchMetrics:
                 'timings':{k:v for k,v in (result.get('timings') or {}).items() if k in ('retrieval_seconds','answer_seconds','total_seconds') and type(v) in (int,float)},
                 'components':{k:v for k,v in (answer.get('manifest') or {}).get('components',{}).items() if type(v) is bool}}
             details.update(observed_details(result))
-            conn.execute('INSERT OR IGNORE INTO requests(id,created_at,duration_ms,outcome,companies,response_mode,calls,known_input,known_output,known_total,unknown_calls,details) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
+            conn.execute('INSERT OR IGNORE INTO requests(id,created_at,duration_ms,outcome,companies,response_mode,calls,known_input,known_output,known_total,unknown_calls,details,user_id,conversation_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
                 (ident, created_at, duration_ms, 'ERROR' if failed else outcome(result),
                  json.dumps((result.get('scope') or {}).get('companies', [])),
                  (answer.get('manifest') or {}).get('response_mode') or answer.get('reason_code'),
-                 json.dumps(calls), *totals, unknown,json.dumps(details)))
+                 json.dumps(calls), *totals, unknown,json.dumps(details),user_id,conversation_id))
 
     def summary(self, at=None):
         at = (at or datetime.now(timezone.utc)).astimezone(VN)
@@ -180,17 +187,20 @@ class ResearchMetrics:
         return {'requests_observed': observed, 'routes': routes, 'graph_calls': graph_calls, 'vector_calls': vector_calls,
                 'grounded_answers': with_answer, 'drafts_rejected_by_source_check': rejected, 'b3': b3}
 
-    def list(self, offset=0, limit=30, *, outcome_filter=None, company=None, day=None):
+    def list(self, offset=0, limit=30, *, outcome_filter=None, company=None, day=None,
+             user_id=None, conversation_id=None):
         where=[];args=[]
         if outcome_filter:where.append('outcome=?');args.append(outcome_filter)
         if company:where.append('EXISTS(SELECT 1 FROM json_each(requests.companies) WHERE value=?)');args.append(company)
+        for name, value in (('user_id',user_id), ('conversation_id',conversation_id)):
+            if value:where.append(name+'=?');args.append(str(value))
         if day:
             start=datetime.fromisoformat(day).replace(tzinfo=VN).astimezone(timezone.utc)
             where.extend(['created_at>=?','created_at<?']);args.extend([start.isoformat(),(start+timedelta(days=1)).isoformat()])
         clause=' WHERE '+' AND '.join(where) if where else ''
         with self.connect() as conn:
             total = conn.execute('SELECT count(*) FROM requests'+clause,args).fetchone()[0]
-            rows = conn.execute('SELECT * FROM requests'+clause+' ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?',
+            rows = conn.execute(self.select_sql()+clause+' ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?',
                                 (*args,limit, offset)).fetchall()
         return {'total':total,'offset':offset,'limit':limit,
                 'items':[self.decode(r) for r in rows]}
@@ -199,14 +209,22 @@ class ResearchMetrics:
     def decode(row):
         return {**dict(row),'companies':json.loads(row['companies']),'calls':json.loads(row['calls']),'details':json.loads(row['details'])}
 
+    def select_sql(self):
+        if not self.postgres:return 'SELECT * FROM requests'
+        return '''SELECT requests.*,
+            (SELECT full_name FROM public.users u WHERE u.user_id=requests.user_id) AS user_name,
+            (SELECT email FROM public.users u WHERE u.user_id=requests.user_id) AS user_email FROM requests'''
+
     def detail(self,ident):
-        with self.connect() as conn:row=conn.execute('SELECT * FROM requests WHERE id=?',(ident,)).fetchone()
+        with self.connect() as conn:row=conn.execute(self.select_sql()+' WHERE id=?',(ident,)).fetchone()
         return self.decode(row) if row else None
 
 
 class ObservedResearch:
-    def __init__(self, engine, metrics):
-        self.engine, self.metrics = engine, metrics
+    def __init__(self, engine, metrics, *, background=False):
+        # background=True: the answer is returned without waiting for the metrics write (a DB
+        # round trip); the write still runs, off the event loop, and its failure is only logged.
+        self.engine, self.metrics, self.background = engine, metrics, background
 
     def __getattr__(self, key):
         return getattr(self.engine, key)
@@ -216,6 +234,7 @@ class ObservedResearch:
         token = generation_calls.set(calls)
         ident, created, started = str(uuid.uuid4()), utc_now(), time.perf_counter()
         result, failed = {}, True
+        owner, conversation = request_owner.get()
         try:
             result = await self.engine.answer(*args, **kwargs)
             failed = False
@@ -223,8 +242,27 @@ class ObservedResearch:
         finally:
             generation_calls.reset(token)
             elapsed = round((time.perf_counter() - started) * 1000)
-            try:
-                await run_in_threadpool(lambda: self.metrics.record(ident, created, elapsed, result, calls, failed=failed,
-                    question=args[0] if args else kwargs.get('question')))
-            except Exception:
-                logging.getLogger(__name__).warning('research_metrics_write_failed')
+            write = lambda: self.metrics.record(ident, created, elapsed, result, calls, failed=failed,
+                question=args[0] if args else kwargs.get('question'),user_id=owner,conversation_id=conversation)
+            if getattr(self, 'background', False):
+                _record_in_background(write)
+            else:
+                try:
+                    await run_in_threadpool(write)
+                except Exception:
+                    logging.getLogger(__name__).warning('research_metrics_write_failed')
+
+
+_PENDING_WRITES = set()
+
+
+def _record_in_background(write):
+    """Run one metrics write on the default executor; keep a reference until it finishes."""
+    def safe():
+        try:
+            write()
+        except Exception:
+            logging.getLogger(__name__).warning('research_metrics_write_failed')
+    future = asyncio.get_running_loop().run_in_executor(None, safe)
+    _PENDING_WRITES.add(future)
+    future.add_done_callback(_PENDING_WRITES.discard)

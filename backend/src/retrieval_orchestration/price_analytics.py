@@ -157,6 +157,12 @@ def parse(question, symbols, today):
     for token in re.findall(r'\b[A-Z]{3,4}\b', question):
         if token in symbols and token not in NON_COMPANY_CODES and token not in found:
             found.append(token)
+    from .input_normalization import conversational_words
+    words = conversational_words()
+    for token in re.findall(r'\b[a-zA-Z]{3,4}\b', question):
+        symbol = token.upper()
+        if symbol in symbols and symbol not in NON_COMPANY_CODES and token.lower() not in words and symbol not in found:
+            found.append(symbol)
     for alias, names in DEFAULT_COMPANIES.items():
         if len(alias) > 3 and names[0] in symbols and names[0] not in found and re.search(r'\b' + re.escape(alias) + r'\b', norm):
             found.append(names[0])
@@ -226,6 +232,10 @@ def _show(field, value):
 
 
 def _percent(first, last):
+    # Volume columns are integers; converting before division avoids a float
+    # multiplied by Decimal and keeps percentage arithmetic exact.
+    if not isinstance(first, Decimal) or not isinstance(last, Decimal):
+        first, last = Decimal(str(first)), Decimal(str(last))
     return (last - first) / first * Decimal(100) if first else None
 
 
@@ -310,7 +320,10 @@ class PriceAnalytics:
         if not lines:
             return self._plain_reply('PRICE_NOT_AVAILABLE', ' '.join(empty), spec['symbols'])
         draft = '\n\n'.join(lines + empty) + '\n\n' + SOURCE_LINE
-        return self._plain_reply('SUCCESS', draft, spec['symbols'], ready=True)
+        result = self._plain_reply('SUCCESS', draft, spec['symbols'], ready=True)
+        result['scope']['_price_request'] = {**spec, 'days':[d.isoformat() for d in spec['days']],
+            'period':[spec['period'][0].isoformat(),spec['period'][1].isoformat(),spec['period'][2]] if spec['period'] else None}
+        return result
 
     def _plain_reply(self, reason, text, symbols, *, ready=False):
         result = dict(request_id=str(uuid.uuid4()), query_id=None, execution_mode='LIVE', b1_decision='PRICE_ANALYTICS',

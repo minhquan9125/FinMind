@@ -2,7 +2,8 @@ import test from "node:test";
 import { defaultGraphPositions, watchGraphUpdates, SOURCE_RELATION_TYPES } from "./graphModel.js";
 import assert from "node:assert/strict";
 import { createGraphApi } from "./api.js";
-import { canExpand, getVisibleGraph, validateGraph, validateRelation, evidenceLink } from "./graphModel.js";
+import { canExpand, expandForRelation, getVisibleGraph, validateGraph, validateRelation, evidenceLink } from "./graphModel.js";
+import { defaultVersion, relationLabel, relationNames, watchGraphSize } from './graphPresentation.js';
 import { fixtureVersion, fixtureEvidence, fixtureRelation, fixtureResponse } from "./mock.js";
 const query = { graph_version_id: fixtureVersion, entity_id: "fixture:company", hops: 2, limit: 50, relation_type: [], from: null, to: null };
 // Fixtures live exclusively in the test transport, never in the production client.
@@ -20,6 +21,70 @@ const fake = mode => createGraphApi({ fetchImpl: async (url, { signal }) => {
     return { ok: false, status: error.status || 503, json: async () => ({ detail: { code: error.code, message: error.message } }) };
   }
 } });
+
+test('entity searches keep all ten project tickers and their selected graph version', async () => {
+  for (const ticker of ['VCB','BID','CTG','MBB','TCB','FPT','CMG','ELC','ITD','ICT']) {
+    let requested;
+    const api=createGraphApi({fetchImpl:async url=>{
+      requested=new URL(url,'http://local');
+      return {ok:true,status:200,json:async()=>({meta:{graph_version_id:'selected-version',status:'READY'},items:[{id:ticker,type:'Company'}]})};
+    }});
+    const result=await api.entities({graph_version_id:'selected-version',q:ticker,limit:50});
+    assert.equal(requested.searchParams.get('q'),ticker);
+    assert.equal(requested.searchParams.get('graph_version_id'),'selected-version');
+    assert.equal(result.items[0].id,ticker);
+  }
+});
+
+test('selecting a second-hop relation reveals that edge without replacing the graph', async () => {
+  const graph = await fake().graph(query), initial = [query.entity_id];
+  assert.equal(getVisibleGraph(graph, query.entity_id, initial).edges.some(e=>e.id==='fixture:involves'),false);
+  const expanded = expandForRelation(graph, query.entity_id, initial, 'fixture:involves');
+  const visible = getVisibleGraph(graph, query.entity_id, expanded);
+  assert.equal(visible.edges.some(e=>e.id==='fixture:involves'),true);
+  assert.equal(graph.edges.length,4);
+  assert.equal(expandForRelation(graph,query.entity_id,expanded,'missing'),expanded);
+  assert.equal(expandForRelation(graph,query.entity_id,expanded,'fixture:involves'),expanded);
+});
+
+test('versions use actual publication dates, never guessed UUID or report-year order', () => {
+  assert.equal(defaultVersion([]),'');
+  assert.equal(defaultVersion([{graph_version_id:'legacy'}]),'legacy');
+  assert.equal(defaultVersion([{graph_version_id:'a'},{graph_version_id:'z'}]),'');
+  assert.equal(defaultVersion([{graph_version_id:'a',published_at:'bad'},{graph_version_id:'z',published_at:'2026-11-26T00:00:00Z'}]),'');
+  assert.equal(defaultVersion([{graph_version_id:'z',published_at:'2026-11-25T23:00:00Z'},{graph_version_id:'a',published_at:'2026-11-26T12:00:00+07:00'}]),'a');
+});
+
+test('empty, inconsistent and invalid evidence is rejected; unavailable links keep their quote', async () => {
+  const graph=await fake().graph(query), edge=graph.edges[0];
+  const original=fixtureRelation(edge.id);
+  for(const evidence of [[],[{...original.evidence[0],quote:' '}],[...original.evidence,...original.evidence]]) {
+    assert.throws(()=>validateRelation({...original,evidence},fixtureVersion,edge.id,edge));
+  }
+  const unavailable=structuredClone(original); unavailable.evidence[0].open={status:'UNAVAILABLE',reason:'DOCUMENT_NOT_FOUND'};
+  assert.equal(validateRelation(unavailable,fixtureVersion,edge.id,edge),unavailable);
+  const missingCount=structuredClone(graph); missingCount.edges[0].evidence_count=0;
+  assert.throws(()=>validateGraph(missingCount,query));
+});
+
+test('all source predicates have readable labels and preserve supplied job titles', () => {
+  for(const type of Object.keys(relationNames))assert.notEqual(relationLabel({type}),type);
+  assert.equal(relationLabel({type:'HOLDS_ROLE',attributes:{position:'Chủ tịch HĐQT'}}),'Giữ chức vụ: Chủ tịch HĐQT');
+  assert.equal(relationLabel({type:'REQUESTS_RESIGNATION',attributes:{position:'Giám đốc'}}),'Đề nghị từ nhiệm: Giám đốc');
+});
+
+test('actual canvas resize fits once; unchanged size, polling initialization and cleanup preserve view', async () => {
+  let callback, disconnected=false, fits=0;
+  class Observer { constructor(fn){callback=fn;} observe(){} disconnect(){disconnected=true;} }
+  const stop=watchGraphSize({getBoundingClientRect:()=>({width:800,height:480})},()=>({redraw(){},fit(){fits++;}}),Observer);
+  callback([{contentRect:{width:800,height:480}}]);
+  await new Promise(r=>setTimeout(r,150));assert.equal(fits,0);
+  callback([{contentRect:{width:400,height:480}}]);callback([{contentRect:{width:420,height:480}}]);
+  await new Promise(r=>setTimeout(r,150));assert.equal(fits,1);
+  callback([{contentRect:{width:420,height:480}}]);
+  callback([{contentRect:{width:500,height:480}}]);stop();
+  await new Promise(r=>setTimeout(r,150));assert.equal(fits,1);assert.equal(disconnected,true);
+});
 
 test("refresh on timer/focus/visibility, skip hidden tabs, release listeners", () => {
   let callback, count = 0, cleared = false;
@@ -133,6 +198,33 @@ test("mismatched version/root/filter, disconnected data and stale detail are rej
   assert.throws(() => validateRelation(changed, fixtureVersion, changed.relation.id, graph.edges[0]));
 });
 
+test("month snapshots and interval ends overlap day filters, including leap February", async () => {
+  const original = await fake().graph(query);
+  for (const temporal of [
+    { as_of: "2024-02", valid_from: null, valid_to: null },
+    { as_of: null, valid_from: "2024-01", valid_to: "2024-02" },
+  ]) {
+    for (const [from, to, matches] of [
+      ["2024-02-29", "2024-02-29", true],
+      ["2024-03-01", null, false],
+      [null, "2023-12-31", false],
+    ]) {
+      const graph = structuredClone(original);
+      graph.edges.forEach(edge => { edge.temporal = { ...temporal }; });
+      graph.meta.filters = { relation_type: [], from, to };
+      const filtered = { ...query, from, to };
+      if (matches) {
+        assert.equal(validateGraph(graph, filtered), graph);
+        assert.deepEqual(graph.edges[0].temporal, temporal);
+      } else assert.throws(() => validateGraph(graph, filtered));
+    }
+  }
+  const graph = structuredClone(original);
+  graph.edges.forEach(edge => { edge.temporal = { as_of: "2023-02", valid_from: null, valid_to: null }; });
+  graph.meta.filters = { relation_type: [], from: "2023-03-01", to: null };
+  assert.throws(() => validateGraph(graph, { ...query, from: "2023-03-01" }));
+});
+
 test("PDF opens at supplied page; News preserves URL and original locator, unavailable never gets a link", async () => {
   assert.equal(evidenceLink(fixtureEvidence[0]), "https://example.com/report.pdf#page=12");
   const news = structuredClone(fixtureEvidence[1]);
@@ -188,4 +280,20 @@ test("abort and timeout do not return data", async () => {
   const api = createGraphApi({timeoutMs: 5, fetchImpl: async (url, {signal}) => new Promise((resolve, reject) =>
     signal.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError"))))});
   await assert.rejects(api.versions(), e => e.code === "GRAPH_TIMEOUT");
+});
+
+
+test('node clicks toggle branches and clear hidden descendant expansions without changing source data',async()=>{
+  const {toggleExpandedNode,getVisibleGraph}=await import('./graphModel.js');
+  const graph={nodes:['c','p','e','s'].map(id=>({id})),edges:[{source:'c',target:'p'},{source:'p',target:'e'},{source:'c',target:'s'}]};
+  let opened=['c'];
+  opened=toggleExpandedNode(graph,'c',opened,'p');
+  assert.equal(getVisibleGraph(graph,'c',opened).nodes.length,4);
+  opened=toggleExpandedNode(graph,'c',opened,'p');
+  assert.equal(getVisibleGraph(graph,'c',opened).nodes.length,3);
+  opened=toggleExpandedNode(graph,'c',opened,'c');
+  assert.deepEqual(getVisibleGraph(graph,'c',opened).nodes.map(n=>n.id),['c']);
+  opened=toggleExpandedNode(graph,'c',opened,'c');
+  assert.equal(getVisibleGraph(graph,'c',opened).nodes.length,3);
+  assert.equal(graph.nodes.length,4);assert.equal(graph.edges.length,3);
 });

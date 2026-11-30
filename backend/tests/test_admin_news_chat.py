@@ -97,7 +97,8 @@ def test_fresh_checkout_reads_published_article_from_shared_db_without_local_his
     class Conn:
         async def fetch(self,sql,*args):
             assert "cv.status='FROZEN'" in sql and "iv.status='ACTIVE'" in sql
-            assert 'cd.document_hash=d.sha256' in sql and 'admin_news_snapshot' in sql
+            assert 'cd.document_hash=d.sha256' in sql and "d.doc_type='NEWS'" in sql
+            assert "t.locator_json ? 'admin_news_snapshot'" not in sql
             return [{'id':pack['items'][0]['source_id'],'title':'ICT: Giải trình LNST quý 2/2026',
                      'url':'https://fireant.vn/bai-viet/test/123','symbol':'ICT'}]
     class Pool:
@@ -141,3 +142,59 @@ def test_shared_release_reuses_original_sources_without_changing_locator(monkeyp
     monkeypatch.setattr(shared_source,'read_release_root',read)
     monkeypatch.setattr(shared_source,'_resolve_member',resolve)
     assert asyncio.run(shared_source._resolve_shared_source(None,new,locator,'hash',{}))=='verified original text'
+
+
+def test_live_article_question_uses_published_source_before_general_news():
+    from src.retrieval_orchestration.live_research import LiveResearchService
+    calls=[]
+    class News:
+        async def answer(self,question,*args,**kwargs):
+            calls.append(question)
+            return dict(status='EVIDENCE_READY',reason_code='PUBLISHED_ARTICLE',scope={'source_type':'NEWS'})
+    class Engine(LiveResearchService):
+        async def _answer_stored_news(self,*args):
+            raise AssertionError('A named article must not be replaced by older ticker news')
+    service=Engine(object(),admin_news=News())
+    question='Bài tin FPT bắt tay đối tác Nhật Bản, đề xuất đưa phương tiện di chuyển đến Quảng Ninh nói về nội dung gì?'
+    result=asyncio.run(service.answer(question,'new-article'))
+    assert result['reason_code']=='PUBLISHED_ARTICLE' and [q.casefold() for q in calls]==[question.casefold()]
+
+
+def test_latest_news_listing_keeps_general_news_route():
+    from src.retrieval_orchestration.live_research import LiveResearchService
+    class News:
+        async def answer(self,*args,**kwargs):raise AssertionError('A listing is not one article')
+    class Engine(LiveResearchService):
+        async def _answer_stored_news(self,*args):return dict(status='EVIDENCE_READY',reason_code='NEWS_LIST',scope={})
+    result=asyncio.run(Engine(object(),admin_news=News()).answer('Tin tức FPT mới nhất','list'))
+    assert result['reason_code']=='NEWS_LIST'
+
+
+def test_unknown_article_url_cannot_select_another_article_of_same_ticker(tmp_path):
+    service=AdminNewsChat(None,None,SimpleNamespace(admin_ingestion_directory=tmp_path))
+    refs=[{'title':'FPT tin cũ','symbols':['FPT'],'url':'https://fireant.vn/bai-viet/old/1'}]
+    assert service.select('Bài tin FPT https://fireant.vn/bai-viet/new/2 nói gì?',refs) is None
+
+
+def test_verified_admin_snapshot_keeps_full_article_citation_limits():
+    from src.b1_answering.evidence.news_policy import full_article,news_limits
+    item=evidence()['items'][0]
+    assert full_article(item)
+    assert news_limits({'item':item})==(4,600,600)
+    item['source_verified']=False
+    assert not full_article(item)
+    item['source_verified']=True
+    item['locator']['admin_news_snapshot']['payload_id']='different-source'
+    assert not full_article(item)
+
+
+def test_named_article_summary_can_show_exact_cited_source_on_provider_outage():
+    pack=evidence();bound_scope={**scope(),'_admin_source_url':pack['items'][0]['locator']['url']}
+    result=asyncio.run(complete_retrieval('Tóm tắt nội dung bài viết này.',
+        {'status':'EVIDENCE_READY','execution_mode':'LIVE','scope':bound_scope,'evidence_pack':pack},provider=Unavailable()))
+    assert result['answering']['status']=='DRAFT_READY'
+    assert result['answering']['reason_code']=='NEWS_SOURCE_EXTRACT'
+    assert result['answering']['draft'].startswith('Trích nguyên văn')
+    assert result['answering']['citations']
+    bound_scope['_admin_source_url']='https://fireant.vn/bai-viet/other/456'
+    assert source_excerpt('Tóm tắt nội dung bài viết này.',prepare_evidence(pack),bound_scope) is None

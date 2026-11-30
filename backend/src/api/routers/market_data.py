@@ -225,7 +225,7 @@ async def get_market_news(request: Request, limit: int = Query(10, ge=1, le=50),
         # A machine without a local news feed still shows the news already ingested into the database.
         try:
             result={**result,'articles':await db_news(limit)}
-        except (RuntimeError, OSError, asyncpg.PostgresError):
+        except (RuntimeError, OSError, TimeoutError, asyncpg.PostgresError):
             pass  # no database: keep the honest empty list rather than failing the whole panel
     return result
 

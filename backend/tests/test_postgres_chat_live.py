@@ -28,6 +28,8 @@ def test_real_database_chat_isolation_and_api_contract(monkeypatch):
         settings = get_settings()
         pool = await asyncpg.create_pool(settings.database_url, ssl='require', min_size=1, max_size=1,
                                          timeout=10, command_timeout=15, statement_cache_size=0)
+        from src.auth import authorization
+        monkeypatch.setattr(authorization,'get_pool',lambda:pool)
         created, probe = [], str(uuid4())
         try:
             async with pool.acquire() as conn:

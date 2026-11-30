@@ -14,7 +14,7 @@ def article_query(question):
     if quoted and len(quoted[1].split()) >= 3:
         return quoted[1]
     match = re.search(r'^(?:(?:cho|giup) (?:toi|minh|em|t) (?:biet )?|(?:ban )?(?:hay )?)?'
-                      r'(?:chi tiet|noi dung|tom tat)\s+(?:(?:bai(?: viet)?|ve|tin(?: tuc)?)\s*)?:?\s*(.+)', norm)
+                      r'(?:chi tiet|noi dung|tom tat)\s+(?:(?:giup|cho) (?:toi|minh|em)\s+)?(?:(?:bai(?: viet)?|ve|tin(?: tuc)?)\s*)?:?\s*(.+)', norm)
     if not match: return None
     target = re.sub(r'\s+(?:cho (?:t|toi|minh)|giup (?:toi|minh))$', '', match[1]).strip(' :')
     if len(target.split()) < 3: return None
@@ -48,6 +48,10 @@ def article_content_request(question, today):
     headline_words=set(re.findall(r'[a-z]+',norm))-set(
         'tin tuc moi nhat cua cho toi gi ai nao co la bao nhieu hom nay ve thong biet tim doc xem'.split())
     headline_words-={symbol.lower()for symbol in TICKERS}
+    if (re.search(r'\b(?:thay|vua doc|vua xem)\s+(?:tin|bai)(?:\s|$)',norm)
+            and re.search(r'\b(?:ke ro hon|noi gi|noi dung|tom tat|cho biet|chi tiet)\b',norm)
+            and len(headline_words)>=4):
+        reference=True
     explicit_news_search=re.search(r'^(?:tim|doc|xem)\s+tin\b',norm)
     news_topic_question=(re.search(r'^tin\s+(?!tuc\b|moi\b)',norm)
         and re.search(r'\b(?:gi|nao|ai|vi sao|tai sao|noi dung|tom tat)\b',norm))
@@ -176,6 +180,20 @@ def news_reference(question, context, previous):
     if metric_followup:
         wants_detail=True
     matches = matching_articles(question, items, (previous.get('answering') or {}).get('claims', []))
+    if not matches and re.fullmatch(r'(?:tin|bai)(?: ve)? .+',norm):
+        # Short topical follow-ups can select a prior source by body text,
+        # provided every meaningful word matches and only one article wins.
+        stop=set('tin bai ve nay do a ay nhe nhi voi ban bn toi minh giup'.split())
+        def topical_terms(text):
+            folded=_search_text(text).replace('phuong tien bay','xe bay').replace('evtol','xe bay')
+            return set(folded.split())
+        words=topical_terms(question)-stop
+        if len(words)>=2:
+            selected={item['locator']['url'] for item in items
+                if words<=topical_terms(item.get('passage')or'')}
+            if len(selected)==1:
+                matches=[item for item in items if item['locator']['url'] in selected]
+                wants_detail=True
     numbered = re.search(r'\b(?:bai|tin)\s*(?:so|thu)?\s*(\d+)\b', norm)
     if not numbered and (context or {}).get('_pending_article') and norm.isdigit():
         numbered = re.fullmatch(r'(\d+)', norm)

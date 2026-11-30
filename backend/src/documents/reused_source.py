@@ -90,9 +90,11 @@ def structure_recipe(document):
     return dict(sections=[groups[k] for k in sorted(groups)])
 
 
-async def read_pinned_payload(conn,binding):
-    rows=await conn.fetch('SELECT payload_id::text,sha256,payload FROM public.raw_payloads WHERE payload_id=$1',
-                          __import__('uuid').UUID(binding['payload_id']))
+async def read_pinned_payload(conn,binding,*,source_cache=None):
+    cached = (source_cache or {}).get(('raw-payload', str(binding['payload_id'])))
+    rows=([cached] if cached is not None else await conn.fetch(
+        'SELECT payload_id::text,sha256,payload FROM public.raw_payloads WHERE payload_id=$1',
+        __import__('uuid').UUID(binding['payload_id'])))
     if len(rows)!=1:raise ReconstructionError('SOURCE_MISSING','Historical raw payload missing')
     row=rows[0];payload=loads(row['payload']) if isinstance(row['payload'],str) else row['payload']
     if row['sha256'].strip()!=binding['stored_sha256'] or semantic_hash(payload)!=binding['semantic_sha256']:

@@ -35,19 +35,26 @@ def prepare(record):
     return body, payload_id, checksum, doc, chunks
 
 
-async def resolve_snapshot(conn, locator, expected_hash):
+async def resolve_snapshot(conn, locator, expected_hash, *, source_cache=None):
     try:
         binding = locator['admin_news_snapshot']
         if locator['source_table'] != 'raw_payloads' or locator['source_id'] != binding['payload_id']:
             raise ValueError('Wrong source')
-        row = await conn.fetchrow('SELECT payload,sha256 FROM public.raw_payloads WHERE payload_id=$1',
-                                  uuid.UUID(binding['payload_id']))
+        cache = {} if source_cache is None else source_cache
+        key = ('admin-news-document', binding['payload_id'], binding['sha256'])
+        if key in cache:
+            return reconstruct_document_chunk(cache[key], locator, expected_hash).text
+        row = cache.get(('raw-payload', str(binding['payload_id'])))
+        if row is None:
+            row = await conn.fetchrow('SELECT payload,sha256 FROM public.raw_payloads WHERE payload_id=$1',
+                                      uuid.UUID(binding['payload_id']))
         if row is None: raise ReconstructionError('SOURCE_MISSING', 'Snapshot missing')
         payload = json.loads(row['payload']) if isinstance(row['payload'], str) else row['payload']
         if (payload.get('schema_version') != 'admin-news-snapshot-v1'
                 or row['sha256'].strip() != binding['sha256'] or sha(payload) != binding['sha256']):
             raise ReconstructionError('HASH_MISMATCH', 'Snapshot changed')
         doc = source_document(payload, binding['payload_id'])
+        cache[key] = doc
         return reconstruct_document_chunk(doc, locator, expected_hash).text
     except ReconstructionError: raise
     except (KeyError, ValueError, TypeError, IndexError):

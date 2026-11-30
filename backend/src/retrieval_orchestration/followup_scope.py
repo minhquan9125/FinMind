@@ -10,6 +10,9 @@ def company_continuation(text, companies, aliases=None):
     words or a question suffix make reuse of the last subject explicit.
     """
     norm=_fold(text).strip(' .?!')
+    # An explicit correction changes only the company, like "đổi sang VCB".
+    # The full match below still rejects a new subject or a negated company.
+    norm=re.sub(r'^(?:(?:khong|ko|k)\s*,?\s*la|y toi la)\s+', 'doi sang ', norm)
     names=list(companies)
     if aliases:
         names += [name for name,targets in aliases.items() if set(targets)&set(companies)]

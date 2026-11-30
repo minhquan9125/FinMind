@@ -26,6 +26,8 @@ from psycopg import sql
 from psycopg.types.json import Jsonb
 
 MIGRATION = ROOT/'docker/postgres/migrations/20261129_shared_admin_state.sql'
+USER_LINKS = ROOT/'docker/postgres/migrations/20261129_admin_user_links.sql'
+USER_ACCESS = ROOT/'docker/postgres/migrations/20261129_admin_user_access.sql'
 GROUPS = {
     'control.sqlite': ('admin_ops', ['config','jobs','articles','reviews','job_articles','audit']),
     'research-metrics.sqlite': ('research_metrics', ['metadata','requests','budget_versions','limit_versions',
@@ -89,6 +91,26 @@ def apply_schema(conn):
     conn.execute('INSERT INTO admin_ops.schema_migrations(version,sha256) VALUES(%s,%s)', (MIGRATION.stem,checksum))
 
 
+def apply_user_links(conn):
+    checksum = hashlib.sha256(USER_LINKS.read_bytes()).hexdigest()
+    old = conn.execute('SELECT sha256 FROM admin_ops.schema_migrations WHERE version=%s', (USER_LINKS.stem,)).fetchone()
+    if old:
+        if old[0] != checksum: raise RuntimeError('Applied user-links migration checksum changed')
+        return
+    conn.execute(USER_LINKS.read_text('utf-8'))
+    conn.execute('INSERT INTO admin_ops.schema_migrations(version,sha256) VALUES(%s,%s)', (USER_LINKS.stem,checksum))
+
+
+def apply_user_access(conn):
+    checksum = hashlib.sha256(USER_ACCESS.read_bytes()).hexdigest()
+    old = conn.execute('SELECT sha256 FROM admin_ops.schema_migrations WHERE version=%s', (USER_ACCESS.stem,)).fetchone()
+    if old:
+        if old[0] != checksum: raise RuntimeError('Applied user-access migration checksum changed')
+        return
+    conn.execute(USER_ACCESS.read_text('utf-8'))
+    conn.execute('INSERT INTO admin_ops.schema_migrations(version,sha256) VALUES(%s,%s)', (USER_ACCESS.stem,checksum))
+
+
 def import_table(conn, source, schema, table):
     rows = source.execute('SELECT * FROM "'+table+'" ORDER BY rowid').fetchall()
     columns = [r[1] for r in source.execute('PRAGMA table_info("'+table+'")')]
@@ -124,6 +146,27 @@ def import_table(conn, source, schema, table):
     if table in ('reviews','audit','eval_results'):
         conn.execute(sql.SQL("SELECT setval(pg_get_serial_sequence(%s,'id'), greatest(coalesce(max(id),0),1), max(id) IS NOT NULL) FROM {}").format(target),(schema+'.'+table,))
     return {'source_rows':len(rows),'inserted':inserted,'already_present':len(rows)-inserted}
+
+
+def adopt_empty_bootstrap(conn):
+    """Replace only startup defaults in an otherwise empty, unimported state DB."""
+    if conn.execute("SELECT to_regclass('admin_ops.schema_migrations')").fetchone()[0]:
+        if conn.execute('SELECT count(*) FROM admin_ops.schema_migrations').fetchone()[0]:
+            raise RuntimeError('Bootstrap adoption is only valid before the first import')
+    for filename,(schema,tables) in GROUPS.items():
+        for table in tables:
+            if table in ('config','metadata'):continue
+            if conn.execute(sql.SQL('SELECT count(*) FROM {}.{}').format(sql.Identifier(schema),sql.Identifier(table))).fetchone()[0]:
+                raise RuntimeError('Existing admin state must be reconciled; bootstrap adoption refused')
+    if conn.execute("SELECT count(*) FROM research_metrics.metadata WHERE key<>'tracking_started_at'").fetchone()[0]:
+        raise RuntimeError('Unknown existing metadata; bootstrap adoption refused')
+    from src.documents.admin_ingestion import DEFAULT
+    config=conn.execute('SELECT value FROM admin_ops.config WHERE id=1').fetchone()
+    if config:
+        value=json.loads(config[0]) if isinstance(config[0],str) else config[0]
+        if value!=DEFAULT:raise RuntimeError('Existing source configuration is not a bootstrap default')
+    conn.execute('DELETE FROM admin_ops.config WHERE id=1')
+    conn.execute("DELETE FROM research_metrics.metadata WHERE key='tracking_started_at'")
 
 
 def main():
@@ -177,6 +220,8 @@ def main():
                         for table in tables:
                             if summary['tables'][schema+'.'+table].get('not_created_locally'): continue
                             summary['tables'][schema+'.'+table] = import_table(conn,sources[filename],schema,table)
+                    apply_user_links(conn)
+                    apply_user_access(conn)
                     # Grant only the shared-state objects to the configured application roles.
                     cfg=dotenv_values(BACKEND/'.env')
                     dsns=[cfg.get('DATABASE_URL'),cfg.get('ADMIN_INGEST_DATABASE_URL'),cfg.get('ADMIN_STATE_DATABASE_URL')]
@@ -188,6 +233,7 @@ def main():
                             conn.execute(sql.SQL('GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA {} TO {}').format(sql.Identifier(schema),sql.Identifier(role)))
                             conn.execute(sql.SQL('GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA {} TO {}').format(sql.Identifier(schema),sql.Identifier(role)))
                         conn.execute(sql.SQL('GRANT SELECT,INSERT,UPDATE ON public.admin_serving_corpus TO {}').format(sql.Identifier(role)))
+                        conn.execute(sql.SQL('GRANT EXECUTE ON FUNCTION admin_ops.update_user_access(uuid,uuid,boolean,text[],timestamptz,text) TO {}').format(sql.Identifier(role)))
             summary['committed'] = True
         (args.output/'result.json').write_text(json.dumps(summary,ensure_ascii=False,indent=2),'utf-8')
         print(json.dumps(summary,ensure_ascii=False))

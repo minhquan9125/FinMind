@@ -8,6 +8,7 @@ at application startup, and a failed PostgreSQL connection never falls back.
 from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import datetime
+from uuid import UUID
 from functools import lru_cache
 import json
 import re
@@ -52,7 +53,7 @@ def open_connection(dsn=None):
 
 class Row:
     def __init__(self, names, values):
-        self._values = [v.isoformat() if isinstance(v, datetime) else v for v in values]
+        self._values = [v.isoformat() if isinstance(v, datetime) else str(v) if isinstance(v, UUID) else v for v in values]
         self._data = dict(zip(names, self._values))
     def keys(self): return self._data.keys()
     def __getitem__(self, key):
@@ -73,12 +74,14 @@ class Cursor:
         for values in self.cursor: yield Row(names, values)
 
 
-def dialect(sql, args):
+def dialect(sql, args, *, version_order='_ordinal'):
     """Translate only known SQLite syntax; all values remain bound parameters."""
     args = list(args)
     if 'INSERT OR IGNORE' in sql.upper():
         sql = re.sub('INSERT OR IGNORE', 'INSERT', sql, flags=re.I).rstrip().rstrip(';') + ' ON CONFLICT DO NOTHING'
-    sql = sql.replace('ORDER BY rowid DESC', 'ORDER BY _ordinal DESC')
+    if version_order not in ('_ordinal', 'version_seq'):
+        raise ValueError('Invalid version ordering column')
+    sql = sql.replace('ORDER BY rowid DESC', 'ORDER BY '+version_order+' DESC')
     for table in ('budget_versions', 'limit_versions'):
         columns = 'id,created_at,actor,reason,' + ('config' if table == 'budget_versions' else 'values_json')
         sql = re.sub(r'INSERT INTO '+table+r'\s+VALUES', 'INSERT INTO '+table+'('+columns+') VALUES', sql, flags=re.I)
@@ -95,7 +98,7 @@ def dialect(sql, args):
                  lambda m: "("+m[1]+" #>> '{"+m[2].replace('.', ',')+"}')", sql)
     if 'gemini_keys' in sql or 'gemini_env_keys' in sql:
         sql = re.sub(r'\b(enabled|verified)=([01])\b', lambda m: m[1]+'='+('true' if m[2]=='1' else 'false'), sql)
-        if re.search(r'INSERT INTO gemini_keys\s+VALUES', sql, re.I):
+        if re.search(r'INSERT INTO gemini_keys(?:\s|\()', sql, re.I):
             args[5], args[6] = bool(args[5]), bool(args[6])
         elif re.search(r'INSERT INTO gemini_env_keys', sql, re.I): args[1] = bool(args[1])
         elif re.search(r'UPDATE gemini_keys SET (enabled|verified)=\?', sql, re.I): args[0] = bool(args[0])
@@ -119,7 +122,22 @@ class Connection:
         if sql.strip().upper() == 'BEGIN IMMEDIATE':
             # The enclosing transaction already owns the schema serialization lock.
             return Cursor(self.conn.execute('SELECT 1'))
-        sql, args = dialect(sql, args)
+        version_order = '_ordinal'
+        if 'ORDER BY rowid DESC' in sql:
+            # Earlier shared deployments use version_seq; the additive import
+            # migration uses _ordinal. Preserve the identity order in either
+            # schema rather than falling back to ambiguous timestamps or IDs.
+            table = next((t for t in ('budget_versions', 'limit_versions') if t in sql), None)
+            if table is None:
+                raise RuntimeError('ADMIN_STATE_MIGRATION_REQUIRED')
+            columns = {r[0] for r in self.conn.execute(
+                "SELECT attname FROM pg_catalog.pg_attribute WHERE attrelid=%s::regclass "
+                "AND attnum>0 AND NOT attisdropped AND attname IN ('_ordinal','version_seq')",
+                ('research_metrics.'+table,))}
+            if '_ordinal' in columns: version_order = '_ordinal'
+            elif 'version_seq' in columns: version_order = 'version_seq'
+            else: raise RuntimeError('ADMIN_STATE_MIGRATION_REQUIRED')
+        sql, args = dialect(sql, args, version_order=version_order)
         return Cursor(self.conn.execute(sql, args))
 
 

@@ -11,6 +11,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, field_validator
 
 from ...auth.service import read_access_token
+from ...auth.authorization import current_principal, Principal
 from ...core.config import get_settings
 from ...retrieval_orchestration.chat_types import ChatError
 from ...retrieval_orchestration.postgres_sessions import PostgresSessionStore
@@ -78,7 +79,7 @@ def get_store() -> PostgresSessionStore:
         from .graph_viewer import get_graph_reader, get_ticker_map
         routed = WebChatRouter(get_router_engine, Neo4jChatRetriever(retriever, get_graph_reader, get_ticker_map),
                                retriever, timeout=min(settings.research_retrieval_timeout_seconds, 30))
-        from ...documents.limit_overrides import CachedLimits
+        from ...documents.limit_overrides import BackgroundLimits as CachedLimits
         from ...retrieval_orchestration.price_analytics import PriceAnalytics, PriceStore
         engine = LiveResearchService(
             retriever,
@@ -95,30 +96,15 @@ def get_store() -> PostgresSessionStore:
             route_runner=run_routed_chat_answer,
         )
         from ...documents.research_metrics import ObservedResearch, ResearchMetrics
-        engine = ObservedResearch(engine, ResearchMetrics(settings.admin_ingestion_directory))
+        engine = ObservedResearch(engine, ResearchMetrics(settings.admin_ingestion_directory), background=True)
     return PostgresSessionStore(get_pool(), engine=engine)
 
 
 def get_owner(
-    credentials: Optional[HTTPAuthorizationCredentials] = Depends(_bearer_scheme),
+    principal: Principal = Depends(current_principal),
 ) -> str:
-    """Extract and validate owner UUID from JWT token."""
-    if credentials is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Thiếu thông tin xác thực.",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-    token = credentials.credentials
-    try:
-        owner_id = read_access_token(token, get_settings())
-        return str(owner_id)
-    except jwt.InvalidTokenError:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Token không hợp lệ hoặc đã hết hạn.",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
+    """Recheck account activity so an admin suspension also blocks existing JWTs."""
+    return str(principal.user_id)
 
 
 class SendMessageRequest(BaseModel):

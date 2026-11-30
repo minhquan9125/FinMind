@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
-import AdminLayout from "./AdminLayout.jsx";
+import AdminLayout, { ADMIN_LINKS } from "./AdminLayout.jsx";
+import { Link } from "../../app/router.jsx";
 import { Button, ErrorState, Skeleton } from "../../shared/ui";
 import { getOperations, localTime, STATE_LABELS } from "./operationsApi.js";
 
-const ACTIONS = { SOURCE_CONFIG: "Cập nhật cấu hình nguồn", RETRY_INDEX: "Thử nạp lại", INTERRUPT: "Ngắt lần xử lý", BUDGET_CONFIG: "Cập nhật ngân sách API", RECOVER_STOPPED_JOB: "Phục hồi hàng đợi sau khi worker dừng", RETRY_JOB: "Tiếp tục job" };
+const ACTIONS = { USER_ACCESS_UPDATE: "C?p nh?t quy?n ng??i d?ng", SOURCE_CONFIG: "Cập nhật cấu hình nguồn", RETRY_INDEX: "Thử nạp lại", INTERRUPT: "Ngắt lần xử lý", BUDGET_CONFIG: "Cập nhật ngân sách API", RECOVER_STOPPED_JOB: "Phục hồi hàng đợi sau khi worker dừng", RETRY_JOB: "Tiếp tục job" };
 
 export default function AdminAuditPage() {
   const [category, setCategory] = useState(""), [offset, setOffset] = useState(0), [refresh, setRefresh] = useState(0);
@@ -29,7 +30,7 @@ export default function AdminAuditPage() {
       <p className="text-sm text-slate-500">{data.total} sự kiện · Thời gian theo giờ Việt Nam</p>
       <div className="overflow-x-auto rounded-xl border bg-white"><table className="w-full text-left text-sm"><thead><tr className="border-b"><th className="p-4">Thời gian</th><th>Người thực hiện</th><th>Thao tác</th><th className="p-4">Đối tượng / Ghi chú</th></tr></thead>
         <tbody>{data.items.map(e => <tr key={e.id} className="border-b align-top"><td className="p-4 whitespace-nowrap">{localTime(e.created_at)}</td>
-          <td className="max-w-56 break-words py-4 pr-4">{e.actor}</td><td className="py-4 pr-4">{ACTIONS[e.action] || STATE_LABELS[e.action] || e.action}</td>
+          <td className="max-w-56 break-words py-4 pr-4">{e.actor_user_id ? <Link className="text-blue-600 underline" to={`${ADMIN_LINKS.users}/${e.actor_user_id}`}>{e.actor_name || e.actor}</Link> : e.actor}</td><td className="py-4 pr-4">{ACTIONS[e.action] || STATE_LABELS[e.action] || e.action}</td>
           <td className="max-w-xl break-words p-4"><p className="text-xs text-slate-500">{e.resource}</p>{e.note && <p className="mt-2 whitespace-pre-wrap">{e.note}</p>}</td></tr>)}</tbody></table>
         {!data.items.length && <p className="p-8 text-center text-slate-500">Chưa có sự kiện trong mục này.</p>}</div>
       <div className="flex items-center gap-4"><Button variant="secondary" disabled={!offset} onClick={() => setOffset(v => Math.max(0, v - 30))}>Trang trước</Button>

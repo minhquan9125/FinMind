@@ -1,5 +1,61 @@
 # Chuyển admin sang PostgreSQL dùng chung
 
+## Cutover đầy đủ và liên kết tài khoản
+
+Với bộ SQLite admin hiện có, dùng `backend/scripts/complete_admin_cutover.py`.
+Script chụp hai SQLite bằng backup API, kiểm tra khóa mã hóa, sao lưu riêng hai
+schema state, rồi nhập và đối chiếu từng bản ghi trong một transaction. Không
+đổi `public.admin_serving_corpus`. Chỉ thay config/metadata bootstrap khi toàn bộ
+state còn rỗng và cấu hình nguồn vẫn đúng mặc định; dữ liệu hoặc cấu hình đã sửa
+làm script từ chối. Chạy lại không nhân đôi hay ghi đè bản ghi xung đột.
+
+```powershell
+.\.venv\Scripts\python.exe backend/scripts/complete_admin_cutover.py `
+  --output C:/private/admin-cutover-preflight-UNIQUE
+.\.venv\Scripts\python.exe backend/scripts/complete_admin_cutover.py `
+  --apply --output C:/private/admin-cutover-live-UNIQUE
+```
+
+Dừng backend/scheduler cũ trước apply; script từ chối snapshot có job đang chạy.
+Client `pg_dump`/`pg_restore` mặc định lấy từ container test hiện có
+`finmind-test-pg` (`--backup-container` để chọn container khác). Container chỉ là
+client backup; database đích được kiểm tra là `finmind` từ cấu hình operator.
+Snapshot state không phải bản sao của dữ liệu tài chính/vector toàn database.
+Giữ nguồn SQLite và các receipt trong output. Không commit output riêng tư.
+
+Cutover áp dụng thêm `20261129_admin_user_links.sql` và
+`20261129_admin_user_access.sql`. `requests.user_id` và `conversation_id` có FK
+kiểm tra đúng chủ cuộc chat. Trace mới nhận danh tính từ phiên chat đã xác thực,
+không lấy user ID từ payload. Các trace cũ thiếu danh tính giữ NULL. Actor dạng
+UUID tồn tại được nối qua `actor_user_id`; scheduler/system giữ actor chữ và NULL.
+Khi tài khoản/cuộc chat bị xóa, trace giữ lại nhưng các FK được đặt NULL.
+
+Trang `/admin/users` dùng `/api/v1/admin/users`: tìm kiếm, khóa/mở tài khoản, đổi
+vai trò, xem cuộc chat và lọc trace. JWT cũ của user bị khóa bị chặn ngay; đổi
+quyền kiểm lại vai trò từ DB và thu hồi refresh session. Thay đổi quyền có
+expected timestamp, lý do và audit trong cùng transaction. Không tự khóa/gỡ
+quyền của chính admin, không loại bỏ admin hoạt động cuối cùng.
+
+`admin_ops.update_user_access` là hàm SECURITY DEFINER có search_path cố định,
+kiểm tra lại actor đang hoạt động và có ADMINISTRATOR. Hàm không được PUBLIC
+execute; chỉ service runtime được cấp quyền gọi. Giữ nguyên trigger chặn runtime
+gán trực tiếp vai trò đặc quyền. Không cấp superuser hoặc BYPASSRLS cho ứng dụng.
+
+`provision_admin_writer.py` được cutover gọi sau khi nhập. Nó tạo tài khoản service
+`finmind_admin_writer_v1` với credential riêng, quyền state/index được giới hạn
+và RLS policy cho đúng tài khoản. Kết nối chính `DATABASE_URL` tiếp tục dùng runtime
+auth; `ADMIN_STATE_DATABASE_URL` và `ADMIN_INGEST_DATABASE_URL` dùng writer riêng.
+Nếu chỉ cần hoàn tất cấu hình writer sau một lần nhập đã xong:
+
+```powershell
+.\.venv\Scripts\python.exe backend/scripts/provision_admin_writer.py `
+  --apply --output C:/private/admin-writer-UNIQUE
+```
+
+Khởi động lại backend sau đổi `.env`. Máy thành viên cần code mới, cùng database,
+kết nối state/writer và cùng `GEMINI_KEYS_SECRET`; chia sẻ credential qua kênh riêng.
+Không dùng file `writer.private.env` hay connection string trong log công khai.
+
 ## Phạm vi và lựa chọn schema
 
 Mặc định mới: `ADMIN_STATE_BACKEND=postgres`. Khi PostgreSQL không kết nối được,
@@ -138,6 +194,62 @@ Có thể dùng lại backup vừa tạo ở bước import với `--existing-ba
 `--existing-backup-sha256 HASH` và `--backup-scope` đúng như result.json. Bản
 schema backup đủ phục hồi cấu trúc của nhóm bảng được xác nhận rỗng; không được
 dùng lý do này để xóa một bảng có dữ liệu. Guard vẫn kiểm lại count dưới khóa.
+
+## Kiểm chứng crawl → corpus → user ngày 29/11/2026
+
+Đã chạy collector FireAnt thật, embedding BGE-M3 đúng revision, ghi PostgreSQL,
+duyệt tự động và xuất bản corpus `59b3f8b0-4f2c-5d61-b66f-bbefc8d8ca0a`.
+Lượt pipeline hoàn tất `d0508828-43a5-44ba-aad0-48c329b0e238`, index
+`f379424e-5195-40ed-9fd1-102c2de43c16`: giữ đủ 2.317 tài liệu cũ, thêm 4 bài/45 chunk,
+thành 2.321 tài liệu/50.158 chunk. Crawl lần hai phát hiện đúng 3 bài trùng,
+không tạo bản sao. Cấu hình nguồn chung không bị thay đổi bởi giới hạn từng job.
+
+API user tìm đúng bài MSCI mới; Chrome headless đăng nhập tài khoản RESEARCHER,
+hỏi tin FPT/đối tác Nhật Bản/Quảng Ninh không kèm URL, trả đúng nguồn vừa cào.
+Cả hai trả `DRAFT_READY/SUCCESS`, mỗi lượt 3 citation, đúng corpus mới.
+URL bài chưa xuất bản trả `ARTICLE_NOT_IN_SERVING_CORPUS`, không thay bằng bài cũ;
+RESEARCHER bị chặn gọi pipeline admin. Trace mới liên kết đúng user/conversation.
+
+Các lỗi tìm được và sửa trong lượt này: dùng cache embedding mặc định đúng pinned
+revision; batch đọc nguồn và tái sử dụng snapshot trong một lần xác minh corpus;
+ưu tiên nguồn bài cụ thể trước luồng tin tổng quát; giới hạn BM25 theo URL bài đã
+chọn; nhận diện snapshot admin là bài đầy đủ để thống nhất giới hạn prompt/citation.
+Fallback trích nguồn cho câu hỏi tóm tắt chỉ dùng đúng URL đã chọn và vẫn qua
+kiểm tra quote/hash; giao diện giữ nhãn trích nguyên văn.
+
+Bằng chứng local: `C:/NhanhFrontend/outputs/admin-crawl-search-e2e-20261129/`
+(`result.json`, `browser-result.json`, `final-checks.json`, `user-new-article.png`).
+Lượt index cũ dừng chủ động để áp dụng sửa hiệu năng được recovery thành FAILED;
+transaction đó không để lại index trong public. Tài khoản/hội thoại QA được dọn;
+bài thật và corpus mới tiếp tục phục vụ.
+
+Tra cứu theo chủ đề ưu tiên ngày đăng mới nhất trong các bài phù hợp, rồi dùng
+bài cũ khi không có bài mới phù hợp. Tiêu đề/URL được chỉ rõ vẫn giữ đúng nguồn.
+Việc chọn bài bao gồm cả NEWS đã nạp từ pipeline cũ trong corpus đang phục vụ;
+không giới hạn vào snapshot admin mới. Xếp hạng đoạn trích không đảo bài cũ lên
+trước bài mới đã chọn. Đã kiểm chứng API user với tin FPT/Quảng Ninh ngày 29/11
+và dự phòng bài FPT/thủng đáy ngày 27/10; cả hai có câu trả lời và citation đúng
+URL. Bằng chứng: `C:/NhanhFrontend/outputs/admin-news-recency-20261129/result.json`.
+
+## Bổ sung luồng chat, giữ nguyên các nhánh cũ (29/11/2026)
+
+Thêm điều kiện hẹp cho câu phối hợp quan hệ và chỉ tiêu của công ty mẹ để BOTH
+chạy thêm CONTENT của công ty được hỏi; câu chỉ tiêu của công ty con giữ policy cũ.
+Thêm nhận diện câu “nếu mua … cần theo dõi điều kiện nào” vào luồng assessment
+hiện có, sau các guard nguồn tin, lịch sử và giao dịch doanh nghiệp. Thêm từ khóa
+BOARD_CHAIR vào truy vấn dự phòng BCTN khi user chỉ đổi tên công ty sau câu hỏi
+chức vụ; câu hỏi đầy đủ giữ nguyên truy vấn.
+
+Kiểm thử: 1.324 passed, 1 skipped trong 46 file. API thật: BOTH gọi 1 Graph +
+1 Vector và dùng citation BCTN/BCTC; câu điều kiện mua dùng MARKET_ANALYSIS;
+hỏi tiếp VCB trả nguồn BCTN. Dọn toàn bộ QA, giữ corpus và số lượng tài khoản/
+hội thoại/tin nhắn trước lượt thử. Bằng chứng:
+`C:/NhanhFrontend/outputs/chat-additive-fixes-20261129/summary.json`.
+
+Giá FPT 27/11 chưa nạp vì nguồn mới khác cả 83 phiên đối chiếu; giữ cổng kiểm tra
+cơ sở giá. Không ghi đè lịch sử để vượt gate. Câu BCTN chưa được nguồn hỗ trợ rõ
+vẫn giữ kiểm tra căn cứ. Tỷ lệ coverage toàn bộ chưa đo lại sau bổ sung; số liệu
+coverage trước đó không được dùng làm tỷ lệ của phiên bản mới.
 
 ## Rollback
 

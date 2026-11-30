@@ -15,6 +15,8 @@ Theo yêu cầu đã xác nhận: giữ PE, PB, PS và các chỉ số định g
 
 ## Dữ liệu giữ lại
 
+Kiểm thử nguồn dùng baseline có version tại `tests/fixtures/source-hashes.json`, ghim dữ liệu từ commit `8892f109e0eb36ba8d17df29fce331ce0159d110`. Hash chuẩn hóa CRLF thành LF để checkout Windows và Linux cho cùng kết quả; không thay đổi byte khác. Baseline không phụ thuộc `.agent-state` của máy thành viên. Khi cập nhật dữ liệu nguồn đã được duyệt, tạo lại từ đúng commit bằng `python tests/update_source_baseline.py --revision <commit>`; script không lấy hash từ working tree.
+
 - Bảng cân đối kế toán.
 - Kết quả kinh doanh.
 - Lưu chuyển tiền tệ.

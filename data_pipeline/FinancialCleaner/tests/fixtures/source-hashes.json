@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "source_commit": "8892f109e0eb36ba8d17df29fce331ce0159d110",
+  "normalization": "CRLF to LF; all other bytes preserved",
+  "files": {
+    "data/normalized/BID.json": "5efa3a38c3b6f891830015545781cf3004d9c4d20579f780ade91a094cc1cb2d",
+    "data/normalized/CMG.json": "38a27455942b264a8a79e7dac5e7a509b6f9a68cb962e99e57b5890cd349b7c7",
+    "data/normalized/CTG.json": "38bba225bf540216660e3cdd15ab775b0c3ce8f6a1946f8b88ab792e310a1a51",
+    "data/normalized/ELC.json": "e27752b7c47cc94ba7ec49bf1ba398d2a39248873a4a0d021194b57ae819cb39",
+    "data/normalized/FPT.json": "f1e78239f589fe8a310625bafcec6ded7898395bf90ef7c61fe1c08fcf3b4074",
+    "data/normalized/ICT.json": "a1a0a5f887b3d0444792c311ae6a3c0fb3c658a15fa06810c6185f45af55dce5",
+    "data/normalized/ITD.json": "91de6c260b4885aee82882c5630551b667f322ca6a53242a8999f99ddcbfecb1",
+    "data/normalized/MBB.json": "d55e1c3ed801cfa77d13425d213a5b5a1bc2040e398a4dfce808e0f281fe5417",
+    "data/normalized/TCB.json": "6c0989fddd17a99d27f7efac1a62cda2ff4e400eb3a1d0a7f9e7fd6d8b5b4d6d",
+    "data/normalized/VCB.json": "ae1f98240cd0644b7ea5cd7ef7d9ab4ca7630c3763918bdc061fa39397d398bb",
+    "backend/src/financial/mapping.py": "ec660e0f5cf1bd6f1b114d3a216af45577ba97d80f5c43098a49ec3ac949d8e8"
+  }
+}

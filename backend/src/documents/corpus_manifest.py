@@ -73,7 +73,7 @@ async def read_manifest(conn, index_id: str, *, source_index_id=None) -> dict:
     lookup = [dict(row, chunker_version=index['chunker_version']) for row in materialized]
     if source_index_id:
         for row in lookup: row['index_version_id'] = str(source_index_id)
-    rebuilt = await resolve_result_rows(conn, lookup)
+    rebuilt = await resolve_result_rows(conn, lookup, prefetch_sources=True)
     for row, resolved in zip(materialized, rebuilt):
         row['chunk_text'] = resolved['text']
     return build_manifest(dict(index), materialized)

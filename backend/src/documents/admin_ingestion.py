@@ -1,7 +1,7 @@
-"""Durable local admin queue: immutable snapshots, review, then draft indexing.
+"""Shared admin queue: immutable snapshots, review, then draft indexing.
 
-SQLite is the single-machine control plane. PostgreSQL receives approved source
-snapshots and vectors only. Neither collecting nor reviewing changes live corpora.
+PostgreSQL is the default control plane; SQLite is explicit test/offline storage.
+Neither collecting nor reviewing changes the serving corpus.
 """
 import hashlib
 import json
@@ -120,6 +120,8 @@ class Queue:
               END;
             ''')
             c.execute('INSERT OR IGNORE INTO config VALUES(1,?)', (canonical(DEFAULT),))
+            if 'note' not in {r[1] for r in c.execute('PRAGMA table_info(audit)')}:
+                c.execute('ALTER TABLE audit ADD COLUMN note TEXT')
             # Correct only legacy OCR replacements, never a human rejection.
             old = c.execute("""SELECT a.id,child.id AS replacement_id FROM articles a
                 JOIN reviews r ON r.id=(SELECT max(id) FROM reviews WHERE article_id=a.id)
@@ -202,7 +204,7 @@ class Queue:
                 if not ids or any(c.execute('SELECT status FROM articles WHERE id=?',(aid,)).fetchone()[0]!='APPROVED' for aid in ids):
                     raise ValueError('ARTICLE_NOT_APPROVED')
                 successor=str(uuid.uuid4())
-                c.execute('INSERT INTO jobs VALUES(?,?,?,?,?,?,?,?)',(successor,'INDEX','QUEUED',actor,now(),now(),None,
+                c.execute('INSERT INTO jobs(id,kind,status,actor,created_at,updated_at,daily_key,details) VALUES(?,?,?,?,?,?,?,?)',(successor,'INDEX','QUEUED',actor,now(),now(),None,
                     canonical({'article_ids':ids,'recovered_from':ident})))
                 data['recovery_job_id']=successor
                 c.execute('UPDATE jobs SET details=? WHERE id=?',(canonical(data),ident))
@@ -258,7 +260,7 @@ class Queue:
                     payload = json.loads(c.execute('SELECT payload FROM articles WHERE id=?', (aid,)).fetchone()[0])
                     if {'OCR_REQUIRED','ATTACHMENT_TEXT_REQUIRED'} & set(auto_review_reasons(payload)):
                         raise ValueError('SOURCE_TEXT_EXTRACTION_REQUIRED')
-            c.execute('INSERT INTO jobs VALUES(?,?,?,?,?,?,?,?)',
+            c.execute('INSERT INTO jobs(id,kind,status,actor,created_at,updated_at,daily_key,details) VALUES(?,?,?,?,?,?,?,?)',
                 (ident, kind, 'QUEUED', actor, now(), now(), daily_key, canonical({'article_ids': ids})))
         return ident, True
 
@@ -300,15 +302,18 @@ class Queue:
 
     def audit_page(self, offset=0, limit=30, category=None):
         # Existing reviews are part of the journal, including pre-feature history.
-        union = '''SELECT 'operation' AS category,'operation:' || id AS id,actor,action,resource,
-                          at AS created_at,NULL AS note FROM audit
+        identity = 'actor_user_id' if self.postgres else 'NULL AS actor_user_id'
+        union = f'''SELECT 'operation' AS category,'operation:' || id AS id,actor,action,resource,
+                          at AS created_at,note,{identity} FROM audit
                    UNION ALL
-                   SELECT 'review','review:' || id,actor,decision,article_id,created_at,note FROM reviews'''
+                   SELECT 'review','review:' || id,actor,decision,article_id,created_at,note,{identity} FROM reviews'''
         where = ' WHERE category=?' if category else ''
         params = (category,) if category else ()
         with self.connect() as c:
             total = c.execute('SELECT count(*) FROM (' + union + ')' + where, params).fetchone()[0]
-            items = [dict(r) for r in c.execute('SELECT * FROM (' + union + ')' + where +
+            fields = ('journal.*,(SELECT full_name FROM public.users u WHERE u.user_id=journal.actor_user_id) AS actor_name'
+                      if self.postgres else '*')
+            items = [dict(r) for r in c.execute('SELECT '+fields+' FROM (' + union + ') AS journal' + where +
                 ' ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?', (*params,limit,offset))]
         return {'items': items, 'total': total, 'offset': offset, 'limit': limit}
 
@@ -356,6 +361,7 @@ class Queue:
     def published_article_refs(self):
         with self.connect() as c:
             rows = c.execute("""SELECT a.id,json_extract(a.payload,'$.title') AS title,
+                json_extract(a.payload,'$.published_at') AS published_at,
                 json_extract(a.payload,'$.url') AS url,json_extract(a.payload,'$.symbols') AS symbols
                 FROM articles a WHERE a.status='INDEXED' AND EXISTS(
                     SELECT 1 FROM jobs j,json_each(j.details,'$.article_ids') member
@@ -475,9 +481,9 @@ class Queue:
                     deleted.append(aid)
         return {'deleted': deleted, 'skipped': skipped}
 
-    def audit(self, actor, action, resource):
+    def audit(self, actor, action, resource, note=None):
         with self.connect() as c:
-            c.execute('INSERT INTO audit(actor,action,resource,at) VALUES(?,?,?,?)', (actor,action,resource,now()))
+            c.execute('INSERT INTO audit(actor,action,resource,at,note) VALUES(?,?,?,?,?)', (actor,action,resource,now(),note))
 
     def repair_legacy_source_approvals(self):
         """Keep old approvals in history, but never advertise unread sources as ready."""
@@ -544,7 +550,7 @@ def collect_fireant(limit, *, symbols=None, max_pages=5, include_market=True):
 def crawl_job(queue, ident, collector=None, extractor=None):
     queue.update_job(ident, 'RUNNING', phase='COLLECTING')
     try:
-        cfg = queue.config()
+        cfg = {**queue.config(), **queue.get_job(ident)['details'].get('crawl_scope', {})}
         articles, errors = (collector(cfg['limit']) if collector else collect_fireant(cfg['limit'],
             symbols=cfg['symbols'], max_pages=cfg['max_pages'], include_market=cfg['include_market']))
         created = 0

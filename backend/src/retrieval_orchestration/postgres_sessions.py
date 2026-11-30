@@ -47,12 +47,15 @@ class PostgresSessionStore:
         seconds = max(60, math.ceil(timeout)+30)
         doc, lease = await self.repository.claim(owner, sid, revision, seconds)
         committed = False
+        from ..documents.research_metrics import request_owner
+        identity = request_owner.set((owner, sid))
         try:
             updated = await append_turn(doc, text, self.engine)
             await self.repository.commit(owner, sid, lease, revision, updated)
             committed = True
             return await snapshot(updated)
         finally:
+            request_owner.reset(identity)
             if not committed:
                 try:
                     await asyncio.shield(self.repository.release(owner, sid, lease))

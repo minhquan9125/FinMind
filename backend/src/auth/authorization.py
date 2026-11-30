@@ -26,15 +26,15 @@ async def current_principal(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
 ) -> Principal:
     if credentials is None:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required",headers={'WWW-Authenticate':'Bearer'})
     try:
         user_id = read_access_token(credentials.credentials, get_settings())
     except jwt.InvalidTokenError:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid access token") from None
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid access token",headers={'WWW-Authenticate':'Bearer'}) from None
     pool = get_pool()
     user = await repository.find_user_by_id(pool, user_id)
     if user is None or user["is_active"] is not True:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Inactive account")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Inactive account",headers={'WWW-Authenticate':'Bearer'})
     # Read current grants from the server, so a revoked role takes effect before JWT expiry.
     roles = frozenset(await repository.get_user_roles(pool, user_id))
     return Principal(user_id, roles)

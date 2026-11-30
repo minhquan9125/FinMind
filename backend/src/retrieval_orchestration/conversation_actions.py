@@ -22,6 +22,10 @@ def company_switch_question(text, context):
     previous, old = (context or {}).get('_last_question'), (context or {}).get('companies') or []
     if not isinstance(previous, str) or len(old) != 1:
         return None
+    if (context.get('source_type') == 'BCTN'
+            and _words(previous) in ('chi tiet hon','chi tiet','noi ro hon','cu the hon')):
+        expanded=context.get('_annual_question') or context.get('_content_question')
+        if isinstance(expanded,str) and expanded.strip():previous=expanded
     from .hybrid_router.decision_engine import DEFAULT_COMPANIES
     from .input_normalization import registered_symbols
     from .followup_scope import company_continuation
@@ -35,6 +39,11 @@ def company_switch_question(text, context):
         if new is None and rest[0].upper() in registered_symbols():new = rest[0].upper()
     if new is None or new == old[0]:
         return None
+    if ((context or {}).get('source_type') == 'BCTC' and context.get('metric_code')
+            and _words(previous) in {_words(name) for name, targets in DEFAULT_COMPANIES.items()
+                                    if old[0] in targets} | {old[0].lower()}):
+        from .metric_vocabulary import label as metric_label
+        return f"{metric_label(context['metric_code'])} {new} {' '.join(context.get('periods') or [])}"
     names = {alias for alias, symbols in DEFAULT_COMPANIES.items() if symbols[0] == old[0]} | {old[0].lower()}
     pattern = r'\b(?:' + '|'.join(sorted(map(re.escape, names), key=len, reverse=True)) + r')\b'
     rewritten, count = re.subn(pattern, new, previous, flags=re.I)
@@ -148,6 +157,10 @@ def conversation_action(text, context=None):
                          r'nhung gi (?:vua|da) (?:noi|trao doi)|noi dung (?:vua|da) trao doi)\b', words)
     research = re.search(r'\b(?:bctn|bctc|bao cao|tin tuc|bai bao|doanh thu|loi nhuan|'
                          r'cong ty|doanh nghiep|co phieu)\b', words)
+    if not dialogue and (re.search(r'\b(?:bai|tin|news|article)\b', words) or re.search(r'https?://',text)):
+        return None
+    if not dialogue and (context or {}).get('source_type')=='NEWS':
+        return None  # article/topic summaries stay with source-bound news
     if dialogue:
         # Mixed instructions or unimplemented content filters must be confirmed,
         # rather than silently ignoring one clause or executing a research query.

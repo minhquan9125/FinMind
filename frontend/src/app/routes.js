@@ -245,6 +245,14 @@ const routes = [
   // ─── 13. Admin — Nhật ký kiểm toán ───────────────────────────────────────
   //   Query params: ?trace=...&config=...&corpus=...&source=...&event=...
   {
+    path: "/admin/users", component: "admin/AdminUsersPage", category: "Admin",
+    label: "Người dùng & phân quyền", auth: true, roles: ["admin"],
+  },
+  {
+    path: "/admin/users/:userId", component: "admin/AdminUsersPage", category: "Admin",
+    label: "Chi tiết người dùng", auth: true, roles: ["admin"],
+  },
+  {
     path: "/admin/audit",
     component: "admin/AdminAuditPage",
     category: "Admin",

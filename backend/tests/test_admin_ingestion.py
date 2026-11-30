@@ -252,3 +252,18 @@ def test_api_review_survives_reload_and_index_requires_writer_config(client):
     assert response.status_code == 200
     assert c.get(path).json()['reviews'][0]['actor'] == str(UUID(int=1))
     assert c.post('/api/v1/admin/ingestion/index', json={'article_ids': [aid]}).status_code == 503
+
+
+def test_one_crawl_can_override_scope_without_editing_shared_source(client,monkeypatch):
+    from src.documents import admin_ingestion
+    c,app=client;grant(app)
+    original=api.queue().config()
+    seen={}
+    def collect(limit,**scope):seen.update(limit=limit,**scope);return [],[]
+    monkeypatch.setattr(admin_ingestion,'collect_fireant',collect)
+    response=c.post('/api/v1/admin/ingestion/crawl?limit=1&symbol=FPT')
+    assert response.status_code==202
+    job=api.queue().get_job(response.json()['job_id'])
+    assert job['details']['scope']['limit']==1 and seen['symbols']==['FPT'] and seen['include_market'] is False
+    assert api.queue().config()==original
+    assert c.post('/api/v1/admin/ingestion/crawl?limit=0').status_code==422

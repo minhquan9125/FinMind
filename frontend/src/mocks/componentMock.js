@@ -8,8 +8,8 @@ export const userMenu = [
     { id: "companies", label: "Doanh nghiệp", icon: "▤" },
     { id: "copilot", label: "Trợ lý nghiên cứu", icon: "◫" },
     { id: "watchlist", label: "Danh sách theo dõi", icon: "☆" },
+    { id: "graph", label: "Biểu đồ tri thức", icon: "graph" },
   ] },
-  // "Đồ thị tri thức" is hidden from the menu; the /graph page itself still works by URL.
 ];
 
 export const adminMenu = [

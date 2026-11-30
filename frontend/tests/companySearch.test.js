@@ -5,7 +5,8 @@ import { companyPlaceholder, searchCompanies } from "../src/pages/companies/comp
 test("new symbol is searchable without inventing financials", () => {
   const result = searchCompanies([], " ctr ");
   assert.equal(result[0].id, "CTR");
-  assert.deepEqual(result[0].financials, []);
+  assert.deepEqual(result[0].periods, []);
+  assert.deepEqual(result[0].sources, []);
   assert.deepEqual(result[0].reports, []);
 });
 test("known metadata wins and unsafe symbols are rejected", () => {

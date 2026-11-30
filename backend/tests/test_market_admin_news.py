@@ -73,3 +73,35 @@ def test_db_news_rows_become_safe_articles():
     assert ok=={'id':'d1','title':'T','description':'','url':'https://fireant.vn/bai-viet/a/1','published_at':'2026-11-18',
                 'category':None,'marker':'uncheck','source':'fireant','origin':'database'}
     assert to_article({'id':'d2','title':'T','source_url':'javascript:alert(1)','published_at':None})['url'] is None
+
+
+def test_database_timeout_keeps_empty_news_response(tmp_path):
+    app=FastAPI();app.include_router(api.router)
+    app.dependency_overrides[api.get_market_data_repository]=lambda:FileMarketDataRepository(tmp_path)
+    app.dependency_overrides[current_principal]=lambda:Principal(UUID(int=1),frozenset({'RESEARCHER'}))
+    async def timed_out(limit): raise TimeoutError()
+    app.dependency_overrides[api.get_db_news]=lambda:timed_out
+    with TestClient(app) as client:
+        response=client.get('/api/market-data/news')
+        assert response.status_code==200
+        assert response.json()['articles']==[]
+
+
+def test_news_deadline_includes_waiting_for_pool(monkeypatch):
+    import asyncio
+    from contextlib import asynccontextmanager
+    from src.market_data import db_news
+    class Pool:
+        @asynccontextmanager
+        async def acquire(self):
+            await asyncio.Event().wait()
+            yield
+    deadline=asyncio.timeout
+    monkeypatch.setattr(db_news.asyncio,'timeout',lambda seconds:deadline(.01))
+    async def run():
+        try:
+            await db_news.recent_db_news(Pool(), 10)
+        except TimeoutError:
+            return
+        raise AssertionError('Pool acquisition must be bounded')
+    asyncio.run(run())

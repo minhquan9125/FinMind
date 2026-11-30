@@ -1,8 +1,13 @@
 """Test isolation for process-wide state."""
 import os
+import secrets
 import pytest
 
-# Isolated tests must explicitly opt into PostgreSQL fixtures.
+# Test processes need an explicit, disposable signing key before importing the
+# application. Production Settings has no fallback. Security tests remove this
+# environment variable explicitly when exercising missing-key startup.
+os.environ.setdefault('JWT_SECRET_KEY', secrets.token_hex(32))
+# Tests use disposable local state unless they explicitly opt into a test PG DSN.
 os.environ.setdefault('ADMIN_STATE_BACKEND', 'sqlite')
 
 from src.documents.shared_serving import shared_pointer

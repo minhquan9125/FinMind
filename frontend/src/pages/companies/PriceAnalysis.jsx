@@ -34,6 +34,25 @@ function vnd(value, scale) {
   return `${(Number(value) * scale).toLocaleString("vi-VN", { maximumFractionDigits: 0 })} VND`;
 }
 
+function SourceDetails({ sources }) {
+  const groups = [["prices", "Giá"], ["activity", "Khối ngoại"], ["benchmark", "Chỉ số"]];
+  const rows = groups.flatMap(([key, label]) => (sources?.[key] || []).map(row => ({ ...row, label })));
+  if (!rows.length) return null;
+  return (
+    <details className="rounded-lg border border-slate-200 p-3 text-xs text-slate-600">
+      <summary className="cursor-pointer font-medium">Nguồn và trạng thái dữ liệu</summary>
+      <ul className="mt-2 space-y-2">
+        {rows.map((row, index) => (
+          <li key={`${row.label}-${row.payload_id}-${index}`} className="break-words">
+            {row.label} · {row.trade_date} · {row.source_name || "Chưa rõ nguồn"} · {row.approval_status === "APPROVED" ? "Đã phê duyệt" : "Chưa phê duyệt"}
+            {row.payload_id && <span className="block">Bản nguồn: {row.payload_id}</span>}
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
 export function TrendSection({ trend }) {
   if (!trend) return <p className="text-xs text-slate-500">Chưa tính được xu hướng giá từ dữ liệu đã lưu.</p>;
   const { context, source } = trend;
@@ -79,7 +98,13 @@ export function PriceAnalysisResult({ data }) {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
         <span>Tính đến phiên <strong className="text-slate-900">{data.as_of}</strong> · {data.session_count} phiên từ {data.first_date} · Ngày yêu cầu {data.requested_as_of}</span>
+        {data.freshness?.stale && <StatusBadge tone="warning">Dữ liệu cũ{data.freshness.staleness_calendar_days != null ? ` · trễ ${data.freshness.staleness_calendar_days} ngày` : ""}</StatusBadge>}
       </div>
+      {(data.warnings || []).length > 0 && <ul className="space-y-1 text-xs text-amber-800">
+        {data.warnings.filter(code => code === "unadjusted_prices" || code.startsWith("activity_source_not_approved:") || code.startsWith("benchmark_source_not_approved:")).map(code => (
+          <li key={code}>{code === "unadjusted_prices" ? "Giá chưa điều chỉnh chia tách/cổ tức." : code.startsWith("activity_") ? "Nguồn khối ngoại chưa được phê duyệt." : "Nguồn VNINDEX chưa được phê duyệt."}</li>
+        ))}
+      </ul>}
 
       <TrendSection trend={data.trend} />
 
@@ -105,6 +130,7 @@ export function PriceAnalysisResult({ data }) {
             <div className="mb-2 flex flex-wrap items-center gap-2 text-xs text-slate-500">
               <span>Quan sát gần nhất · ngày <strong className="text-slate-900">{latest.trade_date}</strong></span>
               <StatusBadge tone={latest.observation_status === "after_close" ? "info" : "warning"}>{latest.observation_status === "after_close" ? "Sau đóng cửa" : "Trong phiên"}</StatusBadge>
+              <StatusBadge tone={latest.quality_status === "validated" ? "success" : "warning"}>{latest.quality_status === "validated" ? "Đã đối soát" : "Chờ đối soát"}</StatusBadge>
             </div>
             <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               <Item label="Khối ngoại mua" note="Cổ phiếu"><Num value={latest.foreign_buy_volume} digits={0} /></Item>
@@ -114,8 +140,23 @@ export function PriceAnalysisResult({ data }) {
             </dl>
           </div>
         ) : <p className="mb-3 text-xs text-slate-500">Chưa có quan sát khối ngoại nào được lưu cho mã này.</p>}
+        {Object.entries(activity?.windows || {}).map(([sessions, window]) => (
+          <div key={sessions} className="mt-2 text-xs text-slate-600">
+            {sessions} phiên · {window.available_sessions}/{window.required_sessions} phiên có dữ liệu
+            {window.status !== "complete" && <span className="ml-2 text-amber-800">Chưa đủ dữ liệu</span>}
+            <p>Giá trị giao dịch <Num value={window.total_value_vnd} unit=" VND" digits={0} /> · Khối ngoại ròng <Num value={window.foreign_net_value_vnd} unit=" VND" digits={0} /></p>
+          </div>
+        ))}
       </Section>
-
+      {data.benchmark && <Section title={`Đối chiếu ${data.benchmark.index_symbol}`}>
+        {Object.entries(data.benchmark.windows || {}).map(([sessions, window]) => (
+          <p key={sessions} className="text-xs text-slate-600">
+            {sessions} phiên · {data.benchmark.index_symbol} <Num value={window.return_percent} unit="%" /> · Chênh lệch <Num value={window.difference_percentage_points} unit=" điểm %" />
+            {window.status !== "complete" && <span className="ml-2 text-amber-800">Chưa đủ dữ liệu</span>}
+          </p>
+        ))}
+      </Section>}
+      <SourceDetails sources={data.sources} />
     </div>
   );
 }

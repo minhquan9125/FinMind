@@ -16,6 +16,7 @@ export const ADMIN_LINKS = {
   configuration: "/admin/configuration",
   evaluation: "/admin/evaluation",
   audit: "/admin/audit",
+  users: "/admin/users",
 };
 
 const groups = [
@@ -31,6 +32,7 @@ const groups = [
     { id: "corpus", label: "Phiên bản kho dữ liệu", icon: "☰" },
   ] },
   { label: "Cấu hình hệ thống", items: [
+    { id: "users", label: "Người dùng & phân quyền", icon: "♙" },
     { id: "configuration", label: "Ngưỡng & ngân sách", icon: "⚙" },
   ] },
   { label: "Kiểm toán", items: [

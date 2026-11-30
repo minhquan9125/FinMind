@@ -45,6 +45,22 @@ def test_shared_embedding_encoder_serializes_classifier_and_search_threads():
     assert all(len(vector)==1024 for vector in vectors)
 
 
+def test_default_hub_cache_uses_only_the_pinned_local_revision(tmp_path,monkeypatch):
+    from huggingface_hub import constants
+    monkeypatch.delenv('HF_HUB_CACHE',raising=False)
+    monkeypatch.setattr(embeddings,'PROJECT_MODEL_CACHE',tmp_path/'empty-project')
+    monkeypatch.setattr(constants,'HF_HUB_CACHE',str(tmp_path/'hub'))
+    snapshot=tmp_path/'hub/models--BAAI--bge-m3/snapshots/pinned'
+    snapshot.mkdir(parents=True);(snapshot/'config.json').write_text('{}');(snapshot/'pytorch_model.bin').write_bytes(b'fixture')
+    calls=[]
+    monkeypatch.setitem(sys.modules,'sentence_transformers',SimpleNamespace(SentenceTransformer=lambda *a,**k:calls.append(k) or object()))
+    embeddings.EmbeddingService('BAAI/bge-m3',revision='pinned').prepare()
+    assert calls[0]['local_files_only'] is True and calls[0]['cache_folder']==str(tmp_path/'hub')
+    calls.clear()
+    embeddings.EmbeddingService('BAAI/bge-m3',revision='different').prepare()
+    assert 'local_files_only' not in calls[0]
+
+
 def test_identical_classifier_and_retrieval_queries_reuse_vectors_without_mutable_aliasing():
     import numpy as np
     class Encoder:

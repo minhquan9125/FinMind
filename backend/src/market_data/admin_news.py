@@ -6,10 +6,14 @@ from urllib.parse import urlsplit
 def published_admin_news(root, limit):
     from ..documents.admin_ingestion import Queue
     queue=Queue(root)
+    # SQLite's datetime() is unavailable on PostgreSQL. Invalid source dates
+    # remain last instead of failing the entire user-facing news feed.
+    published_order = ("CASE WHEN pg_input_is_valid(payload->>'published_at', 'timestamptz') "
+                       "THEN (payload->>'published_at')::timestamptz END DESC NULLS LAST"
+                       if queue.postgres else "datetime(json_extract(payload,'$.published_at')) DESC")
     with queue.connect() as conn:
-        rows=conn.execute('''SELECT id,payload FROM articles WHERE status='INDEXED'
-            ORDER BY datetime(json_extract(payload,'$.published_at')) DESC,created_at DESC,id
-            LIMIT ?''',(limit*3,)).fetchall()
+        rows=conn.execute(f'''SELECT id,payload FROM articles WHERE status='INDEXED'
+            ORDER BY {published_order},created_at DESC,id LIMIT ?''',(limit*3,)).fetchall()
     articles=[];seen=set()
     for row in rows:
         payload=json.loads(row['payload']);url=payload.get('url') or ''

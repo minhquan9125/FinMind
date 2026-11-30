@@ -100,7 +100,9 @@ def question_context(question, context, today):
     from .hybrid_router.decision_engine import DEFAULT_COMPANIES
     for alias, targets in DEFAULT_COMPANIES.items():
         if re.search(r'\b'+re.escape(alias)+r'\b', norm):
-            symbols.extend(s for s in targets if s in registered_symbols() and s not in symbols)
+            # Curated names can refer to newly ingested issuers outside the
+            # older registry snapshot (e.g. Kafi). They still replace FPT.
+            symbols.extend(s for s in targets if s not in symbols)
     explicit_company = bool(symbols and len(norm.split()) >= 4)
     if explicit_company or (source and source != context.get('source_type')):
         # Never carry a previous year, person, article URL, pending slot or graph

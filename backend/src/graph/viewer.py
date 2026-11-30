@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime, timezone
 
 from neo4j import Query
 
@@ -65,15 +66,23 @@ class GraphViewerReader:
             OPTIONAL MATCH ()-[r:GRAPH_RELATION {graph_version_id: v.id}]->()
             RETURN v.id AS graph_version_id, v.status AS status, v.corpus_id AS corpus_id,
                    v.index_version_id AS index_version_id, v.contract_version AS contract_version,
-                   count(r) AS relation_count
+                   count(r) AS relation_count, toString(v.published_at) AS published_at
             ORDER BY v.id''')
         source = self._run('''MATCH (v:SourcePersonGraphVersion {status:'READY', contract:'person-source-claims-v1', serving_scope:'SOURCE_DOCUMENT_ASSERTIONS'})
             OPTIONAL MATCH ()-[r:SOURCE_PERSON_CLAIM {graph_version_id:v.key}]->()
             WHERE r.source_review_status = 'APPROVED_IN_SOURCE_REPORT'
             RETURN v.key AS graph_version_id, v.status AS status, v.contract AS contract_version,
                    v.serving_scope AS serving_scope, count(r) AS relation_count,
-                   null AS corpus_id, null AS index_version_id ORDER BY v.key''')
-        return [dict(row) for row in [*rows, *source]]
+                   null AS corpus_id, null AS index_version_id,
+                   toString(v.published_at) AS published_at ORDER BY v.key''')
+        versions = [dict(row) for row in [*rows, *source]]
+        def published(row):
+            try:
+                value = datetime.fromisoformat(row.get('published_at') or '')
+                return value.replace(tzinfo=value.tzinfo or timezone.utc).timestamp()
+            except (ValueError, TypeError):
+                return float('-inf')
+        return sorted(versions, key=lambda row: (-published(row), row['graph_version_id']))
 
     def ready_version(self, graph_version_id):
         """Return the version meta, or raise: unpublished data never reaches the viewer."""

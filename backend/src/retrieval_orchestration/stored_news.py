@@ -114,14 +114,16 @@ async def latest_news(retriever, scope):
                 # URL must retain the exact document cited in the prior turn.
                 candidates.sort(key=lambda entry:entry[1]['document_id']not in anchor_documents)
             if query and not urls:
-                from .market_dialogue import matching_articles
+                from .market_dialogue import matching_articles, _search_text
                 matches = matching_articles(query,[dict(title=row['title'],url=url) for _,row,url in candidates])
                 matching_urls={item['url'] for item in matches}
                 candidates=[entry for entry in candidates if entry[2] in matching_urls
                             or entry[1]['document_id'] in ranked_documents]
-                # An exact headline outranks semantic candidates; otherwise
-                # retain the retrieval ranking rather than recency alone.
-                candidates.sort(key=lambda entry: (entry[2] not in matching_urls,
+                exact_urls={url for _,row,url in candidates if _search_text(row['title'])
+                            and _search_text(row['title']) in _search_text(query)}
+                # Relevance gates membership above. Newer relevant articles
+                # lead, while an explicitly named headline keeps its source.
+                candidates.sort(key=lambda entry: (entry[2] not in exact_urls,-entry[0].timestamp(),
                     ranked_documents.index(entry[1]['document_id'])
                     if entry[1]['document_id'] in ranked_documents else len(ranked_documents)))
             reader = PostgresSourceReader(conn)
@@ -164,8 +166,13 @@ async def latest_news(retriever, scope):
                 documents+=1
                 if documents==3: break
     if query:
+        document_order={}
+        for item in items:document_order.setdefault(item['source_id'],len(document_order))
         subject=' '.join(scope.get('_article_subject_quotes')or[])
         items=rank_article_chunks(query+' '+subject,items)
+        # Passage relevance ranks chunks inside an article without putting an
+        # older article ahead of the newer relevant document selected above.
+        items.sort(key=lambda item:document_order[item['source_id']])
     pack=dict(schema_version='1.1',query_id=str(uuid.uuid4()),corpus_version_id=cid,
         data_version=dict(kind='INDEX',id=iid),items=items,retrieval_backend='stored_news_corpus')
     if items: prepare_evidence(pack)

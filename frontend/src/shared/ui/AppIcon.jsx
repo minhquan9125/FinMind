@@ -33,7 +33,7 @@ export default function AppIcon({ name = 'document', className = '', ...props })
     send: 'M12 20V4 M5 11l7-7 7 7',
     stop: 'M5 5h14v14H5z',
   };
-  const aliases = { overview:'dashboard', sources:'link', ingestion:'download', jobs:'document', corpus:'database', traces:'compare', evaluation:'check', configuration:'settings', audit:'history', add:'plus', arrow_forward:'arrow', bookmark:'watchlist', bookmark_border:'watchlist', calendar_today:'calendar', check_circle:'check', chevron_right:'chevron', description:'document', expand_more:'down', explore:'graph', filter_alt_off:'settings', open_in_new:'external', pie_chart:'chart', verified:'shield', verified_user:'shield', visibility:'eye', inventory_2:'database' };
+  const aliases = { users:'profile', overview:'dashboard', sources:'link', ingestion:'download', jobs:'document', corpus:'database', traces:'compare', evaluation:'check', configuration:'settings', audit:'history', add:'plus', arrow_forward:'arrow', bookmark:'watchlist', bookmark_border:'watchlist', calendar_today:'calendar', check_circle:'check', chevron_right:'chevron', description:'document', expand_more:'down', explore:'graph', filter_alt_off:'settings', open_in_new:'external', pie_chart:'chart', verified:'shield', verified_user:'shield', visibility:'eye', inventory_2:'database' };
   const icon = aliases[name] || name;
   return <svg className={`fm-icon ${className}`} width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" {...props}><path d={paths[icon] || paths.document} /></svg>;
 }
