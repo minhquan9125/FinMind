@@ -22,6 +22,99 @@ export function defaultVersion(versions) {
   return [...versions].sort((a,b) => Date.parse(b.published_at)-Date.parse(a.published_at) || a.graph_version_id.localeCompare(b.graph_version_id))[0].graph_version_id;
 }
 
+export function connectedNodeIds(nodeId, edges) {
+  const ids = new Set([nodeId]);
+  for (const edge of edges) {
+    if (edge.source === nodeId) ids.add(edge.target);
+    if (edge.target === nodeId) ids.add(edge.source);
+  }
+  return ids;
+}
+
+export function compactLabel(value, width = 17, maxLines = 3) {
+  const words = value.trim().split(/\s+/u);
+  const lines = [];
+  let line = "";
+  for (const word of words) {
+    if (word.length > width) {
+      if (line) lines.push(line);
+      line = "";
+      for (let i = 0; i < word.length; i += width) lines.push(word.slice(i, i + width));
+    } else if (line && line.length + word.length + 1 > width) {
+      lines.push(line);
+      line = word;
+    } else {
+      line = line ? line + " " + word : word;
+    }
+    if (lines.length >= maxLines) break;
+  }
+  if (line) lines.push(line);
+  const visible = lines.slice(0, maxLines);
+  if (lines.length > maxLines || visible.join("").replace(/\s/g, "").length < value.replace(/\s/g, "").length) {
+    visible[maxLines - 1] = visible[maxLines - 1].slice(0, width - 1).trimEnd() + "…";
+  }
+  return visible.join("\n");
+}
+
+export function graphTooltip(text) {
+  const element = document.createElement("div");
+  element.className = "gg-tooltip";
+  element.textContent = text;
+  return element;
+}
+
+// One arrow per directed relationship. Keep every original edge for evidence and deep links.
+export function bundleGraphEdges(edges) {
+  const groups = new Map(), byId = new Map();
+  for (const edge of edges) {
+    const key = JSON.stringify(edge.ui ? [edge.id] : [edge.source, edge.target, edge.type, edge.attributes?.position]);
+    const records = groups.get(key) || [];
+    if (records[0]?.contextOnly && !edge.contextOnly) records.unshift(edge);
+    else records.push(edge);
+    groups.set(key, records);
+    byId.set(edge.id, records);
+  }
+  return { drawn: [...groups.values()].map(records => records[0]), byId };
+}
+
+export function groupGraphEdges(edges) {
+  const groups = new Map(), byId = new Map();
+  for (const edge of edges) {
+    const key = JSON.stringify([edge.source, edge.target].sort());
+    const group = groups.get(key) || [];
+    group.push(edge.id);
+    groups.set(key, group);
+    byId.set(edge.id, group);
+  }
+  return byId;
+}
+
+export function graphEdgeCurve(edge, group) {
+  if (group.length < 2) return false;
+  const index = group.indexOf(edge.id);
+  return { enabled: true, type: Boolean(index % 2) === (edge.source > edge.target) ? "curvedCW" : "curvedCCW",
+    roundness: 0.15 + Math.floor(index / 2) * 0.12 };
+}
+
+export function settleGraphNodes(dataset, targets) {
+  if (!targets.length || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return () => {};
+  const start = performance.now();
+  const place = offset => dataset.update(targets.map(node => ({ id: node.id, y: node.y + offset })));
+  const tick = now => {
+    const remaining = Math.max(0, 1 - (now - start) / 180);
+    place(10 * remaining ** 3);
+    frame = remaining ? requestAnimationFrame(tick) : null;
+  };
+  place(10);
+  let frame = requestAnimationFrame(tick);
+  return () => {
+    if (frame === null) return;
+    cancelAnimationFrame(frame);
+    frame = null;
+    place(0);
+  };
+}
+
 // Fit only after actual container size changes; polling must preserve the user's view.
 export function watchGraphSize(element, getNetwork, Observer = ResizeObserver) {
   let timer;

@@ -97,7 +97,7 @@ Cách nhanh tại gốc FinMind: double-click **`Chay-FinMind.cmd`** hoặc ch�
 .\Chay-FinMind.cmd
 ```
 
-Lệnh mở hai terminal cho backend và frontend hiện có. Backend mở API trước, đồng thời warmup model/cache ở nền. Đăng nhập dùng được ngay; chat đầu tiên sẽ đợi cùng tài nguyên warmup nếu tiến trình chưa nạp xong. Đợi backend báo `Application startup complete`, rồi mở **http://localhost:5173/research**.
+Launcher mở tunnel nếu được cấu hình, rồi chạy backend và frontend trong hai terminal. Khi cả API trực tiếp và API qua frontend phản hồi hợp lệ, launcher mở **http://localhost:5173/**. Chạy lại khi FinMind đang sẵn sàng sẽ mở web từ hai server hiện có. Backend nạp model và cache ở nền. Lượt chat đầu tiên sẽ đợi warmup nếu chưa xong.
 Nhấn **Ctrl+C ở từng terminal** để dừng. Máy vẫn cần cài dependency và cấu hình
 `.env` theo các bước trên; script không tự cài đặt hay tắt ứng dụng đang chiếm cổng.
 

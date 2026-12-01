@@ -55,6 +55,13 @@ test("auth client preserves an HTTP error status for login", async (t) => {
   });
 });
 
+test("Google login reports empty responses without exposing a JSON parse error", async (t) => {
+  const fetch = t.mock.method(globalThis, "fetch", async () => new Response(null, { status: 500 }));
+  await assert.rejects(apiGoogleLogin("google-fixture"), { message: /tạm thời không khả dụng/ });
+  fetch.mock.mockImplementation(async () => new Response(null, { status: 200 }));
+  await assert.rejects(apiGoogleLogin("google-fixture"), { message: /phản hồi đăng nhập không hợp lệ/ });
+});
+
 test("auth client gives network failures a separate status", async (t) => {
   t.mock.method(globalThis, "fetch", async () => {
     throw new TypeError("Failed to fetch");

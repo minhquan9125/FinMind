@@ -29,9 +29,9 @@ Có thể truyền hops, limit, relation_type (lặp được), from, to. Đổi
 
 ## Hiển thị
 
-GraphCanvas dùng Neovis.js (Neo4j-contrib): node tròn, bố cục force-directed, kéo/thả và zoom. Neovis nhận dữ liệu từ API qua public datasets; dataFunction không mở driver Bolt, FE không chứa thông tin đăng nhập Neo4j. Nhãn rút gọn nằm trong node; hover hoặc chọn node xem tên đầy đủ. Cạnh khác thời điểm vẫn giữ ID riêng và nhãn ngày.
+GraphCanvas dùng Neovis.js. Hai chế độ dùng chung nền navy với lưới ô vuông, viền node xanh và tím, mũi tên màu cam. Hình dạng phân biệt doanh nghiệp, nhân sự và sự kiện. Neovis nhận dữ liệu từ API qua public datasets; dataFunction không mở driver Bolt, FE không chứa thông tin đăng nhập Neo4j. Xem tên đầy đủ bằng cách rê chuột hoặc chọn node. Các bản ghi có cùng hai đầu, chiều, loại quan hệ và chức danh dùng chung một mũi tên. Chọn node để xem ngày và bằng chứng của từng bản ghi.
 
-Tái sử dụng GraphCanvas và giới hạn hai hop. Hai cạnh khác ID/thời điểm không gộp. Drawer tải chi tiết riêng và đối chiếu chiều, thời gian, thuộc tính, review với cạnh trên graph. Giữ nguyên quote và locator. PDF chỉ thêm #page từ open.page backend cung cấp; News mở URL web, không dùng locator.page làm trang PDF.
+Tái sử dụng GraphCanvas và giới hạn hai hop. Mỗi bản ghi giữ ID và thời điểm riêng trong dữ liệu, danh sách và liên kết bằng chứng. Drawer tải chi tiết riêng và đối chiếu chiều, thời gian, thuộc tính, review với cạnh trên graph. Giữ nguyên quote và locator. PDF chỉ thêm #page từ open.page backend cung cấp; News mở URL web, không dùng locator.page làm trang PDF.
 open.status=UNAVAILABLE hoặc URL không an toàn: không tạo link, vẫn giữ quote/locator. URL ngoài có thể đòi quyền hoặc ngừng hoạt động sau khi backend trả về; UI không coi AVAILABLE là kiểm chứng HTTP nguồn ngoài.
 API trả `502 GRAPH_EVIDENCE_MISSING` nếu quan hệ thiếu danh sách bằng chứng hoặc thiếu document/chunk/quote/locator hợp lệ. Frontend từ chối danh sách bằng chứng rỗng hoặc số lượng chi tiết khác cạnh đã tải. Việc link nguồn không mở được vẫn khác với việc không có bằng chứng.
 Đổi kích thước canvas sẽ căn lại sau khi ổn định; polling cùng kích thước không đặt lại zoom/góc nhìn. Nhãn quan hệ được Việt hóa đủ 11 loại và bổ sung chức danh nếu nguồn có `attributes.position`.
@@ -67,7 +67,9 @@ Khi chọn doanh nghiệp chính, `BranchExplorer` giữ một instance vis-netw
 
 Kiểm tra nhánh: `node --test src/pages/graph/branchModel.test.js`. Dữ liệu cache là ảnh chụp trong vòng đời sơ đồ, không tự khẳng định đã có mọi bản cập nhật mới.
 
-Chọn node trong BranchExplorer sẽ nhấn node đó và các cạnh trực tiếp, giảm độ nổi của phần còn lại. Bấm nền hoặc Bỏ tập trung chỉ xóa lựa chọn, không đổi nhánh, phiên, viewport hoặc cache. Khung thông tin hiển thị câu quan hệ có nguồn. Màu/typography được polish theo unslop của Damir Sokolovsky (@heydamir), CC BY 4.0; giữ bảng màu và bố cục dự án.
+Chọn một thực thể để giữ node đó cùng các node và cạnh nối trực tiếp. Trong BranchExplorer, viền xanh đánh dấu khung đang lọc. Các khung khác và góc nhìn vẫn giữ nguyên. Bấm lại trong khung hoặc chọn **Hiện lại cả khung** để khôi phục. Khung chi tiết ghi tên đầy đủ và dẫn đến bằng chứng. Khi có node được chọn, một vệt sáng lần lượt chạy theo chiều từng cạnh nối trực tiếp cho đến khi bỏ chọn. Hiệu ứng tạm ngừng khi rời tab hoặc bật giảm chuyển động. Màu và kiểu chữ tham khảo unslop của Damir Sokolovsky (@heydamir), CC BY 4.0.
+
+Kéo ô tiêu đề nhóm để di chuyển khung và toàn bộ node trong nhóm. Vị trí được giữ khi thu rồi mở lại nhóm trong cùng sơ đồ.
 
 ## Bố cục cụm và giới hạn hiển thị
 

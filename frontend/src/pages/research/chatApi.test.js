@@ -394,16 +394,24 @@ test('export downloads the server file with its name, and reports a failed expor
   resetEnv();
   globalThis.localStorage = new SimpleStorage();
   localStorage.setItem('finmind_auth_session', JSON.stringify({ token: 'test-token' }));
-  globalThis.fetch = async (url) => {
-    assert.equal(url, '/api/research/chat/sessions/s%201/export?format=json');
-    return new Response('{"turn_count":2}', { status: 200,
-      headers: { 'Content-Disposition': 'attachment; filename="finmind-chat-20261120-1030.json"' } });
-  };
-  const file = await chatApi.exportSession('s 1', 'json');
-  assert.equal(file.name, 'finmind-chat-20261120-1030.json');
-  assert.equal(await file.blob.text(), '{"turn_count":2}');
+  for (const [format, mime, bytes] of [
+    ['pdf', 'application/pdf', [37, 80, 68, 70]],
+    ['xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', [80, 75, 3, 4]],
+  ]) {
+    const name = 'finmind-chat-20261120-1030.' + format;
+    globalThis.fetch = async (url, options) => {
+      assert.equal(url, '/api/research/chat/sessions/s%201/export?format=' + format);
+      assert.equal(new Headers(options.headers).get('Authorization'), 'Bearer test-token');
+      return new Response(Uint8Array.from(bytes), { status: 200,
+        headers: { 'Content-Disposition': 'attachment; filename="' + name + '"', 'Content-Type': mime } });
+    };
+    const file = await chatApi.exportSession('s 1', format);
+    assert.equal(file.name, name);
+    assert.equal(file.blob.type, mime);
+    assert.deepEqual([...new Uint8Array(await file.blob.arrayBuffer())], bytes);
+  }
   globalThis.fetch = async () => new Response('', { status: 404 });
-  await assert.rejects(chatApi.exportSession('s1', 'txt'), (e) => e.status === 404);
+  await assert.rejects(chatApi.exportSession('s1', 'pdf'), (e) => e.status === 404);
 });
 
 for (const revision of [0, 1]) test(`conflict synchronizes revision ${revision} without sending the question twice`, async () => {

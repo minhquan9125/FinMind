@@ -3,6 +3,7 @@ import { ArrowDownRight, ArrowUpRight, ChevronRight, FileText, Link2, AlertCircl
 import FinMindMark from '../../shared/ui/FinMindMark.jsx';
 import Skeleton from '../../shared/ui/Skeleton.jsx';
 import { formatFact, verification } from '../companies/financials.js';
+import { formatChartPrice, priceUnitLabel } from '../companies/priceFormat.js';
 import { LANDING_SYMBOL, summarizeMarket, selectFinancialEvidence } from './landingMarketData.js';
 import { useLandingCompany, useLandingVisibility } from './useLandingMarket.js';
 import LandingMarketStrip from './LandingMarketStrip.jsx';
@@ -18,6 +19,7 @@ export default function CompanyPreviewHero() {
   const { host, active } = useLandingVisibility();
   const { signedIn, checkingAuth, company, price, retry } = useLandingCompany(active);
   const quote = summarizeMarket(price.data);
+  const priceUnit = price.data?.price_unit;
   const evidence = selectFinancialEvidence(company.data);
   const Direction = quote?.change < 0 ? ArrowDownRight : ArrowUpRight;
   return <div ref={host} className="company-preview hero-enter delay-3" aria-label="Phân tích doanh nghiệp FinMind">
@@ -43,10 +45,10 @@ export default function CompanyPreviewHero() {
           <div>
             <p className="preview-chart-label">Giá & khối lượng <span>· {LANDING_SYMBOL}</span></p>
             <div className="preview-price-line">
-              <strong>{quote ? number.format(quote.close) : '—'}</strong>
-              {quote?.change != null && <span className={quote.change < 0 ? 'preview-price-down' : quote.change > 0 ? 'preview-price-up' : 'preview-price-flat'}><Direction size={16} aria-hidden="true" />{quote.change > 0 ? '+' : ''}{number.format(quote.change)} ({quote.percent > 0 ? '+' : ''}{number.format(quote.percent)}%)</span>}
+              <strong>{quote ? formatChartPrice(quote.close, priceUnit) : '—'}</strong>
+              {quote?.change != null && <span className={quote.change < 0 ? 'preview-price-down' : quote.change > 0 ? 'preview-price-up' : 'preview-price-flat'}><Direction size={16} aria-hidden="true" />{quote.change > 0 ? '+' : ''}{formatChartPrice(quote.change, priceUnit)} ({quote.percent > 0 ? '+' : ''}{number.format(quote.percent)}%)</span>}
             </div>
-            {quote?.date && <p className="preview-price-date">{quote.status === 'closed' ? 'Đóng cửa' : 'Phiên'} {date(quote.date)} · {price.data.price_unit === 'thousand_vnd' ? 'Nghìn đồng' : price.data.price_unit === 'VND' ? 'Đồng' : 'Đơn vị nguồn'}
+            {quote?.date && <p className="preview-price-date">{quote.status === 'closed' ? 'Đóng cửa' : 'Phiên'} {date(quote.date)} · {priceUnitLabel(priceUnit) || 'Chưa rõ đơn vị'}
               {(price.data.live?.stale || price.error) && <span className="preview-feed-notice" title={price.error || price.data.live.reason}><AlertCircle size={11} aria-hidden="true" />Nguồn có thể trễ</span>}
             </p>}
           </div>

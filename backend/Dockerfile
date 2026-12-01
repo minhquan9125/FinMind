@@ -4,8 +4,8 @@ FROM python:3.12-slim
 WORKDIR /app
 
 # Build deps for pypdf/sentence-transformers native wheels are not needed on
-# most platforms, but curl is kept for the Docker Compose healthcheck.
-RUN apt-get update && apt-get install -y --no-install-recommends curl \
+# most platforms. Keep curl for the healthcheck and DejaVu for Vietnamese PDF exports.
+RUN apt-get update && apt-get install -y --no-install-recommends curl fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt .

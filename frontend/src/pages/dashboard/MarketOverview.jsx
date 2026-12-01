@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Card, ErrorState, Skeleton } from "../../shared/ui/index.js";
 import { getIndexHistory } from "../companies/marketDataApi.js";
 import PriceHistory from "../companies/PriceHistory.jsx";
+import { formatChartPrice } from "../companies/priceFormat.js";
 import { useAuth } from "../../shared/context/AuthContext.jsx";
 import { loadMarketIndices, refreshIndex } from "./marketIndices.js";
 import { Link } from "../../app/router.jsx";
@@ -176,7 +177,7 @@ export default function MarketOverview({ watchlistCount = null }) {
               >
                 <span className="approved-index-name">{name}</span>
                 <strong className="approved-index-value">
-                  {last ? number(last.close) : "—"}
+                  {last ? formatChartPrice(last.close, "points") : "—"}
                 </strong>
                 <span
                   className={`approved-index-change ${move && move.change < 0 ? "negative" : "positive"}`}
@@ -203,7 +204,8 @@ export default function MarketOverview({ watchlistCount = null }) {
       >
         {hasBars && (
           <div className="approved-chart-summary">
-            <strong>{number(current.bars.at(-1).close)}</strong>
+            <strong>{formatChartPrice(current.bars.at(-1).close, "points")}</strong>
+            <small className="text-sm text-slate-700">điểm</small>
             {currentMove && (
               <span
                 className={currentMove.change < 0 ? "negative" : "positive"}
@@ -214,8 +216,8 @@ export default function MarketOverview({ watchlistCount = null }) {
             )}
           </div>
         )}
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500">
-          <span>Nguồn cập nhật: {stamp(current?.fetched_at)}</span>
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-sm text-slate-700">
+          <span>Lấy dữ liệu lúc: {stamp(current?.fetched_at)}</span>
           <button
             type="button"
             disabled={busy || !controller.current}
@@ -259,7 +261,7 @@ export default function MarketOverview({ watchlistCount = null }) {
                 Đang xem bản đã lưu; chưa xác nhận dữ liệu mới nhất.
               </p>
             )}
-            <PriceHistory key={symbol} data={current} variant="area" compact />
+            <PriceHistory key={symbol} data={current} compact />
           </>
         ) : busy || (!current && !errors[symbol]) ? (
           <Skeleton rows={4} />

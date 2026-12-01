@@ -1,0 +1,58 @@
+.price-history {
+  display: grid;
+  gap: 10px;
+}
+
+.price-history .price-history-panel {
+  min-width: 0;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: white;
+  padding: 12px;
+}
+
+.price-history--compact .price-history-panel {
+  padding: 0;
+  border: 0;
+}
+
+.price-history .price-history-plot {
+  position: relative;
+  width: 100%;
+  height: clamp(320px, 46dvh, 400px);
+}
+
+.price-history--compact .price-history-plot {
+  height: clamp(255px, 35dvh, 315px);
+}
+
+.price-history .price-history-plot--expanded {
+  flex: 1;
+  min-height: 235px;
+}
+
+.price-history .price-history-pane-label {
+  position: absolute;
+  z-index: 2;
+  top: 4px;
+  left: 8px;
+  border-radius: 4px;
+  background: white;
+  padding: 2px 4px;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 600;
+  pointer-events: none;
+}
+
+.price-history .price-history-pane-label--volume {
+  visibility: hidden;
+}
+
+.approved-market-chart .approved-chart-summary {
+  margin-bottom: 6px;
+}
+
+.approved-market-chart .approved-chart-summary strong {
+  font-size: clamp(24px, 2.3vw, 30px);
+}

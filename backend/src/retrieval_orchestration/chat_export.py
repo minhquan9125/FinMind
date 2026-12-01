@@ -1,4 +1,4 @@
-"""Export one chat session for the user: a sourced summary plus every question and answer, as TXT or JSON.
+"""Build public export data for a chat session: a sourced summary and the saved turns.
 
 The summary reuses summarize_session (saved, sourced answers only; nothing is generated again).
 Internal ids, hashes and evidence packs never leave the server.

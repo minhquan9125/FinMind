@@ -271,10 +271,10 @@ export default function ResearchChat({ historyOpen, onHistoryClose, resetKey = 0
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs text-amber-800">{modeLabel(snapshot)}</p>
         {snapshot?.messages?.length > 0 && <div className="flex items-center gap-2" aria-label="Xuất đoạn chat">
-          {['txt', 'json'].map(format => <button key={format} type="button" disabled={exporting}
+          {[['pdf', 'PDF'], ['xlsx', 'Excel']].map(([format, label]) => <button key={format} type="button" disabled={exporting}
             onClick={() => downloadChat(format)}
             className="rounded-md border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50">
-            Xuất {format.toUpperCase()}</button>)}
+            Xuất {label}</button>)}
         </div>}
       </div>
       {exportError && <p role="alert" className="mt-1 text-xs text-red-700">{exportError}</p>}

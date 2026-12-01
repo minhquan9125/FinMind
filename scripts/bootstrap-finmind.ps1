@@ -186,7 +186,7 @@ function Start-FinMindTunnel {
             $env:FINMIND_TUNNEL_PASSWORD = $password
             $options += @('-o','PubkeyAuthentication=no','-o','PreferredAuthentications=password')
         } else { $options += @('-o','BatchMode=yes') }
-        $process = Start-Process -FilePath 'ssh.exe' -ArgumentList ($options + $forwards + @($target)) -WindowStyle Minimized -PassThru -ErrorAction Stop
+        $process = Start-Process -FilePath 'ssh.exe' -ArgumentList ($options + $forwards + @($target)) -WindowStyle Hidden -PassThru -ErrorAction Stop
     } finally {
         # The backend and frontend windows started next must not inherit the password.
         foreach ($name in @('SSH_ASKPASS','SSH_ASKPASS_REQUIRE','FINMIND_TUNNEL_PASSWORD')) { Remove-Item -LiteralPath "Env:$name" -ErrorAction SilentlyContinue }
@@ -195,7 +195,7 @@ function Start-FinMindTunnel {
         Start-Sleep -Seconds 1
         if ($process.HasExited) { break }
         if (@($closed | Where-Object { -not (Test-FinMindPort $_) }).Count -eq 0) {
-            Write-Host "Da mo tunnel cong $($closed -join ', ') (15433 = DB, 17687/17474 = Neo4j). Dong cua so ssh thu nho de ngat."
+            Write-Host "Da mo tunnel cong $($closed -join ', ') (15433 = DB, 17687/17474 = Neo4j; SSH PID $($process.Id))."
             return $true
         }
     }
@@ -209,33 +209,63 @@ function Start-FinMind {
     if (-not (Start-FinMindTunnel $Root)) { return $false }
     Start-Process -FilePath $env:ComSpec -WorkingDirectory (Join-Path $Root 'backend') -ArgumentList '/k npm.cmd run dev' -WindowStyle Normal -ErrorAction Stop
     Start-Process -FilePath $env:ComSpec -WorkingDirectory (Join-Path $Root 'frontend') -ArgumentList '/k npm.cmd run dev -- --host localhost --port 5173 --strictPort' -WindowStyle Normal -ErrorAction Stop
-    Write-Host 'Da mo terminal backend va frontend. Dang doi backend san sang (lan dau co the vai phut vi nap mo hinh)...'
-    if ((Wait-FinMindUrl 'http://127.0.0.1:8000/api/health' 600) -and (Wait-FinMindUrl 'http://localhost:5173/' 120)) {
-        Start-Process 'http://localhost:5173/'
-        Write-Host 'Da mo trinh duyet http://localhost:5173/. Ctrl+C trong tung terminal de dung.'
-    } else {
-        Write-Host '[CANH BAO] Backend/frontend chua san sang sau thoi gian cho. Xem loi trong hai cua so terminal, roi tu mo http://localhost:5173/.'
+    Write-Host 'Da mo terminal backend va frontend. Dang kiem tra API...'
+    if (-not (Wait-FinMindHealth 'http://127.0.0.1:8000/api/health' 120)) {
+        Write-Host '[LOI] API backend cong 8000 chua san sang. Xem terminal backend.'
+        return $false
     }
+    if (-not (Wait-FinMindHealth 'http://localhost:5173/api/health' 60)) {
+        Write-Host '[LOI] Frontend cong 5173 chua ket noi duoc API. Xem terminal frontend.'
+        return $false
+    }
+    Open-FinMind
     return $true
 }
 
-function Wait-FinMindUrl {
+function Open-FinMind {
+    Write-Host '[OK] FinMind san sang tai http://localhost:5173/. Ctrl+C trong tung terminal de dung server.'
+    try { Start-Process 'http://localhost:5173/' -ErrorAction Stop }
+    catch { Write-Host '[CANH BAO] Tu mo http://localhost:5173/ trong trinh duyet.' }
+}
+
+function Test-FinMindHealth {
+    param([string]$Url)
+    try {
+        $response = Invoke-WebRequest -Uri $Url -UseBasicParsing -TimeoutSec 5 -ErrorAction Stop
+        if ($response.StatusCode -ne 200) { return $false }
+        $health = $response.Content | ConvertFrom-Json -ErrorAction Stop
+        return ($health.status -eq 'ok' -and $null -ne $health.research_warmup)
+    } catch { return $false }
+}
+
+function Wait-FinMindHealth {
     param([string]$Url, [int]$Seconds)
     $deadline = (Get-Date).AddSeconds($Seconds)
-    while ((Get-Date) -lt $deadline) {
-        try { Invoke-WebRequest -Uri $Url -UseBasicParsing -TimeoutSec 5 | Out-Null; return $true }
-        catch {
-            # Any HTTP answer (even 503 while the DB warms up) means the server is listening.
-            if ($_.Exception.Response) { return $true }
-            Start-Sleep -Seconds 2
-        }
-    }
+    do {
+        if (Test-FinMindHealth $Url) { return $true }
+        if ((Get-Date) -ge $deadline) { break }
+        Start-Sleep -Seconds 2
+    } while ((Get-Date) -lt $deadline)
     return $false
+}
+
+function Test-FinMindRunning {
+    if (-not ((Test-FinMindPort 8000) -and (Test-FinMindPort 5173))) { return $false }
+    try {
+        $pageResponse = Invoke-WebRequest -Uri 'http://localhost:5173/' -UseBasicParsing -TimeoutSec 5 -ErrorAction Stop
+        if ($pageResponse.StatusCode -ne 200 -or $pageResponse.Content -notmatch '<title>\s*FinMind(?:\s|</title>)') { return $false }
+    } catch { return $false }
+    return (Test-FinMindHealth 'http://127.0.0.1:8000/api/health') -and (Test-FinMindHealth 'http://localhost:5173/api/health')
 }
 
 function Invoke-FinMind {
     param([string]$Root, [switch]$Check)
     try {
+        if (Test-FinMindRunning) {
+            if ($Check) { Write-Host '[OK] FinMind dang chay tai http://localhost:5173/.' }
+            else { Open-FinMind }
+            return 0
+        }
         $state = Get-FinMindState $Root
         foreach ($item in @($state.Missing)) { Write-Host "[THIEU] $item" }
         foreach ($item in @($state.Blockers)) { Write-Host "[LOI] $item" }

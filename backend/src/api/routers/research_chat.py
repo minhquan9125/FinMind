@@ -217,10 +217,11 @@ async def resume_session(
 
 
 @router.get('/sessions/{session_id}/export')
-async def export_session(session_id: str, format: Literal['txt', 'json'] = 'txt',
+async def export_session(session_id: str, format: Literal['pdf', 'xlsx', 'txt', 'json'] = 'txt',
                          owner: str = Depends(get_owner), store: PostgresSessionStore = Depends(get_store)):
     """Download the chat as a file: sourced summary, every question and answer, and the investment disclaimer."""
     import json
+    from fastapi.concurrency import run_in_threadpool
     from fastapi.responses import Response
     from ...retrieval_orchestration.chat_export import VIETNAM, build_export, render_txt
     try:
@@ -229,10 +230,21 @@ async def export_session(session_id: str, format: Literal['txt', 'json'] = 'txt'
         raise HTTPException(status_code=exc.status, detail=exc.message)
     data = build_export(doc)
     name = f"finmind-chat-{datetime.now(VIETNAM):%Y%m%d-%H%M}.{format}"
-    body, media = ((json.dumps(data, ensure_ascii=False, indent=2), 'application/json; charset=utf-8')
-                   if format == 'json' else (render_txt(data), 'text/plain; charset=utf-8'))
-    return Response(body.encode('utf-8'), media_type=media,
-                    headers={'Content-Disposition': f'attachment; filename="{name}"'})
+    if format in ('pdf', 'xlsx'):
+        from ...retrieval_orchestration.chat_export_files import render_pdf, render_xlsx
+        renderer, media = ((render_pdf, 'application/pdf') if format == 'pdf' else
+                           (render_xlsx, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'))
+        try:
+            body = await run_in_threadpool(renderer, data)
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=503, detail='Máy chủ chưa sẵn sàng xuất file. Vui lòng thử lại.') from exc
+    elif format == 'json':
+        body, media = json.dumps(data, ensure_ascii=False, indent=2).encode('utf-8'), 'application/json; charset=utf-8'
+    else:
+        body, media = render_txt(data).encode('utf-8'), 'text/plain; charset=utf-8'
+    return Response(body, media_type=media, headers={
+        'Content-Disposition': f'attachment; filename="{name}"', 'Cache-Control': 'private, no-store',
+    })
 
 
 @router.delete('/sessions/{session_id}', status_code=status.HTTP_204_NO_CONTENT)

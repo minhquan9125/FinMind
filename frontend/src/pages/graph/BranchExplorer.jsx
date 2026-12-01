@@ -1,14 +1,23 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {Network} from 'vis-network';
 import {DataSet} from 'vis-data';
+import {Button,Select} from '../../shared/ui/index.js';
 import EvidenceDrawer from './EvidenceDrawer.jsx';
-import {BRANCHES,projectBranches,focusContext,paddedCamera} from './branchModel.js';
-import {relationLabel,entityNames} from './graphPresentation.js';
+import GraphLegend, {GraphMarker} from './GraphLegend.jsx';
+import GraphViewport from './GraphViewport.jsx';
+import {playGraphFlow} from './graphFlow.js';
+import {BRANCHES,projectBranches,focusContext,paddedCamera,pointInBranch} from './branchModel.js';
+import {bundleGraphEdges,compactLabel,displayDate,graphEdgeCurve,graphTooltip,groupGraphEdges,relationLabel,relationNames,settleGraphNodes} from './graphPresentation.js';
+import {graphEdgeAppearance,graphNodeAppearance,graphNodeType,graphStyle} from './graphTypes.js';
 import {relationSentence} from './graphDiscovery.js';
 export default function BranchExplorer({api,company,initialGraph,initialQuery,Evidence}){
  const host=useRef(null),network=useRef(null),data=useRef(null),callbacks=useRef({});
  const cache=useRef(new Map()),running=useRef(null),abort=useRef(null),detailAbort=useRef(null);
  const evidenceView=useRef(null);
+ const stopFlow=useRef(null);
+ const stopEntrance=useRef(null);
+ const branchOffsets=useRef(new Map());
+ const branchDrag=useRef(null);
  const [entries,setEntries]=useState([{graph:initialGraph,query:initialQuery}]);
  const [opened,setOpened]=useState([]),[loading,setLoading]=useState(false),[errors,setErrors]=useState([]),[selected,setSelected]=useState(null),[detail,setDetail]=useState(null),[detailError,setDetailError]=useState('');
  const [selectedNode,setSelectedNode]=useState(null);
@@ -16,6 +25,13 @@ export default function BranchExplorer({api,company,initialGraph,initialQuery,Ev
  const pendingBranch=useRef(null);
  const projection=useMemo(()=>projectBranches(company.ticker || company.label,entries,opened,limits),[company.ticker,company.label,entries,opened,limits]);
  const projectionRef=useRef(projection);projectionRef.current=projection;
+ const focus=useMemo(()=>focusContext(projection,selectedNode),[projection,selectedNode]);
+ const bundles=useMemo(()=>bundleGraphEdges(projection.edges),[projection]);
+ const edgeGroups=useMemo(()=>groupGraphEdges(bundles.drawn),[bundles]);
+ const layout=useRef(new Map()),activeGroup=useRef(null);
+ activeGroup.current=focus.group?.id;
+ const focusedNode=focus.selected;
+ const flowId=focusedNode?.id;
  useEffect(()=>{cache.current.set(initialQuery.graph_version_id+':'+initialQuery.entity_id,{graph:initialGraph,query:initialQuery});},[]);
  useEffect(()=>()=>{abort.current?.abort();detailAbort.current?.abort();},[]);
  async function ensureSources(){
@@ -27,22 +43,52 @@ export default function BranchExplorer({api,company,initialGraph,initialQuery,Ev
    for(const c of company.candidates){
     const key=c.version.graph_version_id+':'+c.node.id;if(cache.current.has(key))continue;
     const query={...initialQuery,graph_version_id:c.version.graph_version_id,entity_id:c.node.id};
-    try{const graph=await api.graph(query,{signal});if(signal.aborted)return;cache.current.set(key,{graph,query});setEntries([...cache.current.values()]);}
+    try{
+     const graph=await api.graph(query,{signal});if(signal.aborted)return;
+     cache.current.set(key,{graph,query});
+     if(branchDrag.current)branchDrag.current.sourcesChanged=true;
+     else setEntries([...cache.current.values()]);
+    }
     catch(e){if(signal.aborted)return;failed.push(e.message);}
    }
    if(!signal.aborted){setErrors(failed);setLoading(false);}running.current=null;
   })();return running.current;
  }
+ function branchPosition(item,branchId=item?.branchId){
+  const offset=branchOffsets.current.get(branchId);
+  return item && offset ? {...item,x:item.x+offset.x,y:item.y+offset.y} : item;
+ }
  function frameGraph(branch=null,animate=true){
   if(!network.current||!host.current)return;
   const graph=projectionRef.current;
-  const groups=graph.groups.filter(g=>g.open && (!branch||g.id===branch));
-  const bounds=[{x:-80,y:-80,width:160,height:160},...groups];
-  if(!groups.length)bounds.push(...graph.nodes.map(n=>({x:n.x-120,y:n.y-60,width:240,height:120})));
-  const camera=paddedCamera(bounds,host.current.clientWidth,host.current.clientHeight,96,.8);
-  if(camera)network.current.moveTo({...camera,animation:animate&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches?{duration:320,easingFunction:'easeInOutQuad'}:false});
+  const groups=graph.groups.filter(g=>g.open && (!branch||g.id===branch)).map(g=>branchPosition(g,g.id));
+  const width=host.current.clientWidth;
+  const bounds=[...groups];
+  if(!branch || width>=600)bounds.push({x:-40,y:-40,width:80,height:80});
+  if(!branch)bounds.push(...graph.nodes.filter(n=>n.type==='Branch').map(n=>branchPosition(n))
+   .map(n=>({x:n.x-86,y:n.y-30,width:172,height:60})));
+  const camera=paddedCamera(bounds,width,host.current.clientHeight,24,1.1);
+  if(camera)network.current.moveTo({...camera,animation:animate&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches?{duration:240,easingFunction:'easeInOutQuad'}:false});
  }
- function toggle(id){pendingBranch.current=id;setSelectedNode(null);setOpened(old=>old.includes(id)?old.filter(x=>x!==id):[...old,id]);void ensureSources();}
+ function zoom(factor) {
+  const view = network.current;
+  if (view) view.moveTo({ scale: Math.max(.15, Math.min(3, view.getScale() * factor)), animation: false });
+ }
+ function clearFocus(){
+  setSelectedNode(null);
+ }
+ function toggle(id){
+  pendingBranch.current=id;
+  if(!focus.group || focus.group.id===id)clearFocus();
+  setOpened(old=>old.includes(id)?old.filter(x=>x!==id):[...old,id]);
+  void ensureSources();
+ }
+ function toggleAll(){
+  clearFocus();
+  pendingBranch.current='all';
+  setOpened(old=>old.length?[]:BRANCHES.map(branch=>branch.id));
+  void ensureSources();
+ }
  async function evidence(id){
   const fact=projectionRef.current.facts.get(id);if(!fact)return;
   detailAbort.current?.abort();const controller=new AbortController();detailAbort.current=controller;
@@ -55,72 +101,182 @@ export default function BranchExplorer({api,company,initialGraph,initialQuery,Ev
   detailAbort.current?.abort();setSelected(null);setDetail(null);setDetailError('');
   if(network.current && evidenceView.current)network.current.moveTo({...evidenceView.current,animation:false});
  }
- callbacks.current={clear:()=>setSelectedNode(null),node:id=>{if(id.startsWith('ui:more:')){const branch=id.slice(8);pendingBranch.current=branch;setSelectedNode(null);setLimits(old=>({...old,[branch]:(old[branch]||10)+10}));return;}setSelectedNode(old=>old===id?null:id);if(id.startsWith('ui:branch:'))toggle(id.slice(10));else if(id==='ui:company')setOpened(old=>old.length?[]:BRANCHES.map(b=>b.id));if(id==='ui:company')void ensureSources();},edge:evidence};
+ callbacks.current={click:p=>{
+  const id=p.nodes[0];
+  if(id && id===selectedNode){clearFocus();return;}
+  const clickedBranch=projectionRef.current.nodes.find(node=>node.id===id)?.branchId;
+  if(focus.group && (clickedBranch ? clickedBranch===focus.group.id : pointInBranch(branchPosition(focus.group,focus.group.id),p.pointer?.canvas))){
+   clearFocus();return;
+  }
+  if(!id){
+   if(p.edges.length)void evidence(p.edges[0]);
+   else if(!focus.group)clearFocus();
+   return;
+  }
+  if(id.startsWith('ui:more:')){
+   const branch=id.slice(8);
+   pendingBranch.current=branch;
+   if(!focus.group || focus.group.id===branch)clearFocus();
+   setLimits(old=>({...old,[branch]:(old[branch]||10)+10}));
+  }else if(id.startsWith('ui:branch:'))toggle(id.slice(10));
+  else setSelectedNode(id);
+ }};
  useEffect(()=>{
   const nodes=new DataSet(),edges=new DataSet();data.current={nodes,edges};
-  const n=new Network(host.current,{nodes,edges},{physics:false,layout:{improvedLayout:false},nodes:{shape:'dot',size:30,font:{size:15,face:'Arial',color:'#23364b',strokeWidth:4,strokeColor:'#ffffff',multi:false},borderWidth:2},edges:{font:{size:11,strokeWidth:4,strokeColor:'#f7f9fc'},smooth:{type:'dynamic'},arrows:{to:{enabled:true,scaleFactor:.5}}},interaction:{hover:true}});
+  const n=new Network(host.current,{nodes,edges},{
+   physics:false, layout:{improvedLayout:false},
+   nodes:{size:22,chosen:false,font:{size:graphStyle.nodeFontSize,face:graphStyle.font,color:graphStyle.text,multi:false,strokeWidth:0}},
+   edges:{chosen:false,font:{size:graphStyle.edgeFontSize+1,face:graphStyle.font,color:graphStyle.edgeText,strokeWidth:5,strokeColor:graphStyle.background},arrows:{to:{enabled:true,scaleFactor:.72}}},
+   interaction:{hover:true,tooltipDelay:180,selectConnectedEdges:false},
+  });
+  n.on('dragStart',({nodes:dragged,pointer})=>{
+   const id=n.getNodeAt(pointer.DOM);
+   if(!dragged.includes(id) || !id?.startsWith('ui:branch:'))return;
+   stopEntrance.current?.();
+   const branch=id.slice(10);
+   // vis-network snapshots the selection after dragStart and moves it as one unit.
+   n.selectNodes(projectionRef.current.nodes.filter(node=>node.branchId===branch).map(node=>node.id),false);
+   branchDrag.current={branch,origin:pointer.DOM,offset:branchOffsets.current.get(branch)||{x:0,y:0}};
+  });
+  n.on('dragging',({pointer})=>{
+   const drag=branchDrag.current;
+   if(!drag)return;
+   const scale=n.getScale();
+   branchOffsets.current.set(drag.branch,{x:drag.offset.x+(pointer.DOM.x-drag.origin.x)/scale,
+    y:drag.offset.y+(pointer.DOM.y-drag.origin.y)/scale});
+  });
+  n.on('dragEnd',()=>{
+   const drag=branchDrag.current;
+   if(!drag)return;
+   branchDrag.current=null;
+   n.unselectAll();
+   if(drag.sourcesChanged)setEntries([...cache.current.values()]);
+  });
   n.on('beforeDrawing',ctx=>{
-   for(const g of projectionRef.current.groups.filter(g=>g.open)){
-    ctx.save();ctx.fillStyle='#f7faff';ctx.strokeStyle='#dbe4ef';ctx.lineWidth=1.5;
-    ctx.beginPath();ctx.roundRect(g.x,g.y,g.width,g.height,20);ctx.fill();ctx.stroke();ctx.restore();
+   for(const base of projectionRef.current.groups.filter(g=>g.open)){
+    const g=branchPosition(base,base.id);
+    const active=g.id===activeGroup.current;
+    ctx.save();
+    const wash=ctx.createLinearGradient(g.x,g.y,g.x+g.width,g.y+g.height);
+    wash.addColorStop(0,active?'#123c5899':'#142c4866');
+    wash.addColorStop(1,active?'#0c334c55':'#0b213355');
+    ctx.fillStyle=wash;ctx.strokeStyle=active?'#54b8e4':'#386080';ctx.lineWidth=active?2.4:1.5;
+    ctx.beginPath();
+    ctx.roundRect(g.x,g.y,g.width,g.height,14);
+    ctx.fill();
+    if(active){ctx.shadowColor='#52cfff66';ctx.shadowBlur=11;}
+    ctx.stroke();
+    ctx.restore();
    }
   });
-  network.current=n;n.on('click',p=>{if(p.nodes.length)callbacks.current.node(p.nodes[0]);else if(p.edges.length)callbacks.current.edge(p.edges[0]);else callbacks.current.clear();});
-  return()=>{n.destroy();network.current=null;};
+  network.current=n;n.on('click',p=>callbacks.current.click(p));
+  return()=>{stopFlow.current?.();n.destroy();network.current=null;};
  },[]);
  useEffect(()=>{
   if(!data.current)return;
-  const {nodes,edges}=data.current,ns=new Set(projection.nodes.map(n=>n.id)),es=new Set(projection.edges.map(e=>e.id));
+  const {nodes,edges}=data.current,ns=new Set(projection.nodes.map(n=>n.id)),es=new Set(bundles.drawn.map(e=>e.id));
   edges.remove(edges.getIds().filter(id=>!es.has(id)));nodes.remove(nodes.getIds().filter(id=>!ns.has(id)));
-  const old=network.current.getPositions();
-  const fresh=projection.nodes.filter(n=>!nodes.get(n.id) && !n.id.startsWith('ui:'));
-  nodes.update(projection.nodes.map(n=>({...n,...(old[n.id]||{}),shape:n.id==='ui:company'?'dot':'box',margin:12,widthConstraint:n.id==='ui:company'?undefined:{minimum:150,maximum:175},heightConstraint:n.id==='ui:company'?undefined:{minimum:48},size:n.id==='ui:company'?38:28,color:n.type==='Branch'?'#e8effb':n.type==='Person'?'#bfdbfe':n.type==='Event'?'#fed7aa':'#b7f0be',label:n.type==='Branch'?n.label:n.label+(n.caption?'\n'+(n.caption.length>36?n.caption.slice(0,36)+'…':n.caption):'')})));
-  edges.update(projection.edges.map(e=>({id:e.id,from:e.source,to:e.target,label:'',hidden:!!e.membership,dashes:false,color:e.ui?'#b8c7d9':'#7b8da2',arrows:{to:{enabled:!e.ui}}})));
+  const old=network.current.getPositions(),previous=layout.current;
+  const positioned=projection.nodes.map(n=>{
+   const position=old[n.id],last=previous.get(n.id);
+   const target=branchPosition(n);
+   const label=n.type==='Branch' ? n.label : compactLabel(n.ticker || n.label,n.type==='Person'?14:17,2);
+   return {...n,x:position&&last?n.x+position.x-last.x:target.x,
+    y:position&&last?n.y+position.y-last.y:target.y,
+    margin:n.id==='ui:company'?13:n.type==='Person'?4:8,widthConstraint:{maximum:n.type==='Branch'?198:128},
+    label};
+  });
+  const fresh=positioned.filter(n=>!nodes.get(n.id) && !n.id.startsWith('ui:'));
+  nodes.update(positioned);
+  layout.current=new Map(projection.nodes.map(n=>[n.id,n]));
+  edges.update(bundles.drawn.map(e=>{
+   const count=bundles.byId.get(e.id).length;
+   const title=relationLabel(e);
+   return {id:e.id,from:e.source,to:e.target,label:'',hidden:!!e.membership,
+    title:e.ui?undefined:graphTooltip(count>1?`${title} · ${count} bản ghi`:title),
+    smooth:e.ui?false:graphEdgeCurve(e,edgeGroups.get(e.id)),
+    dashes:!!e.ui,arrows:{to:{enabled:!e.ui&&e.type!=='COOPERATES_WITH'}}};
+  }));
   if(nodes.length<=5)frameGraph(null,false);
-  if(pendingBranch.current){
+  if(pendingBranch.current==='all'){
+   frameGraph();
+   pendingBranch.current=null;
+  }else if(pendingBranch.current){
    const branch=pendingBranch.current,g=projection.groups.find(g=>g.id===branch);
    if(g?.open && g.shown>0){frameGraph(branch);pendingBranch.current=null;}
    else if(!g?.open)pendingBranch.current=null;
   }
-  let frame;
-  if(fresh.length && !window.matchMedia('(prefers-reduced-motion: reduce)').matches){
-   const start=performance.now();
-   const tick=now=>{
-    const t=Math.min(1,(now-start)/300),ease=1-Math.pow(1-t,3);
-    nodes.update(fresh.map(n=>{const parent=projection.nodes.find(p=>p.id==='ui:branch:'+JSON.parse(n.id)[0]);return {id:n.id,x:(parent?.x||0)+(n.x-(parent?.x||0))*ease,y:(parent?.y||0)+(n.y-(parent?.y||0))*ease};}));
-    if(t<1)frame=requestAnimationFrame(tick);
-   };frame=requestAnimationFrame(tick);
-  }
-  return()=>cancelAnimationFrame(frame);
- },[projection]);
+  stopEntrance.current=settleGraphNodes(nodes,fresh);
+  return stopEntrance.current;
+ },[projection,bundles,edgeGroups]);
  useEffect(()=>{
-  if(!data.current)return;
-  const {active,neighbors,edgeIds}=focusContext(projection,selectedNode);
-  const palette={Company:{background:'#bce5d0',border:'#347d5b'},Person:{background:'#c2dcfa',border:'#3c79b9'},Event:{background:'#fbd9ac',border:'#af752d'},Branch:{background:'#edf3fb',border:'#849cbb'}};
-  data.current.nodes.update(projection.nodes.map(node=>{
-   const chosen=node.id===active,dim=!!active&&!neighbors.has(node.id),base=palette[node.type]||palette.Company;
-   return {id:node.id,opacity:chosen?1:active?(dim?.18:.72):1,borderWidth:chosen?5:2,size:node.id==='ui:company'?(chosen?60:48):(chosen?50:36),
-    color:{...base,border:chosen?'#2456a2':base.border,highlight:{...base,border:'#2456a2'},hover:{...base,border:'#2456a2'}},
-    font:{face:chosen?'Arial Black':'Arial',size:chosen?19:node.type==='Branch'?17:16,color:dim?'#aeb8c3':'#20364e',strokeWidth:chosen?5:3,strokeColor:'#ffffff'},
-    shadow:chosen?{enabled:true,color:'rgba(36,86,162,.28)',size:16,x:0,y:4}:{enabled:false}};
+  if(!data.current||!network.current)return;
+  data.current.nodes.update(projection.nodes.map(node=>({
+   id:node.id,...graphNodeAppearance(node.type,{root:node.id==='ui:company',selected:node.id===focusedNode?.id,
+    related:Boolean(focus.group && node.branchId===focus.group.id && focus.visibleNodeIds.has(node.id))}),
+   title:node.id===focusedNode?.id?'':graphTooltip(node.caption?`${node.label}\n${node.caption}`:node.label),
+   hidden:!focus.visibleNodeIds.has(node.id),
+  })));
+  data.current.edges.update(bundles.drawn.map(edge=>{
+   const incident=focus.group && !edge.ui && (edge.source===focusedNode.id || edge.target===focusedNode.id);
+   const count=bundles.byId.get(edge.id).length;
+   const caption=relationNames[edge.type] || edge.type;
+   return {id:edge.id,hidden:!focus.visibleEdgeIds.has(edge.id),
+    label:incident && edgeGroups.get(edge.id)[0]===edge.id ? (count>1?`${caption} · ${count} bản ghi`:caption) : '',
+    ...graphEdgeAppearance({focused:incident,control:edge.ui,collaboration:edge.type==='COOPERATES_WITH'})};
   }));
-  data.current.edges.update(projection.edges.map(edge=>{
-   const emphasis=!!active&&edgeIds.has(edge.id),dim=!!active&&!emphasis;
-   return {id:edge.id,width:emphasis?2.5:edge.ui?1:1.4,color:{color:dim?'rgba(148,163,184,.13)':emphasis?'#2456a2':edge.ui?'#9aaec8':'rgba(128,146,166,.2)',highlight:'#2456a2',inherit:false},
-    hidden:!!edge.membership&&!emphasis,label:emphasis&&!edge.ui?relationLabel(edge):'',font:{size:emphasis?12:0,color:emphasis?'#244c7a':'#6b7e92',strokeWidth:4,strokeColor:'#ffffff'}};
-  }));
- },[projection,selectedNode]);
+ },[projection,bundles,edgeGroups,focus,focusedNode]);
+ useEffect(()=>{
+  stopFlow.current=flowId && data.current ? playGraphFlow(network.current,data.current.edges.get(),flowId) : null;
+  return ()=>stopFlow.current?.();
+ },[flowId,projection]);
+ const visibleEntities=projection.nodes.filter(node=>node.type!=='Branch');
+ const shownEntities=visibleEntities.filter(node=>focus.visibleNodeIds.has(node.id)).length;
+ const shownFacts=[...projection.facts.keys()].filter(id=>focus.visibleEdgeIds.has(id)).length;
  const selectedFacts=[...projection.facts.entries()].filter(([id])=>{const e=projection.edges.find(e=>e.id===id);return e.source===selectedNode||e.target===selectedNode;});
- return <div className="gg-branch-explorer"><header className="gg-explorer-heading"><div><span>Biểu đồ tri thức</span><h3>{company.ticker} · Mối liên hệ có nguồn</h3></div><div className="gg-graph-counts"><strong>{projection.nodes.filter(n=>n.type!=='Branch').length}</strong> đối tượng <span>·</span> <strong>{projection.facts.size}</strong> quan hệ đang hiện</div></header><p className="gg-scope-note">Bấm Nhân sự, Công ty liên quan, Cổ đông hoặc Sự kiện để bung nhánh; bấm lại để thu. Các nhánh khác giữ nguyên. Bấm đường quan hệ để xem bằng chứng.</p>
- <div className="gg-branch-tools">{BRANCHES.map(b=><button type="button" key={b.id} aria-pressed={opened.includes(b.id)} onClick={()=>toggle(b.id)}>{b.label} {opened.includes(b.id)?'−':'+'}</button>)}<button type="button" onClick={()=>frameGraph()}>Căn toàn bộ sơ đồ</button></div>
+ const selectedType=focusedNode && graphNodeType(focusedNode.type);
+ return <div className="gg-branch-explorer">
+ <div className="gg-branch-tools" role="group" aria-label="Nhóm quan hệ">
+  {BRANCHES.map(b=><Button variant="secondary" key={b.id} aria-pressed={opened.includes(b.id)} onClick={()=>toggle(b.id)}>{b.label} {opened.includes(b.id)?'−':'+'}</Button>)}
+  <Button variant="secondary" onClick={toggleAll}>{opened.length?'Thu tất cả nhánh':'Mở tất cả nhánh'}</Button>
+ </div>
  {loading && <p role="status" className="gg-scope-note">Đang tải thêm dữ liệu cho nhánh… Sơ đồ hiện tại vẫn được giữ lại.</p>}
  {errors.length>0 && <div role="alert" className="gg-warning">Có nguồn chưa tải được: {errors.join('; ')} <button onClick={()=>void ensureSources()}>Thử lại nguồn lỗi</button></div>}
  {!loading && opened.some(id=>!projection.edges.some(e=>!e.ui && BRANCHES.find(b=>b.id===id).types.includes(e.type))) && <p className="gg-scope-note">Một số nhánh chưa có quan hệ phù hợp trong các nguồn đã tải. Không suy ra doanh nghiệp không có quan hệ đó.</p>}
  <div className="gg-cluster-pages">{projection.groups.filter(g=>g.open).map(g=><div key={g.id}><span>{g.label}: <strong>{g.shown}/{g.total}</strong> bản ghi đã tải</span>{g.shown<g.total && <button type="button" onClick={()=>{pendingBranch.current=g.id;setLimits(old=>({...old,[g.id]:(old[g.id]||10)+10}));}}>Xem thêm 10</button>}{g.shown>10 && <button type="button" onClick={()=>{pendingBranch.current=g.id;setLimits(old=>({...old,[g.id]:10}));}}>Thu về 10</button>}</div>)}</div>
- <div className="gg-focus-toolbar"><div className="gg-graph-legend"><span><i className="company"/>Doanh nghiệp</span><span><i className="person"/>Nhân sự</span><span><i className="event"/>Sự kiện</span></div><button type="button" disabled={!selectedNode} onClick={()=>setSelectedNode(null)}>Bỏ tập trung</button></div>
- <div ref={host} aria-label="Biểu đồ tri thức mở thu theo nhánh" style={{height:'clamp(420px, 76dvh, 900px)',minHeight:420,background:'#ffffff',border:'1px solid #dce4ee',borderRadius:8}}/>
- <p className="gg-scope-note">Các node nhóm và đường nét đứt là điều khiển giao diện. Mỗi quan hệ giữ nguyên phiên nguồn, thời gian và bằng chứng; không gộp danh tính người cùng tên hoặc xác nhận chức vụ hiện tại.</p>
- <aside className="gg-node-info" aria-live="polite">{selectedNode && projection.nodes.some(n=>n.id===selectedNode)?<><div className="gg-node-title"><div><span>{entityNames[projection.nodes.find(n=>n.id===selectedNode)?.type] || 'Nhóm nội dung'}</span><h3>{projection.nodes.find(n=>n.id===selectedNode)?.label}</h3></div><button type="button" onClick={()=>setSelectedNode(null)}>Bỏ chọn</button></div>{selectedFacts.length?selectedFacts.map(([id,fact])=><button className="gg-fact-row" type="button" key={id} onClick={()=>evidence(id)}><span>{relationSentence(fact.edge,fact.graph.nodes)}</span><small>Xem {fact.edge.evidence_count} bằng chứng →</small></button>):<p>Bấm dấu + trên nhóm để mở liên hệ; bấm đường quan hệ để xem bằng chứng.</p>}</>:<p>Chọn một người hoặc doanh nghiệp để làm nổi bật các liên hệ trực tiếp. Bấm nền trắng để xem lại toàn bộ.</p>}</aside>
+ <div className="gg-map-layout">
+  <div className="gg-map">
+   <GraphViewport focusLabel={focusedNode && `${focus.group?.label || 'Liên hệ trực tiếp'} · ${focusedNode.label}`}
+    overview={`${shownEntities} đối tượng · ${shownFacts} bản ghi quan hệ`}
+    frameLabel="Căn toàn bộ" onFrame={()=>frameGraph()} onZoom={zoom} onRestore={clearFocus}
+    restoreLabel={focus.group?'Hiện lại cả khung':'Bỏ chọn'}>
+    <div ref={host} className="absolute inset-0 h-full w-full" role="img" aria-label={focus.group?`Liên hệ trực tiếp của ${focusedNode.label} trong khung ${focus.group.label}`:'Biểu đồ tri thức mở thu theo nhánh'}/>
+   </GraphViewport>
+   <div className="gg-map-footer">
+    <GraphLegend branches />
+    <p className="gg-map-instruction">{focus.group ? `Bấm lại trong khung ${focus.group.label} để hiện đủ.` :
+     focusedNode ? 'Bấm lại thực thể hoặc vùng trống để bỏ chọn.' : 'Bấm tiêu đề để mở nhóm. Kéo tiêu đề để di chuyển cả khung.'}</p>
+   </div>
+  </div>
+  <aside className="gg-selected">
+   <h3>Đối tượng đang chọn</h3>
+   <Select label="Thực thể trên sơ đồ" value={focusedNode?.id || ''} onChange={event=>event.target.value?setSelectedNode(event.target.value):clearFocus()}
+    options={[{value:'',label:'Chọn một thực thể'},...visibleEntities.map(node=>({value:node.id,label:node.label}))]}/>
+   {focusedNode ? <>
+    <div className="gg-inspector-entity" key={focusedNode.id}>
+     <span className="gg-inspector-kind"><GraphMarker type={selectedType}/>{selectedType.label}</span>
+     <strong>{focusedNode.label}</strong>
+    </div>
+    {selectedFacts.length ? selectedFacts.map(([id,fact])=>{
+     const date=fact.edge.temporal?.as_of || fact.edge.temporal?.valid_from || fact.edge.temporal?.valid_to;
+     return <button className="gg-fact-row" type="button" key={id} onClick={()=>evidence(id)}>
+      <span>{relationSentence(fact.edge,fact.graph.nodes)}</span>
+      <small>Xem {fact.edge.evidence_count} bằng chứng{date && ` · ${displayDate(date)}`}</small>
+     </button>;
+    }) : <p>Mở nhánh để xem các liên hệ đã ghi nhận.</p>}
+   </> : <p>Chọn một thực thể để xem các liên hệ trực tiếp và bằng chứng.</p>}
+  </aside>
+ </div>
  <EvidenceDrawer selected={selected} detail={detail} error={detailError} onClose={closeEvidence} Evidence={Evidence}/>
  </div>;
 }

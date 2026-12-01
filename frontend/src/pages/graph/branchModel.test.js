@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {projectBranches} from './branchModel.js';
+import {focusContext,pointInBranch,projectBranches} from './branchModel.js';
 const entry=(version,id='e')=>({query:{graph_version_id:version,entity_id:'company'},graph:{nodes:[{id:'company',type:'Company',label:'FPT'},{id:'p',type:'Person',label:'Người A'}],edges:[{id,source:'p',target:'company',type:'HOLDS_ROLE',attributes:{position:'Chủ tịch'},evidence_count:1}]}});
 test('collapsed graph retains center and four branch controls',()=>{
  const p=projectBranches('FPT',[entry('v1')],[]);assert.equal(p.nodes.length,5);assert.equal(p.facts.size,0);
@@ -17,23 +17,59 @@ test('expand/collapse keeps other branches and original evidence routing intact'
 });
 test('empty sources do not manufacture business facts',()=>{assert.equal(projectBranches('VCB',[],['people']).facts.size,0);});
 
-test('focus keeps the selected entity and direct neighbors, ignoring unrelated nodes without mutating facts',async()=>{
- const {focusContext}=await import('./branchModel.js');
- const p=projectBranches('FPT',[entry('v1')],['people']);const before=JSON.stringify(p.nodes);
- const person=p.nodes.find(n=>n.type==='Person');const focus=focusContext(p,person.id);
- assert.equal(focus.active,person.id);assert.ok(focus.neighbors.has('ui:company'));
- assert.equal(focus.neighbors.has('ui:branch:companies'),false);
- assert.ok(focus.edgeIds.size>=1);assert.equal(JSON.stringify(p.nodes),before);
- assert.equal(focusContext(p,null).active,null);assert.equal(focusContext(p,'missing').active,null);
+test('focus keeps direct neighbors and leaves other frames and evidence intact',()=>{
+ const fixture=entry('v1');
+ fixture.graph.nodes.push(...['a','b','c'].map(id=>({id,type:'Company',label:id})));
+ fixture.graph.edges.push(...[['a','company','a'],['b','company','b'],['c','a','c']].map(([id,source,target])=>({id,source,target,type:'HAS_SUBSIDIARY'})));
+ const p=projectBranches('FPT',[fixture],['people','companies']);
+ const overview=focusContext(p,null);
+ const a=p.nodes.find(node=>node.label==='a');
+ const focus=focusContext(p,a.id);
+ assert.equal(focus.selected,a);
+ assert.equal(focus.group.id,'companies');
+ assert.ok(focus.visibleNodeIds.has('ui:company'));
+ assert.ok(focus.visibleNodeIds.has(p.nodes.find(node=>node.label==='c').id));
+ assert.ok(focus.visibleNodeIds.has(p.nodes.find(node=>node.label==='Người A').id));
+ assert.ok(focus.visibleNodeIds.has('ui:branch:companies'));
+ assert.ok(!focus.visibleNodeIds.has(p.nodes.find(node=>node.label==='b').id));
+ const factualIds=[...p.facts].filter(([id])=>focus.visibleEdgeIds.has(id)).map(([,fact])=>fact.edge.id);
+ assert.deepEqual(factualIds,['e','a','c']);
+ assert.equal(p.facts.size,4);
+ assert.deepEqual(focusContext(p,null),overview);
+ assert.deepEqual(focusContext(p,'missing'),overview);
+ assert.deepEqual(focusContext(p,'ui:branch:people'),overview);
+ assert.deepEqual(focusContext(p,'ui:company').visibleNodeIds,overview.visibleNodeIds);
+ assert.deepEqual(focusContext(p,'ui:company').visibleEdgeIds,overview.visibleEdgeIds);
 });
 
+test('blank clicks restore only within the active frame',()=>{
+ const group={x:100,y:200,width:300,height:100};
+ assert.ok(pointInBranch(group,{x:101,y:201}));
+ assert.ok(pointInBranch(group,{x:400,y:300}));
+ assert.ok(!pointInBranch(group,{x:99,y:250}));
+ assert.ok(!pointInBranch(group,{x:200,y:301}));
+ assert.ok(!pointInBranch(null,{x:101,y:201}));
+});
 test('clusters paginate source occurrences without losing original evidence or overflowing cards',()=>{
  const graph={nodes:[{id:'company',label:'FPT',type:'Company'},...Array.from({length:37},(_,i)=>({id:'p'+i,label:'Người '+i,type:'Person'}))],edges:Array.from({length:37},(_,i)=>({id:'e'+i,type:'HOLDS_ROLE',source:'p'+i,target:'company',attributes:{position:'Thành viên'},evidence_count:1}))};
  const entries=[{query:{graph_version_id:'v1',entity_id:'company'},graph}];
- const first=projectBranches('FPT',entries,['people']);assert.equal(first.facts.size,10);assert.equal(first.groups[0].total,37);assert.match(first.nodes.find(n=>n.id==='ui:more:people').label,/Xem thêm 10/);
+ const first=projectBranches('FPT',entries,['people']);assert.equal(first.facts.size,10);assert.equal(first.groups[0].total,37);
+ const moreControl=first.nodes.find(n=>n.id==='ui:more:people');
+ assert.match(moreControl.label,/Xem thêm 10/);
+ assert.equal(moreControl.branchId,'people');
+ assert.ok(focusContext(first,first.nodes.find(node=>node.type==='Person').id).visibleNodeIds.has(moreControl.id));
  const more=projectBranches('FPT',entries,['people'],{people:20});assert.equal(more.facts.size,20);const all=projectBranches('FPT',entries,['people'],{people:40});assert.equal(all.nodes.some(n=>n.id==='ui:more:people'),false);
  const people=first.nodes.filter(n=>n.type==='Person');
- for(let i=0;i<people.length;i++)for(let j=i+1;j<people.length;j++)assert.ok(Math.abs(people[i].x-people[j].x)>=200||Math.abs(people[i].y-people[j].y)>=130);
+ for(let i=0;i<people.length;i++)for(let j=i+1;j<people.length;j++)assert.ok(Math.abs(people[i].x-people[j].x)>=150||Math.abs(people[i].y-people[j].y)>=90);
+ const peopleFrame=all.groups.find(group=>group.id==='people');
+ const ownerFrame=all.groups.find(group=>group.id==='owners');
+ const companyFrame=all.groups.find(group=>group.id==='companies');
+ assert.ok(ownerFrame.y>peopleFrame.y+peopleFrame.height);
+ assert.ok(companyFrame.x>peopleFrame.x+peopleFrame.width);
+ for(const person of all.nodes.filter(node=>node.type==='Person')){
+  assert.ok(pointInBranch(peopleFrame,{x:person.x-70,y:person.y-42}));
+  assert.ok(pointInBranch(peopleFrame,{x:person.x+70,y:person.y+42}));
+ }
  assert.equal([...more.facts.values()][19].edge.id,'e19');
  assert.equal(projectBranches('FPT',entries,[],{people:20}).facts.size,0);
 });

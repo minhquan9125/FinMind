@@ -1,14 +1,20 @@
+import {connectedNodeIds} from './graphPresentation.js';
+
 export const BRANCHES=[
  {id:'people',label:'Nhân sự',types:['HOLDS_ROLE','FORMER_ROLE','APPOINTS','DISMISSES','RESIGNS','REQUESTS_RESIGNATION']},
  {id:'companies',label:'Công ty liên quan',types:['HAS_SUBSIDIARY','HAS_ASSOCIATE','COOPERATES_WITH']},
  {id:'owners',label:'Cổ đông',types:['OWNS_SHARES']},
  {id:'events',label:'Sự kiện',types:['INVOLVES','APPOINTS','DISMISSES','RESIGNS','REQUESTS_RESIGNATION']},
 ];
+export const BRANCH_FRAME_WIDTH = 500;
+
 export function projectBranches(ticker,entries,opened,limits={}){
  const center='ui:company',nodes=[{id:center,label:ticker,type:'Company',x:0,y:0}],edges=[],facts=new Map(),groups=[];
- const anchors=[[-600,-400],[600,-400],[-600,400],[600,400]];
  for(const [index,b] of BRANCHES.entries()){
-  const [bx,by]=anchors[index],bid='ui:branch:'+b.id,members=[],allFacts=[];
+  const upper = groups[index - 2];
+  const bx = index % 2 ? 350 : -350;
+  const top = upper ? Math.max(85, upper.open ? upper.y + upper.height + 44 : 85) : -322;
+  const bid='ui:branch:'+b.id,members=[],allFacts=[];
   for(const {graph,query} of entries){
    const gid=query.graph_version_id;
    for(const e of graph.edges.filter(e=>b.types.includes(e.type))){
@@ -25,17 +31,21 @@ export function projectBranches(ticker,entries,opened,limits={}){
    }
   }
   const limit=Math.max(1,Number(limits[b.id])||10),shown=opened.includes(b.id)?members.slice(0,limit):[];
-  nodes.push({id:bid,type:'Branch',label:b.label+(opened.includes(b.id)?' −':' +')+'\n'+(opened.includes(b.id)?`${shown.length} / ${members.length} bản ghi`:`${members.length} bản ghi đã tải`),x:bx,y:by-180});
+  const open = opened.includes(b.id);
+  const hasMore = shown.length < members.length;
+  const lastRow = top + 117 + Math.max(0, Math.ceil(shown.length / 3) - 1) * 92;
+  nodes.push({id:bid,type:'Branch',branchId:b.id,label:b.label+'\n'+(open?`${shown.length} / ${members.length} bản ghi`:`${members.length} bản ghi`),x:bx,y:top+40});
   edges.push({id:bid,source:center,target:bid,ui:true});
-  groups.push({id:b.id,label:b.label,total:members.length,shown:shown.length,open:opened.includes(b.id),x:bx-350,y:by-235,width:700,height:Math.max(260,Math.ceil(shown.length/3)*140+(shown.length<members.length?240:130))});
-  if(!opened.includes(b.id))continue;
+  groups.push({id:b.id,label:b.label,total:members.length,shown:shown.length,open,x:bx-BRANCH_FRAME_WIDTH/2,y:top,
+   width:BRANCH_FRAME_WIDTH,height:lastRow-top+(hasMore ? 122 : 55)});
+  if(!open)continue;
   const ids=new Set([center,...shown.map(n=>n.id)]);
   for(const {mapped,original} of allFacts)if(ids.has(mapped.source)&&ids.has(mapped.target)){edges.push(mapped);facts.set(mapped.id,original);}
-  if(shown.length<members.length){
-   nodes.push({id:'ui:more:'+b.id,type:'Branch',label:`Xem thêm ${Math.min(10,members.length-shown.length)} bản ghi +`,x:bx,y:by-50+Math.ceil(shown.length/3)*140});
+  if(hasMore){
+   nodes.push({id:'ui:more:'+b.id,type:'Branch',branchId:b.id,label:`Xem thêm ${Math.min(10,members.length-shown.length)} bản ghi +`,x:bx,y:lastRow+80});
   }
   shown.forEach((n,i)=>{
-   nodes.push({...n,x:bx-220+(i%3)*220,y:by-50+Math.floor(i/3)*140});
+   nodes.push({...n,branchId:b.id,x:bx-164+(i%3)*164,y:top+117+Math.floor(i/3)*92});
    edges.push({id:bid+':'+n.id,source:bid,target:n.id,ui:true,membership:true});
   });
  }
@@ -43,12 +53,24 @@ export function projectBranches(ticker,entries,opened,limits={}){
 }
 
 export function focusContext(projection,selectedId){
- const active=projection.nodes.some(n=>n.id===selectedId)?selectedId:null;
- const neighbors=new Set(active?[active]:[]),edgeIds=new Set();
- if(active)for(const edge of projection.edges){
-  if(edge.source===active||edge.target===active){neighbors.add(edge.source);neighbors.add(edge.target);edgeIds.add(edge.id);}
- }
- return {active,neighbors,edgeIds};
+ const selected=projection.nodes.find(node=>node.id===selectedId && node.type!=='Branch') || null;
+ const group=projection.groups.find(group=>group.open && group.id===selected?.branchId);
+ const scopedIds=new Set(group?projection.nodes.filter(node=>node.type!=='Branch'&&node.branchId===group.id).map(node=>node.id):[]);
+ const factualEdges=projection.edges.filter(edge=>!edge.ui);
+ const related=group?connectedNodeIds(selected.id,factualEdges):null;
+ return {
+  selected,
+  group,
+  visibleNodeIds:new Set(projection.nodes.filter(node=>!scopedIds.has(node.id)||related.has(node.id)).map(node=>node.id)),
+  visibleEdgeIds:new Set(projection.edges.filter(edge=>!edge.membership && (
+   edge.ui || (!scopedIds.has(edge.source) && !scopedIds.has(edge.target)) || edge.source===selectedId || edge.target===selectedId
+  )).map(edge=>edge.id)),
+ };
+}
+
+export function pointInBranch(group,point){
+ return Boolean(group && point && point.x>=group.x && point.x<=group.x+group.width &&
+  point.y>=group.y && point.y<=group.y+group.height);
 }
 
 export function paddedCamera(bounds,width,height,padding=80,maxScale=.8){

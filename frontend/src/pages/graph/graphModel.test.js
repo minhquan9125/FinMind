@@ -3,9 +3,42 @@ import { defaultGraphPositions, watchGraphUpdates, SOURCE_RELATION_TYPES } from 
 import assert from "node:assert/strict";
 import { createGraphApi } from "./api.js";
 import { canExpand, expandForRelation, getVisibleGraph, validateGraph, validateRelation, evidenceLink } from "./graphModel.js";
-import { defaultVersion, relationLabel, relationNames, watchGraphSize } from './graphPresentation.js';
+import { bundleGraphEdges, compactLabel, defaultVersion, graphEdgeCurve, groupGraphEdges, relationLabel, relationNames, watchGraphSize } from './graphPresentation.js';
 import { fixtureVersion, fixtureEvidence, fixtureRelation, fixtureResponse } from "./mock.js";
 const query = { graph_version_id: fixtureVersion, entity_id: "fixture:company", hops: 2, limit: 50, relation_type: [], from: null, to: null };
+
+test("canvas labels fit their line budget while retaining Vietnamese words", () => {
+  assert.equal(compactLabel("  Nhân sự mẫu  ", 14, 2), "Nhân sự mẫu");
+  assert.equal(compactLabel("Tổng công ty cổ phần đầu tư tài chính", 14, 2), "Tổng công ty\ncổ phần đầu t…");
+  assert.equal(compactLabel("COMPANYTICKERABC", 6, 2), "COMPAN\nYTICK…");
+});
+
+test("parallel relationship curves remain separate for either direction", () => {
+  const edges = [
+    { id: "a", source: "first", target: "second" },
+    { id: "b", source: "second", target: "first" },
+    { id: "c", source: "first", target: "second" },
+    { id: "d", source: "first", target: "third" },
+  ];
+  const groups = groupGraphEdges(edges);
+  const [first, reverse, third, single] = edges.map(edge => graphEdgeCurve(edge, groups.get(edge.id)));
+  assert.equal(first.type, reverse.type);
+  assert.ok(third.roundness > first.roundness);
+  assert.equal(single, false);
+});
+
+test("repeated relationship records share one arrow while each ID resolves to it", () => {
+  const relation = { source: "first", target: "second", type: "HOLDS_ROLE", attributes: { position: "Chủ tịch" } };
+  const context = { ...relation, id: "old", temporal: { as_of: "2024-12-31" }, contextOnly: true };
+  const current = { ...relation, id: "new", temporal: { as_of: "2025-12-31" } };
+  const otherRole = { ...relation, id: "role", attributes: { position: "Giám đốc" } };
+  const reverse = { ...relation, id: "reverse", source: "second", target: "first" };
+  const otherType = { ...relation, id: "former", type: "FORMER_ROLE" };
+  const { drawn, byId } = bundleGraphEdges([context, current, otherRole, reverse, otherType]);
+  assert.deepEqual(drawn, [current, otherRole, reverse, otherType]);
+  assert.deepEqual(byId.get(context.id), [current, context]);
+  assert.equal(byId.get(current.id), byId.get(context.id));
+});
 // Fixtures live exclusively in the test transport, never in the production client.
 const fake = mode => createGraphApi({ fetchImpl: async (url, { signal }) => {
   const parsed = new URL(url, "http://test.local");
