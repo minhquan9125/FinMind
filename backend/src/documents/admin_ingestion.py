@@ -1,7 +1,7 @@
-"""Admin queue: immutable snapshots, review, then draft indexing.
+"""Shared admin queue: immutable snapshots, review, then draft indexing.
 
-SQLite remains the default until the admin-state migration is verified. In
-PostgreSQL mode the queue is shared across backend instances.
+PostgreSQL is the default control plane; SQLite is explicit test/offline storage.
+Neither collecting nor reviewing changes the serving corpus.
 """
 import hashlib
 import json
@@ -84,13 +84,17 @@ def now():
 
 class Queue:
     def __init__(self, root):
-        self.root = Path(root); self.root.mkdir(parents=True, exist_ok=True)
+        from .admin_state import postgres_enabled
+        self.postgres = postgres_enabled()
+        self.root = Path(root)
         self.path = self.root / 'control.sqlite'
-        from .pg_state import enabled
-        if enabled():
+        if self.postgres:
+            # Local scratch files (OCR/embedding manifests) are not database state.
+            self.root.mkdir(parents=True, exist_ok=True)
             with self.connect() as c:
-                c.execute('INSERT INTO config(id,value) VALUES(1,?) ON CONFLICT DO NOTHING', (canonical(DEFAULT),))
+                c.execute('INSERT OR IGNORE INTO config VALUES(1,?)', (canonical(DEFAULT),))
             return
+        self.root.mkdir(parents=True, exist_ok=True)
         with self.connect() as c:
             c.executescript('''
               CREATE TABLE IF NOT EXISTS config(id INTEGER PRIMARY KEY CHECK(id=1), value TEXT NOT NULL);
@@ -116,6 +120,8 @@ class Queue:
               END;
             ''')
             c.execute('INSERT OR IGNORE INTO config VALUES(1,?)', (canonical(DEFAULT),))
+            if 'note' not in {r[1] for r in c.execute('PRAGMA table_info(audit)')}:
+                c.execute('ALTER TABLE audit ADD COLUMN note TEXT')
             # Correct only legacy OCR replacements, never a human rejection.
             old = c.execute("""SELECT a.id,child.id AS replacement_id FROM articles a
                 JOIN reviews r ON r.id=(SELECT max(id) FROM reviews WHERE article_id=a.id)
@@ -130,10 +136,9 @@ class Queue:
 
     @contextmanager
     def connect(self):
-        from .pg_state import enabled, PgSession
-        if enabled():
-            with PgSession('admin_ops', serialize=True) as c:
-                yield c
+        if self.postgres:
+            from .admin_state import connect
+            with connect('admin_ops') as c: yield c
             return
         c = sqlite3.connect(self.path, timeout=20)
         c.row_factory = sqlite3.Row
@@ -152,31 +157,16 @@ class Queue:
             return {**DEFAULT, **json.loads(c.execute('SELECT value FROM config WHERE id=1').fetchone()[0])}
 
     def serving_corpus(self, default):
-        from .pg_state import enabled
-        if enabled():
-            with self.connect() as c:
-                row = c.execute('SELECT corpus_version_id::text AS corpus_id FROM public.admin_serving_corpus WHERE id=1').fetchone()
-            return row[0] if row else default
         # The pointer shared through PostgreSQL decides when it is known, so every machine serves
         # the same corpus; otherwise this machine's own pointer, then the configured default.
         from .shared_serving import shared_pointer
         shared = shared_pointer().corpus_id()
-        if shared: return shared
+        if shared and not self.postgres: return shared
         with self.connect() as c:
             row = c.execute('SELECT corpus_id FROM serving_corpus WHERE id=1').fetchone()
             return row[0] if row else default
 
     def publish_corpus(self, corpus_id, index_id):
-        from .pg_state import enabled
-        if enabled():
-            with self.connect() as c:
-                c.execute('''INSERT INTO public.admin_serving_corpus(id,corpus_version_id,index_version_id,updated_by)
-                    VALUES(1,?::text::uuid,?::text::uuid,'admin') ON CONFLICT(id) DO UPDATE SET
-                    corpus_version_id=excluded.corpus_version_id,index_version_id=excluded.index_version_id,
-                    updated_at=now(),updated_by=excluded.updated_by''', (str(uuid.UUID(corpus_id)),str(uuid.UUID(index_id))))
-            from .shared_serving import shared_pointer
-            shared_pointer().set(corpus_id,index_id,'admin')
-            return
         with self.connect() as c:
             c.execute('INSERT INTO serving_corpus VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET corpus_id=excluded.corpus_id,index_id=excluded.index_id',
                       (str(uuid.UUID(corpus_id)), str(uuid.UUID(index_id))))
@@ -189,19 +179,11 @@ class Queue:
             data=json.loads(row['details']);data.update(details)
             if corpus_id:
                 from .shared_serving import shared_pointer
-                from .pg_state import enabled
-                current=(c.execute('SELECT corpus_version_id::text FROM public.admin_serving_corpus WHERE id=1 FOR UPDATE').fetchone()
-                         if enabled() else c.execute('SELECT corpus_id FROM serving_corpus WHERE id=1').fetchone())
-                current=(current[0] if current else default_corpus) if enabled() else (shared_pointer().corpus_id() or (current[0] if current else default_corpus))
+                current=c.execute('SELECT corpus_id FROM serving_corpus WHERE id=1').fetchone()
+                current=(None if self.postgres else shared_pointer().corpus_id()) or (current[0] if current else default_corpus)
                 if current not in (expected_base,corpus_id): raise ValueError('SHARED_BASE_CHANGED_REBUILD_REQUIRED')
-                if enabled():
-                    c.execute('''INSERT INTO public.admin_serving_corpus(id,corpus_version_id,index_version_id,updated_by)
-                        VALUES(1,?::text::uuid,?::text::uuid,'admin') ON CONFLICT(id) DO UPDATE SET
-                        corpus_version_id=excluded.corpus_version_id,index_version_id=excluded.index_version_id,
-                        updated_at=now(),updated_by=excluded.updated_by''', (str(uuid.UUID(corpus_id)),str(uuid.UUID(ident))))
-                else:
-                    c.execute('INSERT INTO serving_corpus VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET corpus_id=excluded.corpus_id,index_id=excluded.index_id',
-                              (str(uuid.UUID(corpus_id)),str(uuid.UUID(ident))))
+                c.execute('INSERT INTO serving_corpus VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET corpus_id=excluded.corpus_id,index_id=excluded.index_id',
+                          (str(uuid.UUID(corpus_id)),str(uuid.UUID(ident))))
             c.execute("UPDATE jobs SET status='ACTIVE',updated_at=?,details=? WHERE id=?",(now(),canonical(data),ident))
             for aid in data.get('article_ids',[]):
                 c.execute("UPDATE articles SET status='INDEXED' WHERE id=? AND status='APPROVED'",(aid,))
@@ -309,12 +291,9 @@ class Queue:
             jobs = {r[0]: r[1] for r in c.execute('SELECT status,count(*) FROM jobs GROUP BY status')}
             recent = [dict(r) for r in c.execute('''SELECT id,kind,status,created_at,updated_at
                 FROM jobs ORDER BY created_at DESC,id DESC LIMIT 8''')]
-            from .pg_state import enabled
-            serving = c.execute('SELECT corpus_version_id::text FROM public.admin_serving_corpus WHERE id=1' if enabled()
-                                else 'SELECT corpus_id FROM serving_corpus WHERE id=1').fetchone()
+            serving = c.execute('SELECT corpus_id FROM serving_corpus WHERE id=1').fetchone()
             from .shared_serving import shared_pointer
-            if not enabled():
-                serving = (shared_pointer().corpus_id(),) if shared_pointer().corpus_id() else serving
+            serving = (shared_pointer().corpus_id(),) if not self.postgres and shared_pointer().corpus_id() else serving
             config = {**DEFAULT, **json.loads(c.execute('SELECT value FROM config WHERE id=1').fetchone()[0])}
         return {'counts': counts, 'job_counts': jobs, 'recent_jobs': recent,
                 'corpus_id': serving[0] if serving else default_corpus,
@@ -323,15 +302,18 @@ class Queue:
 
     def audit_page(self, offset=0, limit=30, category=None):
         # Existing reviews are part of the journal, including pre-feature history.
-        union = '''SELECT 'operation' AS category,'operation:' || id AS id,actor,action,resource,
-                          at AS created_at,NULL AS note FROM audit
+        identity = 'actor_user_id' if self.postgres else 'NULL AS actor_user_id'
+        union = f'''SELECT 'operation' AS category,'operation:' || id AS id,actor,action,resource,
+                          at AS created_at,note,{identity} FROM audit
                    UNION ALL
-                   SELECT 'review','review:' || id,actor,decision,article_id,created_at,note FROM reviews'''
+                   SELECT 'review','review:' || id,actor,decision,article_id,created_at,note,{identity} FROM reviews'''
         where = ' WHERE category=?' if category else ''
         params = (category,) if category else ()
         with self.connect() as c:
             total = c.execute('SELECT count(*) FROM (' + union + ')' + where, params).fetchone()[0]
-            items = [dict(r) for r in c.execute('SELECT * FROM (' + union + ')' + where +
+            fields = ('journal.*,(SELECT full_name FROM public.users u WHERE u.user_id=journal.actor_user_id) AS actor_name'
+                      if self.postgres else '*')
+            items = [dict(r) for r in c.execute('SELECT '+fields+' FROM (' + union + ') AS journal' + where +
                 ' ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?', (*params,limit,offset))]
         return {'items': items, 'total': total, 'offset': offset, 'limit': limit}
 
@@ -379,6 +361,7 @@ class Queue:
     def published_article_refs(self):
         with self.connect() as c:
             rows = c.execute("""SELECT a.id,json_extract(a.payload,'$.title') AS title,
+                json_extract(a.payload,'$.published_at') AS published_at,
                 json_extract(a.payload,'$.url') AS url,json_extract(a.payload,'$.symbols') AS symbols
                 FROM articles a WHERE a.status='INDEXED' AND EXISTS(
                     SELECT 1 FROM jobs j,json_each(j.details,'$.article_ids') member
@@ -498,9 +481,9 @@ class Queue:
                     deleted.append(aid)
         return {'deleted': deleted, 'skipped': skipped}
 
-    def audit(self, actor, action, resource):
+    def audit(self, actor, action, resource, note=None):
         with self.connect() as c:
-            c.execute('INSERT INTO audit(actor,action,resource,at) VALUES(?,?,?,?)', (actor,action,resource,now()))
+            c.execute('INSERT INTO audit(actor,action,resource,at,note) VALUES(?,?,?,?,?)', (actor,action,resource,now(),note))
 
     def repair_legacy_source_approvals(self):
         """Keep old approvals in history, but never advertise unread sources as ready."""
@@ -567,7 +550,7 @@ def collect_fireant(limit, *, symbols=None, max_pages=5, include_market=True):
 def crawl_job(queue, ident, collector=None, extractor=None):
     queue.update_job(ident, 'RUNNING', phase='COLLECTING')
     try:
-        cfg = queue.config()
+        cfg = {**queue.config(), **queue.get_job(ident)['details'].get('crawl_scope', {})}
         articles, errors = (collector(cfg['limit']) if collector else collect_fireant(cfg['limit'],
             symbols=cfg['symbols'], max_pages=cfg['max_pages'], include_market=cfg['include_market']))
         created = 0

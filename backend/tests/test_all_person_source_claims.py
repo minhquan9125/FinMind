@@ -71,14 +71,18 @@ def test_prefetch_is_membership_only_and_does_not_bless_inactive_source():
     asyncio.run(run())
 
 
-def test_writer_reconciles_every_property_and_returns_version_status():
+@pytest.mark.parametrize('status', ['BUILDING', 'READY'])
+def test_writer_reconciles_every_property_and_returns_version_status(status):
     batch=prepare_claim_batch(*case())
     class Result(list):
         def single(self,strict=False):return self[0]
         def consume(self):pass
     class Transaction:
         def run(self,sql,**params):
-            if 'RETURN v.payload_sha256' in sql:return Result([dict(sha=batch['payload_sha256'],status='BUILDING')])
+            if 'RETURN v.payload_sha256' in sql:return Result([dict(sha=batch['payload_sha256'],status=status)])
+            if "SET v.status='READY'" in sql:
+                assert params['was_ready'] == (status == 'READY')
+                assert 'WHEN $was_ready THEN v.published_at' in sql
             if 'RETURN r.origin_extraction_id' in sql:
                 return Result([dict(id=r['properties']['origin_extraction_id'],data=r['properties'],person_key=r['person_key'],
                     company_key=r['company_key'],subject_key=r['person_key'],
@@ -87,4 +91,4 @@ def test_writer_reconciles_every_property_and_returns_version_status():
                 assert len(params['rows'])==185
             return Result()
     receipt=SourcePersonClaimStore._write(Transaction(),batch)
-    assert receipt['claims']==185 and not receipt['idempotent_replay']
+    assert receipt['claims']==185 and receipt['idempotent_replay']==(status=='READY')

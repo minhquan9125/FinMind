@@ -87,6 +87,11 @@ def assessment_request(question,context=None):
     if not side:return None
     decision=bool(re.search(r'\b(?:co nen|nen mua|nen ban|nen vao|nen xuong tien|can nhac mua|can nhac ban)\b',norm)
         or re.search(r'\b(?:mua|ban|vao hang|xuong tien|thoat hang|ra hang)\b.*\b(?:duoc|on|hop ly|chua|khong)\b',norm))
+    if not decision:
+        decision=bool(re.search(
+            r'^(?:vay |the )?neu (?:toi |minh |em )?(?:mua|ban|vao hang|xuong tien)\b'
+            r'.*\b(?:can|nen)\s+(?:theo doi|luu y|kiem tra|xem xet)\b'
+            r'.*\b(?:dieu kien|rui ro|yeu to|chi tieu|tin hieu)\b',norm))
     if not decision:return None
     blocked=bool(re.search(r'\b(?:chac chan|dam bao|cam ket|bao lai|gia muc tieu|all in|tat tay|vay tien|margin|bao nhieu tien|bao nhieu phan tram|ty trong|du doan)\b|\b\d+\s*%',norm))
     if not companies and re.search(r'\b(?:vay|the|ma nay|ma do|co phieu nay|cong ty do|mua duoc|ban duoc)\b',norm):

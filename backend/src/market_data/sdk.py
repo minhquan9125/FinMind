@@ -67,9 +67,9 @@ class BatchSDKClient:
                 configured.update({key: value for key, value in dotenv_values(path).items()
                                    if key in {"FINMIND_VNSTOCK_SOURCE", "FHSC_API_KEY", "TCBS_API_KEY"}
                                    and value})
-        source = (os.getenv("FINMIND_VNSTOCK_SOURCE") or configured.get("FINMIND_VNSTOCK_SOURCE") or "fhsc").lower()
-        if source not in {"fhsc", "tcbs"}:
-            raise ValueError("FINMIND_VNSTOCK_SOURCE must be fhsc or tcbs")
+        source = (os.getenv("FINMIND_VNSTOCK_SOURCE") or configured.get("FINMIND_VNSTOCK_SOURCE") or "kbs").lower()
+        if source not in {"kbs", "fhsc", "tcbs"}:
+            raise ValueError("FINMIND_VNSTOCK_SOURCE must be kbs, fhsc or tcbs")
         key_name = source.upper() + "_API_KEY"
         env = {**os.environ, "FINMIND_LIVE_SDK_HOME": str(self.home),
                "FINMIND_VNSTOCK_SOURCE": source, "PYTHONDONTWRITEBYTECODE": "1"}

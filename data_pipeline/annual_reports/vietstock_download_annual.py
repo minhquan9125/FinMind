@@ -32,6 +32,8 @@ from urllib.parse import urlparse
 import requests
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
+# The backend imports this file from the repository root, where drive_store is not on sys.path.
+sys.path.append(str(Path(__file__).resolve().parent))
 from drive_store import DriveStore, DEFAULT_FOLDER_ID
 
 

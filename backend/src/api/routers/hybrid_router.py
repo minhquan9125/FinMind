@@ -98,12 +98,26 @@ def get_router_engine() -> DecisionEngine:
     return DecisionEngine(predictor, threshold=predictor.threshold)
 
 
+def _serving_corpus(settings):
+    """Use the same published corpus pointer as the authenticated chat."""
+    configured = getattr(settings, 'research_corpus_version_id', None)
+    if not configured:
+        return None
+    directory = getattr(settings, 'admin_ingestion_directory', None)
+    if not directory:
+        return configured
+    from ...documents.admin_ingestion import Queue
+    return Queue(directory).serving_corpus(configured)
+
+
 async def _coverage_periods(task):
     """Read real indexed reporting periods from the configured frozen corpus."""
     from ...core.db import get_pool
     settings = get_settings()
     index_id = getattr(settings, "hybrid_router_index_id", None) or None
-    corpus_id = getattr(settings, "research_corpus_version_id", None)
+    corpus_id = _serving_corpus(settings)
+    if corpus_id:
+        index_id = None  # the serving corpus identifies its own active index
     if not corpus_id or not task.params.get("companies"):
         return []
     async with get_pool().acquire() as conn:
@@ -161,19 +175,20 @@ def warmup_router() -> None:
     engine.predictor.predict("Tổng tài sản FPT năm 2025?")
 
 
-def _build_live_content_adapter(event_loop) -> LiveContentAdapter | None:
+def _build_live_content_adapter(event_loop, corpus_id=None) -> LiveContentAdapter | None:
     """Build a LiveContentAdapter using the research chat's retriever pool."""
     try:
         settings = get_settings()
-        index_id = settings.hybrid_router_index_id
-        if not index_id and settings.research_corpus_version_id:
+        corpus_version_id = corpus_id or _serving_corpus(settings)
+        index_id = None if corpus_version_id else settings.hybrid_router_index_id
+        if not index_id and corpus_version_id:
             from ...core.db import get_pool
             async def corpus_index():
                 async with get_pool().acquire() as conn:
                     return await conn.fetchval("""SELECT cv.index_version_id::text
                         FROM corpus_versions cv JOIN index_versions i USING(index_version_id)
                         WHERE cv.corpus_version_id=$1::uuid AND cv.status='FROZEN' AND i.status='ACTIVE'""",
-                        settings.research_corpus_version_id)
+                        corpus_version_id)
             future = asyncio.run_coroutine_threadsafe(corpus_index(), event_loop)
             try:
                 index_id = future.result(timeout=15)
@@ -191,7 +206,6 @@ def _build_live_content_adapter(event_loop) -> LiveContentAdapter | None:
 
         pool = get_pool()
         embedder = get_embedding_service()
-        corpus_version_id = settings.research_corpus_version_id or None
         cache_path = (
             Path(__file__).resolve().parents[3]
             / "src/vector_retrieval/.cache"
@@ -278,12 +292,12 @@ def _build_live_graph_adapter() -> LiveGraphAdapter | None:
         return None
 
 
-def _get_live_engine(event_loop) -> DecisionEngine:
+def _get_live_engine(event_loop, corpus_id=None) -> DecisionEngine:
     """Build a DecisionEngine with real adapters where available."""
     predictor = ArtifactPredictor()
     engine = DecisionEngine(predictor, threshold=predictor.threshold)
 
-    content = _build_live_content_adapter(event_loop)
+    content = _build_live_content_adapter(event_loop, corpus_id)
     graph = _build_live_graph_adapter()
 
     if content is not None:
@@ -313,10 +327,11 @@ async def run_routed_chat_answer(question: str) -> dict | None:
     if settings.hybrid_router_mode != 'live':
         return None
     loop = asyncio.get_running_loop()
+    corpus_id = _serving_corpus(settings)
     decision = await asyncio.to_thread(get_router_engine().decide, question)
     if decision.decision != 'SEARCH' or decision.route not in ('GRAPH', 'BOTH'):
         return None
-    engine = await asyncio.to_thread(_get_live_engine, loop)
+    engine = await asyncio.to_thread(_get_live_engine, loop, corpus_id)
     execution = await asyncio.to_thread(engine.run, question)
     if execution.decision.route != decision.route or execution.decision.decision != 'SEARCH':
         message = 'Tuyến tìm kiếm thay đổi trong lúc xử lý; chưa thể gắn nguồn cho câu trả lời.'
@@ -333,7 +348,7 @@ async def run_routed_chat_answer(question: str) -> dict | None:
 
     def replay(source):
         future = asyncio.run_coroutine_threadsafe(
-            replay_pinned_source(get_pool(), source, settings.research_corpus_version_id), loop)
+            replay_pinned_source(get_pool(), source, corpus_id), loop)
         try:
             return future.result(timeout=15)
         except Exception:
@@ -341,7 +356,7 @@ async def run_routed_chat_answer(question: str) -> dict | None:
             return None
 
     return await asyncio.to_thread(compose_routed_answer, execution, replay,
-                                   corpus_version_id=settings.research_corpus_version_id)
+                                   corpus_version_id=corpus_id)
 
 
 @router.post("/test", dependencies=[Depends(router_access)])
@@ -385,7 +400,7 @@ async def run_router(payload: RouterTestRequest) -> dict:
 
     if mode == "live":
         loop = asyncio.get_event_loop()
-        engine = await asyncio.to_thread(_get_live_engine, loop)
+        engine = await asyncio.to_thread(_get_live_engine, loop, _serving_corpus(settings))
     else:
         engine = _with_coverage(get_router_engine(), asyncio.get_running_loop())
 

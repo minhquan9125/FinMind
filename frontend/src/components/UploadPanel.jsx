@@ -2,9 +2,7 @@ import { useState } from "react";
 import PipelineStepper from "./PipelineStepper.jsx";
 import { importSymbol, uploadDocument, uploadJsonDocument } from "../api.js";
 
-// Same tickers as TARGET_SYMBOLS in data_pipeline/financial_data/collect_financial_data.py
-// (the only symbols with a pre-scraped data/normalized/{SYMBOL}.json on disk).
-const AVAILABLE_SYMBOLS = ["FPT", "VNM", "HPG", "VCB", "MWG", "VIC", "TCB", "SSI"];
+const AVAILABLE_SYMBOLS = ["VCB", "BID", "CTG", "MBB", "TCB", "FPT", "CMG", "ELC", "ITD", "ICT"];
 
 export default function UploadPanel({ onProcessed }) {
   const [file, setFile] = useState(null);
@@ -34,6 +32,7 @@ export default function UploadPanel({ onProcessed }) {
 
   function handleProcess() {
     if (!file) return;
+    if (file.size > 20 * 1024 * 1024) { setError("Tệp lớn hơn 20 MB."); return; }
     const isJson = file.name.endsWith(".json") || file.type === "application/json";
     runIngest(isJson ? uploadJsonDocument(file) : uploadDocument(file));
   }
@@ -44,7 +43,7 @@ export default function UploadPanel({ onProcessed }) {
 
   return (
     <div className="bg-white border border-border rounded-2xl p-4.5 mb-4">
-      <h2 className="text-sm font-semibold mb-2.5">1. Upload a PDF or JSON document</h2>
+      <h2 className="text-sm font-semibold mb-2.5">Tải tệp PDF hoặc JSON</h2>
       <div className="flex gap-2.5 flex-wrap items-center">
         <input
           type="file"
@@ -57,12 +56,12 @@ export default function UploadPanel({ onProcessed }) {
           onClick={handleProcess}
           className="bg-brand hover:bg-brand-dark disabled:opacity-50 text-white rounded-lg px-4 py-2.5 text-[13.5px] font-semibold"
         >
-          Process document
+          Xử lý tài liệu
         </button>
       </div>
 
       <div className="flex gap-2.5 flex-wrap items-center mt-3 pt-3 border-t border-border">
-        <span className="text-[12.5px] text-muted">Or import a pre-scraped ticker:</span>
+        <span className="text-[12.5px] text-muted">Hoặc nạp dữ liệu tài chính đã thu thập:</span>
         <select
           className="px-2.5 py-2 border border-border rounded-lg text-[13px] bg-white"
           value={symbol}
@@ -77,7 +76,7 @@ export default function UploadPanel({ onProcessed }) {
           onClick={handleImportSymbol}
           className="bg-brand hover:bg-brand-dark disabled:opacity-50 text-white rounded-lg px-4 py-2.5 text-[13.5px] font-semibold"
         >
-          Import {symbol}
+          Nạp {symbol}
         </button>
       </div>
 
@@ -85,27 +84,25 @@ export default function UploadPanel({ onProcessed }) {
 
       <div className="text-[12.5px] text-muted mt-2 flex items-center gap-1.5 min-h-[16px]">
         {(status === "uploading" || status === "processing") && <span className="spinner" />}
-        {status === "uploading" && <span>Sending file to backend...</span>}
-        {status === "processing" && <span>Extracting, chunking and embedding on the server...</span>}
+        {status === "uploading" && <span>Đang gửi tệp…</span>}
+        {status === "processing" && <span>Máy chủ đang đọc, chia đoạn và tạo vector…</span>}
         {status === "ready" && document && (
-          <span>Done. Indexed {document.chunk_count} chunks from {document.page_count} pages.</span>
+          <span>Xong. Đã lưu {document.chunk_count} đoạn từ {document.page_count} trang.</span>
         )}
-        {error && <span className="text-red-600">Error: {error}</span>}
+        {error && <span className="text-red-600">Lỗi: {error}</span>}
       </div>
 
       {document && (
         <div className="flex gap-2.5 flex-wrap mt-3">
-          <Stat value={document.page_count} label="Pages" />
-          <Stat value={document.chunk_count} label="Chunks" />
-          <Stat value={document.vocab_size} label="Vocabulary" />
-          <Stat value={document.total_tokens} label="Total tokens" />
+          <Stat value={document.page_count} label="Trang" />
+          <Stat value={document.chunk_count} label="Đoạn" />
+          <Stat value={document.vocab_size} label="Từ vựng" />
+          <Stat value={document.total_tokens} label="Tổng token" />
         </div>
       )}
 
       <div className="text-[11.5px] text-muted mt-2.5 leading-relaxed">
-        The file (or the imported ticker's normalized JSON) is sent to the FinMind backend, split into
-        ~130-word overlapping chunks, embedded with BAAI/bge-m3 and stored in PostgreSQL/pgvector (ADR01,
-        ADR04) - unlike the original browser-only demo, the corpus now persists across page reloads.
+        Tệp được chia đoạn, tạo vector và lưu vào database chung của nhóm. Tối đa 20 MB. Không có chức năng xóa tài liệu trên trang này.
       </div>
     </div>
   );

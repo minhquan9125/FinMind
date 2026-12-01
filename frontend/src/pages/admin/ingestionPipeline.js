@@ -24,6 +24,13 @@ export function canActivate(job) {
     && !job.details?.recovery_job_id;
 }
 
+export const KIND_LABELS = { CRAWL: "Thu thập nguồn", OCR: "Đọc PDF / OCR", RECHECK: "Kiểm tra lại nguồn", INDEX: "Tạo chỉ mục" };
+
+/** Job dừng giữa chừng và chưa được chuyển sang lần chạy khác thì được chạy lại. */
+export function canResume(job) {
+  return Boolean(KIND_LABELS[job?.kind]) && ["FAILED", "INDEXED", "INTERRUPTED"].includes(job.status) && !job.details?.recovery_job_id;
+}
+
 const SKIPPED = {
   AUTO_INDEX_OFF: "Chưa bật tự động lưu database",
   NO_APPROVED_ARTICLES: "Không có bài đã duyệt để lưu",

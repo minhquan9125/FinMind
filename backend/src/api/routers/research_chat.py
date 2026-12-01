@@ -11,6 +11,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, field_validator
 
 from ...auth.service import read_access_token
+from ...auth.authorization import current_principal, Principal
 from ...core.config import get_settings
 from ...retrieval_orchestration.chat_types import ChatError
 from ...retrieval_orchestration.postgres_sessions import PostgresSessionStore
@@ -78,7 +79,7 @@ def get_store() -> PostgresSessionStore:
         from .graph_viewer import get_graph_reader, get_ticker_map
         routed = WebChatRouter(get_router_engine, Neo4jChatRetriever(retriever, get_graph_reader, get_ticker_map),
                                retriever, timeout=min(settings.research_retrieval_timeout_seconds, 30))
-        from ...documents.limit_overrides import CachedLimits
+        from ...documents.limit_overrides import BackgroundLimits as CachedLimits
         from ...retrieval_orchestration.price_analytics import PriceAnalytics, PriceStore
         engine = LiveResearchService(
             retriever,
@@ -95,30 +96,15 @@ def get_store() -> PostgresSessionStore:
             route_runner=run_routed_chat_answer,
         )
         from ...documents.research_metrics import ObservedResearch, ResearchMetrics
-        engine = ObservedResearch(engine, ResearchMetrics(settings.admin_ingestion_directory))
+        engine = ObservedResearch(engine, ResearchMetrics(settings.admin_ingestion_directory), background=True)
     return PostgresSessionStore(get_pool(), engine=engine)
 
 
 def get_owner(
-    credentials: Optional[HTTPAuthorizationCredentials] = Depends(_bearer_scheme),
+    principal: Principal = Depends(current_principal),
 ) -> str:
-    """Extract and validate owner UUID from JWT token."""
-    if credentials is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Thiếu thông tin xác thực.",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-    token = credentials.credentials
-    try:
-        owner_id = read_access_token(token, get_settings())
-        return str(owner_id)
-    except jwt.InvalidTokenError:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Token không hợp lệ hoặc đã hết hạn.",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
+    """Recheck account activity so an admin suspension also blocks existing JWTs."""
+    return str(principal.user_id)
 
 
 class SendMessageRequest(BaseModel):
@@ -231,10 +217,11 @@ async def resume_session(
 
 
 @router.get('/sessions/{session_id}/export')
-async def export_session(session_id: str, format: Literal['txt', 'json'] = 'txt',
+async def export_session(session_id: str, format: Literal['pdf', 'xlsx', 'txt', 'json'] = 'txt',
                          owner: str = Depends(get_owner), store: PostgresSessionStore = Depends(get_store)):
     """Download the chat as a file: sourced summary, every question and answer, and the investment disclaimer."""
     import json
+    from fastapi.concurrency import run_in_threadpool
     from fastapi.responses import Response
     from ...retrieval_orchestration.chat_export import VIETNAM, build_export, render_txt
     try:
@@ -243,10 +230,21 @@ async def export_session(session_id: str, format: Literal['txt', 'json'] = 'txt'
         raise HTTPException(status_code=exc.status, detail=exc.message)
     data = build_export(doc)
     name = f"finmind-chat-{datetime.now(VIETNAM):%Y%m%d-%H%M}.{format}"
-    body, media = ((json.dumps(data, ensure_ascii=False, indent=2), 'application/json; charset=utf-8')
-                   if format == 'json' else (render_txt(data), 'text/plain; charset=utf-8'))
-    return Response(body.encode('utf-8'), media_type=media,
-                    headers={'Content-Disposition': f'attachment; filename="{name}"'})
+    if format in ('pdf', 'xlsx'):
+        from ...retrieval_orchestration.chat_export_files import render_pdf, render_xlsx
+        renderer, media = ((render_pdf, 'application/pdf') if format == 'pdf' else
+                           (render_xlsx, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'))
+        try:
+            body = await run_in_threadpool(renderer, data)
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=503, detail='Máy chủ chưa sẵn sàng xuất file. Vui lòng thử lại.') from exc
+    elif format == 'json':
+        body, media = json.dumps(data, ensure_ascii=False, indent=2).encode('utf-8'), 'application/json; charset=utf-8'
+    else:
+        body, media = render_txt(data).encode('utf-8'), 'text/plain; charset=utf-8'
+    return Response(body, media_type=media, headers={
+        'Content-Disposition': f'attachment; filename="{name}"', 'Cache-Control': 'private, no-store',
+    })
 
 
 @router.delete('/sessions/{session_id}', status_code=status.HTTP_204_NO_CONTENT)

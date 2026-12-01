@@ -116,7 +116,7 @@ class ReplayPostgresTests(unittest.IsolatedAsyncioTestCase):
               'live_path':ingest.PROJECT_ROOT/'outputs/replay-fixture.json','activity_session_status':'intraday'}
         try:
             async with pool.acquire() as conn:
-                await conn.execute(Path('supabase/migrations/20261111000100_daily_market_activity.sql').read_text(encoding='utf-8'))
+                await conn.execute(Path('PostgreSQL/migrations/20261111000100_daily_market_activity.sql').read_text(encoding='utf-8'))
                 one=await ingest.apply_live(conn,plan);two=await ingest.apply_live(conn,plan)
                 self.assertIn(one['activity_status'],('inserted','unchanged'))
                 self.assertEqual(two['activity_status'],'unchanged')

@@ -77,7 +77,7 @@ def matches(number, result):
 
 
 async def run(args):
-    questions = load_golden(ROOT / "Golden_TestSet_Lo1_Lo2_TinTuc_GiaCoPhieu.md")
+    questions = load_golden(ROOT / "backend/src/documents/golden/Golden_TestSet_Lo1_Lo2_TinTuc_GiaCoPhieu.md")
     await connect()
     try:
         report = []

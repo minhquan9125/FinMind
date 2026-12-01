@@ -73,3 +73,53 @@ def test_db_news_rows_become_safe_articles():
     assert ok=={'id':'d1','title':'T','description':'','url':'https://fireant.vn/bai-viet/a/1','published_at':'2026-11-18',
                 'category':None,'marker':'uncheck','source':'fireant','origin':'database'}
     assert to_article({'id':'d2','title':'T','source_url':'javascript:alert(1)','published_at':None})['url'] is None
+
+
+def test_database_timeout_keeps_empty_news_response(tmp_path):
+    app=FastAPI();app.include_router(api.router)
+    app.dependency_overrides[api.get_market_data_repository]=lambda:FileMarketDataRepository(tmp_path)
+    app.dependency_overrides[current_principal]=lambda:Principal(UUID(int=1),frozenset({'RESEARCHER'}))
+    async def timed_out(limit): raise TimeoutError()
+    app.dependency_overrides[api.get_db_news]=lambda:timed_out
+    with TestClient(app) as client:
+        response=client.get('/api/market-data/news')
+        assert response.status_code==200
+        assert response.json()['articles']==[]
+
+
+def test_news_deadline_includes_waiting_for_pool(monkeypatch):
+    import asyncio
+    from contextlib import asynccontextmanager
+    from src.market_data import db_news
+    class Pool:
+        @asynccontextmanager
+        async def acquire(self):
+            await asyncio.Event().wait()
+            yield
+    deadline=asyncio.timeout
+    monkeypatch.setattr(db_news.asyncio,'timeout',lambda seconds:deadline(.01))
+    async def run():
+        try:
+            await db_news.recent_db_news(Pool(), 10)
+        except TimeoutError:
+            return
+        raise AssertionError('Pool acquisition must be bounded')
+    asyncio.run(run())
+
+
+def test_company_news_adds_indexed_articles_of_that_company_newest_first(tmp_path):
+    q=Queue(tmp_path/'queue');job,_=q.create_job('CRAWL','admin');q.update_job(job,'RUNNING')
+    for number,(symbol,day) in enumerate([('FPT','2026-11-30'),('VCB','2026-11-30'),('FPT','2026-11-13')],1):
+        aid,_=q.save_article(job,{'title':f'{symbol} {day}','source':'fireant','symbols':[symbol],
+            'url':f'https://fireant.vn/bai-viet/test/{number}','published_at':f'{day}T07:00:00+07:00','content':'Text'})
+        with q.connect() as conn:conn.execute("UPDATE articles SET status='INDEXED' WHERE id=?",(aid,))
+    class Saved:
+        def get_news(self,*args):return {'symbol':'FPT','articles':[
+            {'id':'same','title':'Saved copy','url':'https://www.fireant.vn/bai-viet/x/3','published_at':'2026-11-13T07:00:00+07:00'},
+            {'id':'mid','title':'Saved','url':'https://fireant.vn/bai-viet/x/9','published_at':'2026-11-20T07:00:00+07:00'}]}
+    app=FastAPI();app.state.admin_news_queue_root=q.root;app.include_router(api.router)
+    app.dependency_overrides[api.get_market_data_repository]=lambda:Saved()
+    app.dependency_overrides[current_principal]=lambda:Principal(UUID(int=1),frozenset({'RESEARCHER'}))
+    with TestClient(app) as client:
+        titles=[a['title'] for a in client.get('/api/market-data/companies/FPT/news').json()['articles']]
+    assert titles==['FPT 2026-11-30','Saved','Saved copy']

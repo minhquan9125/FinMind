@@ -27,11 +27,10 @@ EDITABLE = {
 class LimitOverrides:
     def __init__(self, root):
         self.metrics = ResearchMetrics(root)
-        from .pg_state import enabled
-        if not enabled():
-            with self.metrics.connect() as conn:
-                conn.execute('''CREATE TABLE IF NOT EXISTS limit_versions(
-                    id TEXT PRIMARY KEY,created_at TEXT NOT NULL,actor TEXT NOT NULL,reason TEXT NOT NULL,values_json TEXT NOT NULL)''')
+        if self.metrics.postgres: return
+        with self.metrics.connect() as conn:
+            conn.execute('''CREATE TABLE IF NOT EXISTS limit_versions(
+                id TEXT PRIMARY KEY,created_at TEXT NOT NULL,actor TEXT NOT NULL,reason TEXT NOT NULL,values_json TEXT NOT NULL)''')
 
     def current(self):
         """(version id or None, overrides dict) of the latest saved version."""
@@ -55,7 +54,7 @@ class LimitOverrides:
             if (row[0] if row else None) != expected_version:
                 raise ValueError('LIMITS_CONFIG_CHANGED')
             ident = str(uuid.uuid4())
-            conn.execute('INSERT INTO limit_versions(id,created_at,actor,reason,values_json) VALUES(?,?,?,?,?)',
+            conn.execute('INSERT INTO limit_versions VALUES(?,?,?,?,?)',
                          (ident, utc_now(), actor, reason.strip(), json.dumps(clean, sort_keys=True)))
         return ident
 
@@ -105,3 +104,46 @@ class CachedLimits:
         if self._at is None or now - self._at >= self.ttl:
             self._value, self._at = effective_limits(self.root, self.base), now
         return self._value
+
+
+_GENERATION = [0]
+
+
+def limits_changed():
+    """Called after an admin saves new limits in this process: the next chat question re-reads them."""
+    _GENERATION[0] += 1
+
+
+class BackgroundLimits(CachedLimits):
+    """CachedLimits for the chat event loop: a stale value is refreshed in a background thread, so a
+    question never waits on the admin database. The first read, and the first read after an admin save
+    in this process (limits_changed), stay synchronous so a saved change applies from the next question.
+    Saves made by another process are picked up within `ttl` seconds."""
+
+    def __init__(self, root, ttl=60.0, clock=time.monotonic):
+        import threading
+        super().__init__(root, ttl, clock)
+        self._seen, self._refreshing, self._guard = _GENERATION[0], False, threading.Lock()
+
+    def __call__(self):
+        import threading
+        now = self.clock()
+        generation = _GENERATION[0]
+        if self._at is None or self._seen != generation:
+            self._value, self._at, self._seen = effective_limits(self.root, self.base), now, generation
+        elif now - self._at >= self.ttl:
+            with self._guard:
+                start, self._refreshing = not self._refreshing, True
+            if start:
+                threading.Thread(target=self._refresh, args=(generation,), daemon=True,
+                                 name='limits-refresh').start()
+        return self._value
+
+    def _refresh(self, generation):
+        try:
+            value = effective_limits(self.root, self.base)
+            if _GENERATION[0] == generation:       # an admin save meanwhile wins over this older read
+                self._value, self._at = value, self.clock()
+        finally:
+            with self._guard:
+                self._refreshing = False

@@ -94,6 +94,24 @@ def client(reader, auth=True):
 
 
 class GraphViewerApiTests(unittest.TestCase):
+    def test_empty_or_malformed_source_spans_fail_explicitly(self):
+        for evidence in ([], [{'document_id': 'doc', 'chunk_id': 'chunk', 'quote': ' ', 'locator': {'page': 1}}],
+                         [{'document_id': 'doc', 'chunk_id': 'chunk', 'quote': 'quote', 'locator': {}}]):
+            class Reader(FakeReader):
+                def neighborhood(self, *args, **kwargs):
+                    return [{**EDGE, 'evidence': evidence}], False
+
+                def relation(self, *args, **kwargs):
+                    found = super().relation(*args, **kwargs)
+                    found['relation']['evidence_json'] = json.dumps(evidence)
+                    return found
+            api = client(Reader())
+            for url in (f'/api/graph/neighborhood?graph_version_id={V}&entity_id={TCB}',
+                        f'/api/graph/relations/{EDGE["relation_id"]}?graph_version_id={V}'):
+                response = api.get(url)
+                self.assertEqual(response.status_code, 502)
+                self.assertEqual(response.json()['detail']['code'], 'GRAPH_EVIDENCE_MISSING')
+
     def test_requires_login(self):
         self.assertEqual(client(FakeReader(), auth=False).get('/api/graph/versions').status_code, 401)
 
@@ -196,6 +214,19 @@ class FakeRetrieval:
 
 
 class ReaderTests(unittest.TestCase):
+    def test_publication_order_is_shared_across_contracts_not_uuid_order(self):
+        reader = GraphViewerReader(driver=None)
+        reader._run = lambda cypher, **kw: ([
+            {'graph_version_id': 'a-source', 'published_at': '2026-11-26T12:00:00+07:00'},
+        ] if 'SourcePersonGraphVersion' in cypher else [
+            {'graph_version_id': 'z-legacy', 'published_at': None},
+            {'graph_version_id': 'z-older', 'published_at': '2026-11-25T23:00:00Z'},
+            {'graph_version_id': 'a-invalid', 'published_at': 'not-a-date'},
+        ])
+        rows = reader.versions()
+        self.assertEqual([r['graph_version_id'] for r in rows], ['a-source', 'z-older', 'a-invalid', 'z-legacy'])
+        self.assertIsNone(rows[-1]['published_at'])
+
     def test_source_versions_must_be_ready_before_reading_nodes(self):
         reader = GraphViewerReader(driver=None)
         reader._run = lambda cypher, **kw: ([{'graph_version_id': 'source', 'status': 'BUILDING', 'serving_scope': SOURCE_SCOPE}]

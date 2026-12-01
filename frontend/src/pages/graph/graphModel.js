@@ -78,6 +78,13 @@ const canonical = value => JSON.stringify(value, (key, item) => item && typeof i
 function versionMeta(data, version) {
   if (!data?.meta || data.meta.graph_version_id !== version || data.meta.status !== "READY") fail();
 }
+// Month claims overlap any day in that month; keep the original claim unchanged.
+function timeBound(value, upper = false) {
+  if (!value || !/^\d{4}-\d{2}$/.test(value)) return value;
+  const [year, month] = value.split("-").map(Number);
+  const last = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return `${value}-${upper ? String(last).padStart(2, "0") : "01"}`;
+}
 export function validateGraph(data, query) {
   versionMeta(data, query.graph_version_id);
   if (data.meta.root_id !== query.entity_id || data.meta.hops !== query.hops || data.meta.limit !== query.limit ||
@@ -93,13 +100,14 @@ export function validateGraph(data, query) {
   if (!ids.has(query.entity_id)) fail();
   for (const edge of data.edges) {
     if (!hasText(edge.id) || edgeIds.has(edge.id) || !ids.has(edge.source) || !ids.has(edge.target) ||
-        !RELATION_TYPES.includes(edge.type) || !reviewed(data.meta, edge) || !edge.temporal || !edge.attributes) fail();
+        !RELATION_TYPES.includes(edge.type) || !reviewed(data.meta, edge) || !edge.temporal || !edge.attributes ||
+        !Number.isInteger(edge.evidence_count) || edge.evidence_count < 1) fail();
     if (query.relation_type?.length && !query.relation_type.includes(edge.type)) fail();
     const t = edge.temporal;
     if (!t.valid_from && !t.valid_to) {
       if ((query.from || query.to) && !t.as_of) fail();
-      if ((query.from && t.as_of < query.from) || (query.to && t.as_of > query.to)) fail();
-    } else if ((query.from && t.valid_to && t.valid_to < query.from) || (query.to && t.valid_from && t.valid_from > query.to)) fail();
+      if ((query.from && timeBound(t.as_of, true) < query.from) || (query.to && timeBound(t.as_of) > query.to)) fail();
+    } else if ((query.from && t.valid_to && timeBound(t.valid_to, true) < query.from) || (query.to && t.valid_from && timeBound(t.valid_from) > query.to)) fail();
     edgeIds.add(edge.id);
   }
   const depths = getDepths(data, query.entity_id);
@@ -110,7 +118,8 @@ export function validateRelation(data, version, id, expectedEdge) {
   versionMeta(data, version);
   const r = data.relation;
   if (r?.id !== id || !RELATION_TYPES.includes(r.type) || !reviewed(data.meta, r) ||
-      !r.source?.id || !r.target?.id || !r.temporal || !r.attributes || !r.extraction || !Array.isArray(data.evidence)) fail();
+      !r.source?.id || !r.target?.id || !r.temporal || !r.attributes || !r.extraction || !Array.isArray(data.evidence) || !data.evidence.length) fail();
+  if (expectedEdge && data.evidence.length !== expectedEdge.evidence_count) fail();
   if (r.extraction.relation_id !== id) fail();
   if (expectedEdge && (r.source.id !== expectedEdge.source || r.target.id !== expectedEdge.target || r.type !== expectedEdge.type ||
       canonical(r.temporal) !== canonical(expectedEdge.temporal) || canonical(r.attributes) !== canonical(expectedEdge.attributes) ||
@@ -120,6 +129,23 @@ export function validateRelation(data, version, id, expectedEdge) {
         Array.isArray(e.locator) || !["AVAILABLE", "UNAVAILABLE"].includes(e.open?.status)) fail();
   }
   return data;
+}
+
+// Reveal the bounded paths to both endpoints, including deep-linked second-hop edges.
+export function expandForRelation(graph, rootId, expandedIds, relationId) {
+  const edge = graph.edges.find(e => e.id === relationId);
+  if (!edge) return expandedIds;
+  const depths = getDepths(graph, rootId), expanded = new Set(expandedIds);
+  for (const endpoint of [edge.source, edge.target]) {
+    let current = endpoint;
+    while (depths.get(current) > 0) {
+      const parent = graph.edges.map(e => e.source === current ? e.target : e.target === current ? e.source : null)
+        .find(id => id && depths.get(id) === depths.get(current)-1);
+      if (!parent) break;
+      expanded.add(parent); current = parent;
+    }
+  }
+  return expanded.size === expandedIds.length ? expandedIds : [...expanded];
 }
 export function evidenceLink(evidence) {
   const open = evidence.open;
@@ -200,4 +226,11 @@ export function defaultGraphPositions(nodes, edges, rootId) {
     }
   }
   return positions(order);
+}
+
+export function toggleExpandedNode(graph,rootId,expandedIds,nodeId){
+  if(!expandedIds.includes(nodeId))return [...expandedIds,nodeId];
+  const remaining=expandedIds.filter(id=>id!==nodeId);
+  const visible=new Set(getVisibleGraph(graph,rootId,remaining).nodes.map(n=>n.id));
+  return remaining.filter(id=>visible.has(id));
 }

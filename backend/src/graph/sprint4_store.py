@@ -260,7 +260,7 @@ class Sprint4GraphStore:
             return False
         if record['status'] != 'BUILDING':
             raise GraphVersionConflict('Unexpected graph status')
-        tx.run("MATCH (v:GraphVersion {id: $id}) SET v.status = 'READY'", id=version).consume()
+        tx.run("MATCH (v:GraphVersion {id: $id}) SET v.status = 'READY', v.published_at = toString(datetime())", id=version).consume()
         return True
 
     def get_ready_relations(self, graph_version_id, *, limit=100):

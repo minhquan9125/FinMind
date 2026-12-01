@@ -422,7 +422,8 @@ class DualCadenceTests(unittest.TestCase):
         self.assertEqual(service.tick()["accepted"], 2)
         self.assertEqual(self.sink.call_count, 1)
         self.assertEqual(self.sink.call_args.args[0], {
-            "symbol": "FPT", "fetched_at": payload["fetched_at"], "rows": [payload["rows"][0]],
+            "symbol": "FPT", "fetched_at": payload["fetched_at"], "source": "vnstock_kbs",
+            "rows": [payload["rows"][0]],
         })
         bar = service.read("FPT", 250)["bars"][0]
         self.assertEqual({key: bar[key] for key in (

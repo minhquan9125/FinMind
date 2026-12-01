@@ -53,6 +53,8 @@ services:
       NEO4J_USER: ${NEO4J_USER:-neo4j}
       NEO4J_PASSWORD: ${NEO4J_PASSWORD}
       FINANCIAL_DATA_DIR: /app/data/normalized
+      # A fresh database has no admin_ops schema; set to postgres after migrate_admin_state.py.
+      ADMIN_STATE_BACKEND: ${ADMIN_STATE_BACKEND:-sqlite}
       ADMIN_JOBS_DIRECTORY: /app/outputs/wbs16-jobs
       ADMIN_INGESTION_DIRECTORY: /app/outputs/admin-ingestion
     volumes:

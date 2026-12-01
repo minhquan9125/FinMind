@@ -17,11 +17,13 @@ import asyncio
 
 from .admin_ingestion import auto_review_reasons, crawl_job
 from .admin_news_index import build, index_job
+from .job_recovery import job_worker
 
 OCR_HOLDS = {'OCR_REQUIRED', 'ATTACHMENT_TEXT_REQUIRED'}
 ACTOR = 'scheduler'
 
 
+@job_worker
 def build_only_job(queue, ident, settings):
     """Chunk, embed and store in the DB without activating (mirrors index_job's error handling)."""
     try:
@@ -53,7 +55,13 @@ def follow_up(queue, crawl_ident, settings, *, index_fn=index_job, build_fn=buil
         elif not getattr(settings, 'admin_ingest_database_url', None):
             summary['skipped'] = 'ADMIN_INGEST_DATABASE_URL_REQUIRED'
         else:
-            ids = _indexable(queue, queue.selection()['approved_ids'])
+            approved = queue.selection()['approved_ids']
+            if queue.get_job(crawl_ident)['details'].get('crawl_scope'):
+                # An explicitly scoped run must not publish an unrelated backlog.
+                with queue.connect() as c:
+                    current = {r[0] for r in c.execute('SELECT article_id FROM job_articles WHERE job_id=?',(crawl_ident,))}
+                approved = [aid for aid in approved if aid in current]
+            ids = _indexable(queue, approved)
             if not ids:
                 summary['skipped'] = 'NO_APPROVED_ARTICLES'
             else:

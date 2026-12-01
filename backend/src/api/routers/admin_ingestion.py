@@ -150,10 +150,12 @@ async def configure_budget(payload: BudgetConfig,principal=Depends(access)):
 @router.get('/traces')
 async def traces(offset: int=Query(0,ge=0),limit: int=Query(30,ge=1,le=100),
     outcome: Literal['SUCCESS','ERROR','INSUFFICIENT_EVIDENCE','CLARIFICATION','OTHER'] | None=None,
-    company: str | None=Query(None,pattern=r'^[A-Z0-9]{1,15}$'),day: date | None=None):
+    company: str | None=Query(None,pattern=r'^[A-Z0-9]{1,15}$'),day: date | None=None,
+    user_id: uuid.UUID | None=None,conversation_id: uuid.UUID | None=None):
     from ...documents.research_metrics import ResearchMetrics
     return await run_in_threadpool(lambda:ResearchMetrics(get_settings().admin_ingestion_directory).list(
-        offset,limit,outcome_filter=outcome,company=company,day=day.isoformat() if day else None))
+        offset,limit,outcome_filter=outcome,company=company,day=day.isoformat() if day else None,
+        user_id=user_id,conversation_id=conversation_id))
 
 
 @router.get('/traces/{trace_id}')
@@ -198,9 +200,19 @@ async def configure(payload: SourceConfig, principal=Depends(access)):
     return await run_in_threadpool(save)
 
 
+def create_crawl(q, actor, limit=None, symbol=None):
+    ident, _ = operation(lambda: q.create_job('CRAWL', str(actor)))
+    if limit is not None or symbol is not None:
+        scope={k:v for k,v in {'limit':limit,'symbols':[symbol] if symbol else None,
+                              'include_market':False if symbol else None}.items() if v is not None}
+        q.update_job(ident,'QUEUED',crawl_scope=scope)
+    return ident
+
+
 @router.post('/crawl', status_code=202)
-async def crawl(tasks: BackgroundTasks, principal=Depends(access)):
-    q = queue(); ident, _ = operation(lambda: q.create_job('CRAWL', str(principal.user_id)))
+async def crawl(tasks: BackgroundTasks, principal=Depends(access),
+                limit: int | None=Query(None,ge=1,le=500),symbol: str | None=Query(None,pattern='^[A-Z]{3}$')):
+    q = queue(); ident = create_crawl(q,principal.user_id,limit,symbol)
     tasks.add_task(crawl_job, q, ident)
     return {'job_id': ident, 'status': 'QUEUED'}
 
@@ -480,6 +492,8 @@ async def update_limits(payload: LimitsUpdate, principal=Depends(access)):
 
     def save():
         LimitOverrides(root).save(payload.values, str(principal.user_id), payload.reason, payload.expected_version)
+        from ...documents.limit_overrides import limits_changed
+        limits_changed()                      # chat in this process applies it from the next question
         queue().audit(str(principal.user_id), 'LIMITS_CONFIG', 'b1-limits')
         return _limits_view(root)
     return await run_in_threadpool(lambda: operation(save))
@@ -546,13 +560,14 @@ async def interrupt_evaluation(run_id: uuid.UUID, principal=Depends(access)):
 
 
 @router.post('/pipeline', status_code=202)
-async def pipeline(tasks: BackgroundTasks, principal=Depends(access)):
+async def pipeline(tasks: BackgroundTasks, principal=Depends(access),
+                   limit: int | None=Query(None,ge=1,le=500),symbol: str | None=Query(None,pattern='^[A-Z]{3}$')):
     """Crawl now, then run the stages enabled in the source config (review, DB index, corpus switch)."""
     from ...documents.admin_pipeline import run_full
     settings = get_settings(); q = queue()
     if q.config()['auto_index'] and not settings.admin_ingest_database_url:
         raise HTTPException(503, detail='ADMIN_INGEST_DATABASE_URL_REQUIRED')
-    ident, _ = operation(lambda: q.create_job('CRAWL', str(principal.user_id)))
+    ident = create_crawl(q,principal.user_id,limit,symbol)
     tasks.add_task(run_full, q, ident, settings)
     return {'job_id': ident, 'status': 'QUEUED'}
 

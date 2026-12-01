@@ -286,6 +286,7 @@ class ResolvedInput:
 
 DEFAULT_COMPANIES = {
     "fpt": ("FPT",), "fpt corp": ("FPT",),
+    "kai": ("KAI",), "kafi": ("KAI",), "chung khoan kafi": ("KAI",),
     "vcb": ("VCB",), "vietcombank": ("VCB",),
     "mbb": ("MBB",), "mb bank": ("MBB",), "mbbank": ("MBB",),
     "bid": ("BID",), "bidv": ("BID",),
@@ -803,6 +804,10 @@ class DecisionEngine:
             company_policy = ("RELATED_COMPANIES" if contains(_normalize(question),
                               ("cong ty con", "cong ty lien ket", "don vi thanh vien"))
                               else "EXPLICIT_OR_RESOLVED")
+            if company_policy == "RELATED_COMPANIES":
+                from .parent_metric_scope import parent_metric_requested
+                if parent_metric_requested(_normalize(question), resolved.scope.companies, resolved.scope.metric_code):
+                    company_policy = "EXPLICIT_OR_RESOLVED"
             tasks = [
                 RouterTask(id="g1", adapter="GRAPH", operation=(
                     "resolve_event_entities" if topic == "EVENT_IMPACT" else "find_relationships"

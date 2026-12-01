@@ -467,7 +467,10 @@ async def run(apply: bool, *, now: datetime | None = None, fetch=_fetch_entrade,
             report["stocks"][symbol] = {"status": comparison["status"], "counts": comparison["counts"],
                                         "new_dates": missing, "differences": comparison["differences"][:4]}
             if comparison["status"] != "compatible":
-                raise ValueError(f"{symbol}: stored bars differ from the source; nothing was written")
+                # A re-adjusted history (e.g. after a dividend) blocks this symbol only.
+                report["stocks"][symbol].update(new_dates=[], blocked="stored bars differ from the source")
+                await asyncio.sleep(1)
+                continue
             plans.append({"symbol": symbol, "existing": existing, "candidate": candidate,
                           "receipt": receipt, "missing": set(missing)})
             await asyncio.sleep(1)  # stay polite to the public endpoint
@@ -502,6 +505,8 @@ async def run(apply: bool, *, now: datetime | None = None, fetch=_fetch_entrade,
 
     for symbol, item in report["stocks"].items():
         print(f"{symbol}: {item['status']}, phien moi: {', '.join(item['new_dates']) or 'khong co'}")
+        if item.get("blocked"):
+            print(f"CANH BAO: {symbol} khong noi them vi lech nguon: {item['blocked']}")
     for index, item in report["indexes"].items():
         print(f"{index}: phien moi: {', '.join(item['new_dates']) or 'khong co'}")
         if item.get("blocked"):

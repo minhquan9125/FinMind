@@ -46,6 +46,21 @@ REFACTOR_FIXTURES = [
 ]
 
 
+class FrozenCorpusPool:
+    """The content factory resolves the index of the serving corpus through the pool."""
+    def acquire(self):
+        return self
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *args):
+        pass
+
+    async def fetchval(self, *args):
+        return "fixture-index"
+
+
 @dataclass
 class StubPredictor:
     scores: tuple[float, float]
@@ -869,7 +884,7 @@ def test_factory_wires_reporting_callback_and_filters_verified_headers(monkeypat
                 {"chunk_id": "right", "text": "FPT | Phạm vi: hợp nhất | lũy kế\nExpected report"}]}
     monkeypatch.setattr(api, "get_settings", lambda: SimpleNamespace(
         hybrid_router_index_id="fixture-index", research_corpus_version_id="fixture-corpus"))
-    monkeypatch.setattr(db, "get_pool", lambda: object())
+    monkeypatch.setattr(db, "get_pool", FrozenCorpusPool)
     monkeypatch.setattr(embeddings, "get_embedding_service", lambda: object())
     monkeypatch.setattr(backend, "HybridRetriever", Retriever)
     async def check():
@@ -1123,7 +1138,7 @@ def test_review_exact_price_date_reaches_factory_callback(monkeypatch, question,
         return {"data": {"close": "123"}, "sources": [{"price_id": "fixture-price", "source_table": "price_bars"}]}
     monkeypatch.setattr(api, "get_settings", lambda: SimpleNamespace(
         hybrid_router_index_id="fixture-index", research_corpus_version_id="fixture-corpus"))
-    monkeypatch.setattr(db, "get_pool", lambda: object())
+    monkeypatch.setattr(db, "get_pool", FrozenCorpusPool)
     monkeypatch.setattr(embeddings, "get_embedding_service", lambda: object())
     monkeypatch.setattr(backend, "HybridRetriever", Retriever)
     monkeypatch.setattr(price_queries, "query_price", price)
@@ -1185,7 +1200,7 @@ def test_review_standalone_quarter_requires_positive_source_basis(monkeypatch, h
             return {"results": [{"chunk_id": "fixture", "text": header + "\n" + body}]}
     monkeypatch.setattr(api, "get_settings", lambda: SimpleNamespace(
         hybrid_router_index_id="fixture-index", research_corpus_version_id="fixture-corpus"))
-    monkeypatch.setattr(db, "get_pool", lambda: object())
+    monkeypatch.setattr(db, "get_pool", FrozenCorpusPool)
     monkeypatch.setattr(embeddings, "get_embedding_service", lambda: object())
     monkeypatch.setattr(backend, "HybridRetriever", Retriever)
     async def check():

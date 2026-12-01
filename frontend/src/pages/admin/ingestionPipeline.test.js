@@ -56,3 +56,11 @@ test('delete message reports the count and groups the skipped reasons', async ()
   assert.match(text, /^Đã xóa 1 bài\. Bỏ qua: 2 bài đang nằm trong lần lưu database chưa chuyển corpus; 1 bài WHATEVER\.$/);
   assert.equal(deleteResultMessage(null), 'Không xóa được bài nào.');
 });
+
+test("only stopped jobs without a successor can be resumed", async () => {
+  const { canResume } = await import("./ingestionPipeline.js");
+  assert.equal(canResume({ kind: "INDEX", status: "FAILED", details: {} }), true);
+  assert.equal(canResume({ kind: "INDEX", status: "FAILED", details: { recovery_job_id: "x" } }), false);
+  assert.equal(canResume({ kind: "CRAWL", status: "RUNNING", details: {} }), false);
+  assert.equal(canResume({ kind: "SHARED", status: "FAILED", details: {} }), false);
+});

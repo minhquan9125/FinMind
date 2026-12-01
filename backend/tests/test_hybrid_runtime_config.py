@@ -9,6 +9,21 @@ from src.retrieval_orchestration.hybrid_router.adapters import AdapterResult
 from src.retrieval_orchestration.hybrid_router.decision_engine import DecisionEngine
 
 
+class FrozenCorpusPool:
+    """The content factory resolves the index of the serving corpus through the pool."""
+    def acquire(self):
+        return self
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *args):
+        pass
+
+    async def fetchval(self, *args):
+        return "fixture-index"
+
+
 def test_graph_versions_are_loaded_from_env_file(tmp_path, monkeypatch):
     monkeypatch.delenv("SPRINT4_GRAPH_VERSIONS", raising=False)
     env_file = tmp_path / ".env"
@@ -53,7 +68,7 @@ def test_content_factory_reuses_frozen_corpus_cache(monkeypatch):
 
     monkeypatch.setattr(api, "get_settings", lambda: SimpleNamespace(
         hybrid_router_index_id="index-id", research_corpus_version_id="corpus-id"))
-    monkeypatch.setattr(db, "get_pool", lambda: object())
+    monkeypatch.setattr(db, "get_pool", FrozenCorpusPool)
     monkeypatch.setattr(embeddings, "get_embedding_service", lambda: object())
     monkeypatch.setattr(backend, "HybridRetriever", Retriever)
 

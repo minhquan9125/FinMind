@@ -18,6 +18,7 @@ import {
 } from "react-router-dom";
 
 import routes from "./routes.js";
+import RouteMascot from "../components/mascot/RouteMascot.jsx";
 import { AuthProvider, useAuth } from "../shared/context/AuthContext.jsx";
 
 // Re-export để thành viên import từ đây, không cần biết react-router-dom
@@ -419,6 +420,7 @@ export default function AppRouter() {
     <AuthProvider>
       <BrowserRouter>
         <AppRoutes />
+        <RouteMascot />
       </BrowserRouter>
     </AuthProvider>
   );

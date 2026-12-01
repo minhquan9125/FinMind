@@ -160,3 +160,14 @@ def test_pipeline_endpoint_requires_admin_and_a_writer_when_indexing(client, mon
     assert c.post('/api/v1/admin/ingestion/pipeline').status_code == 503
     assert c.get('/api/v1/admin/ingestion/source').json()['auto_index'] is True
     assert c.put('/api/v1/admin/ingestion/source', json={'auto_activate': True, 'auto_index': False}).status_code == 422
+
+
+def test_scoped_pipeline_indexes_only_articles_in_that_crawl(tmp_path):
+    q,old,_=finished_crawl(tmp_path,auto_index=True)
+    new,_=q.create_job('CRAWL','test')
+    q.update_job(new,'QUEUED',crawl_scope={'limit':1,'symbols':['FPT'],'include_market':False})
+    crawl_job(q,new,lambda _:([article(9)],[]))
+    aid=next(a['id'] for a in q.articles() if a['url'].endswith('/9'))
+    q.review(aid,'APPROVED','Checked source','test')
+    calls=Calls();follow_up(q,new,WRITER,build_fn=calls.build_fn)
+    assert q.get_job(calls.build[0])['details']['article_ids']==[aid]

@@ -256,18 +256,23 @@ def test_latest_news_never_falls_through_to_live_feed():
     assert result['scope'].get('companies') == ['FPT']
 
 
-def test_processed_article_answer_is_still_returned_when_it_has_content():
+@pytest.mark.parametrize('processed',[True,False])
+def test_processed_article_answer_is_still_returned_when_it_has_content(processed):
     class Retriever:
         async def retrieve(self, question, scope):
             raise AssertionError('general path must not run')
     news = AsyncMock()
-    news.answer.return_value = {'status': 'EVIDENCE_READY', 'reason_code': 'X', 'scope': {'source_type': 'NEWS'}}
+    answer = {'status': 'EVIDENCE_READY', 'reason_code': 'X', 'scope': {'source_type': 'NEWS'}}
+    news.answer.return_value = answer if processed else None
     service = LiveResearchService(Retriever(), admin_news=news)
     from unittest.mock import patch
-    # Explicit article requests now share the corpus-bound NEWS reader rather
-    # than the old local admin selector. The returned article is still used.
-    service._answer_stored_news = AsyncMock(return_value=news.answer.return_value)
+    # A published article leads; the corpus-wide reader remains the fallback
+    # when the article selector declines this request.
+    service._answer_stored_news = AsyncMock(return_value=answer)
     result = asyncio.run(service.answer('Theo bài FPT, lợi nhuận quý 2 là bao nhiêu?', 'test'))
     assert result['status'] == 'EVIDENCE_READY'
-    assert service._answer_stored_news.call_args.args[1]['source_type'] == 'NEWS'
-    news.answer.assert_not_awaited()
+    news.answer.assert_awaited_once()
+    if processed:
+        service._answer_stored_news.assert_not_awaited()
+    else:
+        assert service._answer_stored_news.call_args.args[1]['source_type'] == 'NEWS'

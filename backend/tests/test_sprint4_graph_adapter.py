@@ -167,7 +167,7 @@ def test_live_mode_without_graph_never_falls_back_to_fixture(monkeypatch):
 
     monkeypatch.setattr(hybrid_router, "ArtifactPredictor", Predictor)
     monkeypatch.setattr(hybrid_router, "_build_live_graph_adapter", lambda: None)
-    monkeypatch.setattr(hybrid_router, "_build_live_content_adapter", lambda loop: None)
+    monkeypatch.setattr(hybrid_router, "_build_live_content_adapter", lambda loop, corpus_id=None: None)
     engine = hybrid_router._get_live_engine(None)
     result = engine.run("FPT có công ty con nào năm 2025?")
     assert result.status == "SYSTEM_UNAVAILABLE"

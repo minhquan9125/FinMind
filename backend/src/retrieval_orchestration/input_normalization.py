@@ -92,6 +92,8 @@ def _telex(word, vocabulary):
 
 
 def normalize_user_text(text, context=None):
+    from .conversational_normalization import normalize_conversational
+    text = normalize_conversational(text, context, registered_symbols())
     data, vocabulary = _rules()
     aliases = data['aliases']
     protected = KNOWN_TICKERS | set(data.get('protected_identifiers', []))
@@ -159,4 +161,5 @@ def normalize_user_text(text, context=None):
         del prefix[:-5]
         return result
     result = TOKEN.sub(replace, text)
+    result = normalize_conversational(result, context, registered_symbols())
     return result if len(result) <= 8000 else text  # never truncate user words or numbers

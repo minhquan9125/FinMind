@@ -1,4 +1,4 @@
-"""Answer explicit article questions from approved, ACTIVE admin News indices."""
+"""Answer article questions from verified NEWS in the active serving corpus."""
 import asyncio
 import re
 import uuid
@@ -32,22 +32,40 @@ class AdminNewsChat:
         self.shared_retriever = retriever
 
     def select(self, question, refs=None):
+        from ..retrieval_orchestration.market_dialogue import matching_articles, _search_text
+        from ..retrieval_orchestration.market_research import publication_time
         # Financial questions without an explicit article reference keep their BCTC route.
         if not re.search(r'\b(bài|tin|news|pdf|giải trình|công bố)\b', question, re.I): return None
         matches = []
         words = set(re.findall(r'\w+', question.lower()))
+        article_urls = re.findall(r'https?://(?:www\.)?fireant\.vn/bai-viet/[^\s<>"\']+', question)
         if refs is None: refs=Queue(self.settings.admin_ingestion_directory).published_article_refs()
         for ref in refs:
             symbols = ref['symbols']
             matched = [s for s in symbols if re.search(r'\b'+re.escape(s)+r'\b', question, re.I)]
             linked = bool(ref['url'] and ref['url'] in question)
+            if article_urls and not linked: continue
             if not matched and linked: matched = symbols[:1]
             if matched:
                 score = len(words & set(re.findall(r'\w+', (ref['title'] or '').lower()))) + 1000*linked
-                matches.append((score, matched[0], ref['url']))
+                published=ref.get('published_at')
+                stamp=publication_time(published.isoformat() if hasattr(published,'isoformat') else published)
+                matches.append(dict(ref,symbol=matched[0],score=score,linked=linked,
+                                    published=stamp.timestamp() if stamp else float('-inf')))
         if matches:
-            _, symbol, url = max(matches,key=lambda x:x[0])
-            return symbol, url
+            # Explicit sources retain their identity. For a topic search, find
+            # relevant titles first, then prefer the newest publication.
+            explicit=[r for r in matches if r['linked'] or
+                      (_search_text(r['title'] or '') and _search_text(r['title']) in _search_text(question))]
+            from .article_relevance import relevant_articles
+            have_bodies=any(r.get('content') for r in matches)
+            relevant=(relevant_articles(question,matches) if have_bodies else matching_articles(question,matches)) if not explicit else []
+            if not explicit and not relevant:
+                if have_bodies:return None
+                best=max(r['score'] for r in matches)
+                relevant=[r for r in matches if r['score']==best]
+            chosen=max(explicit or relevant,key=lambda r:(r['linked'],r['published'],r['score'],r['url'] or ''))
+            return chosen['symbol'], chosen['url']
         return None
 
     async def answer(self, question, session_id, *, provider, limits, budget):
@@ -57,19 +75,29 @@ class AdminNewsChat:
         # The serving DB corpus is authoritative, including on a fresh checkout
         # whose local crawl/review history is empty.
         async with self.pool.acquire() as conn:
-            rows=await conn.fetch('''SELECT DISTINCT d.document_id::text AS id,d.title,
-                t.locator_json->>'url' AS url,coalesce(c.symbol,t.locator_json->>'symbol') AS symbol
+            rows=await conn.fetch('''SELECT DISTINCT ON (d.document_id) d.document_id::text AS id,d.title,d.published_at,
+                t.locator_json->>'url' AS url,coalesce(c.symbol,t.locator_json->>'symbol') AS symbol,
+                coalesce(rp.payload->'article'->>'content',n.content,'') AS content
                 FROM public.corpus_versions cv JOIN public.index_versions iv USING(index_version_id)
                 JOIN public.corpus_documents cd USING(corpus_version_id)
                 JOIN public.documents d USING(document_id)
                 JOIN public.text_chunks t ON t.document_id=d.document_id AND t.index_version_id=iv.index_version_id
                 LEFT JOIN public.companies c ON c.company_id=d.company_id
+                LEFT JOIN public.raw_payloads rp ON rp.payload_id::text=t.locator_json->'admin_news_snapshot'->>'payload_id'
+                LEFT JOIN public.news_articles n ON n.article_id::text=t.locator_json->>'source_id'
                 WHERE cv.corpus_version_id=$1::uuid AND cv.status='FROZEN' AND iv.status='ACTIVE'
                   AND cd.document_hash=d.sha256 AND d.doc_type='NEWS' AND t.superseded_at IS NULL
-                  AND t.locator_json ? 'admin_news_snapshot' ''',uuid.UUID(corpus))
+                ORDER BY d.document_id,t.chunk_index
+                  ''',uuid.UUID(corpus))
         refs=[dict(row,symbols=[row['symbol']] if row['symbol'] else []) for row in rows]
         selected = self.select(question,refs)
-        if not selected: return None
+        if not selected:
+            if re.search(r'https?://(?:www\.)?fireant\.vn/bai-viet/', question):
+                return dict(request_id=str(uuid.uuid4()), execution_mode='LIVE', b1_decision='SEARCH',
+                    status='NO_DATA', reason_code='ARTICLE_NOT_IN_SERVING_CORPUS',
+                    message='Bài viết này chưa có trong corpus đang phục vụ. Cần hoàn tất nạp và xuất bản bài trước khi tra cứu.',
+                    scope={'source_type':'NEWS','companies':[],'periods':[]}, evidence_pack=None, errors=[])
+            return None
         from ..retrieval_orchestration.live_research import DenseEvidenceRetriever
         from ..b1_answering.application.service import complete_retrieval
         symbol, source_url = selected

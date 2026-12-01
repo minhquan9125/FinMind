@@ -61,12 +61,19 @@ class EmbeddingService:
             # that stub out embeddings) without requiring sentence-transformers
             # or a downloaded model to be present.
             from sentence_transformers import SentenceTransformer
+            from huggingface_hub import constants as hub_constants
 
             options = {}
-            snapshot = PROJECT_MODEL_CACHE / ('models--' + self.model_name.replace('/', '--')) / 'snapshots' / self.revision
-            if (not os.getenv('HF_HUB_CACHE') and (snapshot / 'config.json').is_file()
-                    and any((snapshot / name).is_file() for name in ('pytorch_model.bin', 'model.safetensors'))):
-                options = {'cache_folder': str(PROJECT_MODEL_CACHE), 'local_files_only': True}
+            # A complete pinned snapshot can also be in Hugging Face's normal
+            # user cache. Avoid slow Hub metadata retries when it is already local.
+            configured = os.getenv('HF_HUB_CACHE')
+            caches = [Path(configured)] if configured else [PROJECT_MODEL_CACHE, Path(hub_constants.HF_HUB_CACHE)]
+            for cache in caches:
+                snapshot = cache / ('models--' + self.model_name.replace('/', '--')) / 'snapshots' / self.revision
+                if ((snapshot / 'config.json').is_file()
+                        and any((snapshot / name).is_file() for name in ('pytorch_model.bin', 'model.safetensors'))):
+                    options = {'cache_folder': str(cache), 'local_files_only': True}
+                    break
             self._model = SentenceTransformer(
                 self.model_name,
                 revision=self.revision,

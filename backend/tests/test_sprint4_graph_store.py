@@ -135,6 +135,23 @@ class GraphStoreTests(unittest.TestCase):
         self.assertTrue(Sprint4GraphStore._publish(tx, 'graph-v1', ['report-1']))
         self.assertTrue(tx.wrote_ready)
 
+    def test_publication_timestamp_is_written_only_on_first_publish(self):
+        class Tx(PublishTx):
+            def __init__(self, status):
+                super().__init__(status, ['batch'])
+                self.publications = []
+
+            def run(self, query, **kwargs):
+                if "SET v.status = 'READY'" in query:
+                    self.publications.append(query)
+                return super().run(query, **kwargs)
+        first = Tx('BUILDING')
+        self.assertTrue(Sprint4GraphStore._publish(first, 'v', ['batch']))
+        self.assertIn('v.published_at = toString(datetime())', first.publications[0])
+        replay = Tx('READY')
+        self.assertFalse(Sprint4GraphStore._publish(replay, 'v', ['batch']))
+        self.assertEqual(replay.publications, [])
+
     def test_ingest_same_batch_is_noop_and_changed_input_conflicts(self):
         store = Sprint4GraphStore(driver=None)
         tx = IngestTx()

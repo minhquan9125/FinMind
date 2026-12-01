@@ -47,7 +47,7 @@ cần nhập lịch sử cũ đã được kiểm tra; clone mới không cần 
 người khác. Đây chỉ là migration lịch sử Chat, không tạo toàn bộ schema nghiệp
 vụ, corpus hoặc embedding cho DB rỗng.
 
-Migration additive `supabase/migrations/20261024000100_research_chat_history.sql` chỉ tạo schema/role/bảng/policy mới và quyền cho tài khoản DB chạy migration. Journal/checksum và advisory transaction lock chống sửa/race migration. Không sửa file migration đã áp dụng; thay đổi schema tiếp theo phải dùng migration mới. Nếu runtime DATABASE_URL dùng login khác migration, admin cần cấp membership role này cho đúng login đó; không mở role thànhLOGIN/BYPASSRLS hoặc exposeDBcredential ra frontend.
+Migration additive `PostgreSQL/migrations/20261024000100_research_chat_history.sql` chỉ tạo schema/role/bảng/policy mới và quyền cho tài khoản DB chạy migration. Journal/checksum và advisory transaction lock chống sửa/race migration. Không sửa file migration đã áp dụng; thay đổi schema tiếp theo phải dùng migration mới. Nếu runtime DATABASE_URL dùng login khác migration, admin cần cấp membership role này cho đúng login đó; không mở role thànhLOGIN/BYPASSRLS hoặc exposeDBcredential ra frontend.
 
 Importer đọc đúng `chat_history/web/<owner>/<session>.json`, kiểm tra UUID/path/symlink/owner/schema/size và tài khoản tồn tại. Giữ UUID/revision/messages/metadata. Rerun cùng dữ liệu không tạo bản trùng; phiên DB đã thay đổi được giữ lại và báokept_existing. Không ghi đè session khác chủ hoặc sửa/xóa nguồn. File JSON cũ vẫn là archive tĩnh, không được dùng bởi default web store.
 

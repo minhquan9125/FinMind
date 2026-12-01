@@ -33,7 +33,8 @@ async def complete_retrieval(question, result, *, provider, limits=None, budget=
         if draft and natural:
             draft = present_answer(draft, evidence, result.get('scope') or {})
             from ..evidence.news_policy import present_news
-            draft = present_news(draft, evidence, result.get('scope') or {})
+            if manifest.get('response_mode') != 'SOURCE_EXTRACT':
+                draft = present_news(draft, evidence, result.get('scope') or {})
             if not draft['draft'].strip():
                 return failure('UNSUPPORTED_CLAIM')
             if draft.get('presentation'):
@@ -146,6 +147,20 @@ async def complete_retrieval(question, result, *, provider, limits=None, budget=
     payload = generated.get('payload')
     if (natural and isinstance(payload, dict) and payload.get('claims') == []
             and (result.get('scope') or {}).get('source_type') != 'BCTC'):
+        scope = result.get('scope') or {}
+        from ..evidence.grounded import _fold
+        import re
+        if (scope.get('source_type') == 'NEWS' and scope.get('_allow_source_extract')
+                and scope.get('_admin_source_url')
+                and re.search(r'\b(?:tom tat|noi dung|noi gi|noi ve gi|ke ro hon)\b', _fold(question))):
+            from ..evidence.news_extract import source_excerpt
+            excerpt = source_excerpt('Tóm tắt', evidence, scope)
+            if excerpt:
+                excerpt['draft'] = 'Trích nguyên văn từ bài viết:\n' + excerpt['draft']
+                manifest['response_mode'] = 'SOURCE_EXTRACT'
+                trace.append({'event': 'verified_article_excerpt_on_empty_summary'})
+                return finish('DRAFT_READY', 'NEWS_SOURCE_EXTRACT',
+                              'Đoạn nguồn của bài viết đã được kiểm tra trích dẫn.', excerpt)
         # The model read the passages and found no answer in them (the prompt asks for empty claims then).
         # That is a finding about the documents, not a failed verification, so say it plainly.
         trace.append({'event': 'model_found_no_answer_in_sources'})

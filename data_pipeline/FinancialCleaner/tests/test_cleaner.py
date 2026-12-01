@@ -11,7 +11,7 @@ from cleaner.core import SECTIONS, validate_symbol
 from cleaner.files import _inside
 from cleaner.display import add_display_values, load_display_config
 from cleaner.database import iter_database_records
-from cleaner.mapping import PROJECT, SOURCE_DIR, MARKET_CODES, load_mapping
+from cleaner.mapping import PROJECT, ROOT, SOURCE_DIR, MARKET_CODES, load_mapping
 
 
 def sample():
@@ -110,10 +110,14 @@ class CleanerTests(unittest.TestCase):
                 self.assertEqual(count,result['thống_kê_lọc']['tổng_chỉ_tiêu_giữ'])
 
     def test_original_hashes_unchanged(self):
-        baseline=json.loads((PROJECT/'.agent-state/source-hashes.json').read_text(encoding='utf-8'))
-        for name,digest in baseline.items():
+        baseline=json.loads((Path(__file__).parent/'fixtures/source-hashes.json').read_text(encoding='utf-8'))
+        self.assertEqual(baseline['schema_version'],1)
+        self.assertRegex(baseline['source_commit'],r'^[0-9a-f]{40}$')
+        self.assertEqual(set(baseline['files']),
+            {p.relative_to(ROOT).as_posix() for p in SOURCE_DIR.glob('*.json')} | {'backend/src/financial/mapping.py'})
+        for name,digest in baseline['files'].items():
             with self.subTest(source=name):
-                self.assertEqual(hashlib.sha256(Path(name).read_bytes()).hexdigest(),digest)
+                self.assertEqual(hashlib.sha256((ROOT/name).read_bytes().replace(b'\r\n',b'\n')).hexdigest(),digest)
 
 
 if __name__=='__main__':unittest.main()

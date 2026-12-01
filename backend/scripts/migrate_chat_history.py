@@ -23,7 +23,7 @@ from src.retrieval_orchestration.retrieval_flow.history import load_history, _ti
 
 ROOT = Path(__file__).resolve().parents[2]
 VERSION = '20261024000100'
-MIGRATION = ROOT/'supabase/migrations/20261024000100_research_chat_history.sql'
+MIGRATION = ROOT/'PostgreSQL/migrations/20261024000100_research_chat_history.sql'
 LEGACY = ROOT/'backend/src/retrieval_orchestration/chat_history/web'
 
 

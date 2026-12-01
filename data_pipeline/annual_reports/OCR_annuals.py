@@ -20,6 +20,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unicodedata
 from contextlib import ExitStack
@@ -28,6 +29,8 @@ from pathlib import Path
 from typing import Any, Callable
 
 from pypdf import PdfReader
+# The backend imports this file from the repository root, where drive_store is not on sys.path.
+sys.path.append(str(Path(__file__).resolve().parent))
 from drive_store import resolve_pdf
 
 

@@ -6,7 +6,7 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import patch, AsyncMock
 from uuid import uuid4
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -16,6 +16,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from backend.src.api.routers import research_chat as api
 from backend.src.retrieval_orchestration.web_sessions import SessionStore, ChatError
+from backend.src.auth import authorization
 
 
 class ResearchChatAPI(unittest.TestCase):
@@ -28,6 +29,14 @@ class ResearchChatAPI(unittest.TestCase):
         self.patch_settings = patch.object(api, 'get_settings', return_value=self.settings)
         self.patch_settings.start()
         self.addCleanup(self.patch_settings.stop)
+        # JWT validation now also checks the account/grants on every chat request.
+        for target, replacement in [
+            ('get_settings',lambda:self.settings),('get_pool',lambda:object()),
+        ]:
+            override=patch.object(authorization,target,replacement);override.start();self.addCleanup(override.stop)
+        for target, result in [('find_user_by_id',{'is_active':True}),('get_user_roles',['RESEARCHER'])]:
+            override=patch.object(authorization.repository,target,AsyncMock(return_value=result))
+            override.start();self.addCleanup(override.stop)
         self.app = FastAPI()
         self.app.include_router(api.router)
         self.app.dependency_overrides[api.get_store] = lambda: self.store

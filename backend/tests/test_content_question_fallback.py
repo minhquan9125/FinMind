@@ -20,6 +20,17 @@ def test_complete_non_metric_question_searches_content_for_every_company(company
     assert scope['periods'] == ['2026']
 
 
+@pytest.mark.parametrize('company', ['BIDV','BID','VCB','CTG','MBB','TCB','FPT','CMG','ELC','ITD','ICT'])
+def test_bond_buyback_question_uses_stored_news_instead_of_generic_content(company):
+    text=f'{company} có phương án mua lại trái phiếu trước hạn nào trong năm 2026?'
+    decision=analyze_live(text)
+    assert decision['decision']=='MARKET_LOOKUP'
+    assert decision['scope']['source_type']=='NEWS'
+    assert decision['scope']['companies']==['BID' if company=='BIDV' else company]
+    assert decision['scope']['_market_request']['action']=='DETAIL'
+    assert content_fallback_scope(text,decision) is None
+
+
 @pytest.mark.parametrize('text', ['FPT','FPT năm 2025','Lợi nhuận FPT năm 2025',
     'Doanh thu FPT quý 2','Ai là chủ tịch FPT?', 'Theo BCTN FPT 2025 có kế hoạch gì?'])
 def test_slots_metrics_and_explicit_sources_keep_their_existing_paths(text):

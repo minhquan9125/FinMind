@@ -130,3 +130,17 @@ def test_company_slot_continues_same_operation_but_new_topic_drops_it():
     assert plan_operation('Tin tức FPT mới nhất',new) is None
     advice='Có nên mua CTG khi nợ phải trả trên tổng tài sản cao không?'
     assert plan_operation(advice,analyze_live(advice,context)) is None
+
+
+@pytest.mark.parametrize('question,metrics', [
+    ('Doanh thu và lợi nhuận sau thuế của FPT năm 2025 là bao nhiêu?', ['NET_REVENUE', 'PROFIT_AFTER_TAX']),
+    ('Lợi nhuận sau thuế và doanh thu của FPT năm 2025', ['NET_REVENUE', 'PROFIT_AFTER_TAX'])])
+def test_plain_revenue_beside_another_metric_is_not_dropped(question, metrics):
+    plan = plan_operation(question, analyze_live(question))
+    assert plan['operation'] == 'VALUES'
+    assert [scope['metric_code'] for scope in plan['operands']] == metrics
+
+
+def test_single_metric_question_stays_a_single_lookup():
+    question = 'Lợi nhuận sau thuế của FPT năm 2025 là bao nhiêu?'
+    assert plan_operation(question, analyze_live(question)) is None

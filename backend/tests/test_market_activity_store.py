@@ -52,7 +52,7 @@ class ActivityStoreTests(unittest.IsolatedAsyncioTestCase):
         import asyncpg
         self.c = await asyncpg.connect(host='127.0.0.1',port=15434,user='finmind_test',database='postgres')
         self.assertEqual(await self.c.fetchval('SELECT current_user'), 'finmind_test')
-        await self.c.execute((Path(__file__).resolve().parents[2]/'supabase/migrations/20261111000100_daily_market_activity.sql').read_text(encoding='utf-8'))
+        await self.c.execute((Path(__file__).resolve().parents[2]/'PostgreSQL/migrations/20261111000100_daily_market_activity.sql').read_text(encoding='utf-8'))
         self.company,self.source,self.job,self.payload = [uuid4() for _ in range(4)]
         await self.c.execute("INSERT INTO companies(company_id,symbol) VALUES($1,$2)",self.company,'T'+self.company.hex[:8])
         await self.c.execute("INSERT INTO sources(source_id,name) VALUES($1,$2)",self.source,'test-'+str(self.source))

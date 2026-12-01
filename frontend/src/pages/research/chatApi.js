@@ -11,6 +11,7 @@ async function requestUrl(url, method = "GET", body, signal) {
     if (error?.status) throw error;
     throw failure("Không kết nối được máy chủ. Hãy kiểm tra backend đang chạy.", 0);
   }
+  if (response.status === 204) return null;
   let data;
   try { data = await response.json(); }
   catch (error) {
@@ -35,6 +36,7 @@ const request = (path = "", method = "GET", body, signal) => requestUrl(base + p
 export const createSession = signal => request("", "POST", undefined, signal);
 export const listSessions = () => request();
 export const getSession = (id, signal) => request(`/${encodeURIComponent(id)}`, "GET", undefined, signal);
+export const deleteSession = id => request(`/${encodeURIComponent(id)}`, "DELETE");
 export const sendMessage = (id, text, revision, signal) => request(`/${encodeURIComponent(id)}/messages`, "POST", { text, revision }, signal);
 // A conflict is never retried silently: another turn may have changed context.
 export async function sendSynchronizedMessage(current, text, signal, onSynchronize) {

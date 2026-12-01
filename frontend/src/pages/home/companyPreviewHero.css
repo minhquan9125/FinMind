@@ -28,10 +28,7 @@ body.fm-approved .company-preview .preview-company-identity h2 { margin: 0 0 6px
 .preview-chart-period { padding: 6px 10px; color: #3b6fae; border: 1px solid #e1eaf7; border-radius: 6px; font-size: 10px; text-align: center; }
 .preview-chart-period > span { display: block; margin-top: 4px; font-size: 8px; color: #93a5bc; }
 .preview-interactive-chart { margin-top: 18px; min-height: 300px; }
-.preview-interactive-chart [aria-label="Biểu đồ nến và khối lượng FPT"]:not(.flex-1) { height: 300px; }
-.preview-interactive-chart > .space-y-4 > .rounded-lg { border: 0; padding: 0; }
-.preview-interactive-chart > .space-y-4 > .rounded-lg > .mt-2 { font-size: 10px; color: #69809f; }
-.preview-interactive-chart > .space-y-4 > .rounded-lg > p:last-child { color: #8a9db7; font-size: 8px; text-align: right; }
+.preview-interactive-chart .price-history .price-history-plot:not(.price-history-plot--expanded) { height: 300px; }
 .preview-signin { min-height: 300px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; color: #7994b8; background: radial-gradient(ellipse, #edf5ff, transparent 70%); }
 .preview-signin p { font: 600 14px/1.7 'Manrope', sans-serif; color: #516e93; margin: 0; max-width: 380px; }
 .preview-signin a { display: inline-flex; align-items: center; gap: 7px; padding: 10px 15px; border-radius: 7px; background: #126be4; color: #fff; font-size: 11px; font-weight: 600; }
@@ -93,9 +90,7 @@ body.fm-approved .company-preview .preview-company-identity h2 { margin: 0 0 6px
   .preview-price-line { gap: 8px; }.preview-price-line > strong { font-size: 28px; }.preview-price-line > span { font-size: 9px; gap: 1px; }
   .preview-price-line > span svg { width: 13px; height: 13px; }.preview-price-date { font-size: 8px; }
   .preview-chart-label { font-size: 10px; }.preview-chart-period { font-size: 8px; padding: 6px; }.preview-chart-period > span { font-size: 7px; }
-  .preview-interactive-chart [aria-label="Biểu đồ nến và khối lượng FPT"]:not(.flex-1) { height: 265px; }
-  .preview-interactive-chart button { font-size: 9px; min-height: 29px; }
-  .preview-interactive-chart > .space-y-4 > .rounded-lg > .mt-2 { font-size: 9px; }
+  .preview-interactive-chart .price-history .price-history-plot:not(.price-history-plot--expanded) { height: 265px; }
   .preview-feed-notice { display: flex; margin: 5px 0 0; }
   .preview-proof-row { grid-template-columns: 1fr; padding: 17px 16px 22px; gap: 18px; border-radius: 0 0 12px 12px; }
   .preview-proof-copy > span { font-size: 11px; }.preview-proof-copy p { font-size: 9px; }.preview-proof-copy > a { font-size: 9px; margin-top: 9px; }

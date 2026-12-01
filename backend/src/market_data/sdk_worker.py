@@ -1,4 +1,4 @@
-"""Persistent Vnstock 6 child for the configured Open API price source."""
+"""Persistent SDK child: guest KBS by default, or a Vnstock 6 Open API source."""
 import contextlib
 import json
 import os
@@ -19,12 +19,13 @@ def main():
     from .live import stock_symbol
     from .session import SessionGate
     from .vnstock_v6 import history_rows, quote_rows
-    source = os.environ.get("FINMIND_VNSTOCK_SOURCE", "fhsc").strip().lower()
-    if source not in {"fhsc", "tcbs"}:
-        raise ValueError("FINMIND_VNSTOCK_SOURCE must be fhsc or tcbs")
+    source = os.environ.get("FINMIND_VNSTOCK_SOURCE", "kbs").strip().lower()
+    if source not in {"kbs", "fhsc", "tcbs"}:
+        raise ValueError("FINMIND_VNSTOCK_SOURCE must be kbs, fhsc or tcbs")
+    guest = source == "kbs"
     with contextlib.redirect_stdout(sys.stderr):
         from vnstock import Market
-        market = Market(source, profile="v5")
+        market = Market() if guest else Market(source, profile="v5")
     gate = SessionGate(Path.cwd())
     for line in sys.stdin:
         try:
@@ -46,10 +47,16 @@ def main():
                 today = datetime.now(timezone(timedelta(hours=7))).date()
                 with contextlib.redirect_stdout(sys.stderr):
                     instrument = market.index(symbol) if is_index else market.equity(symbol)
-                    frame = instrument.ohlcv(start=str(today - timedelta(days=days)),
-                                             end=str(today), interval="1D", limit=count).copy()
-                    rows = history_rows(json.loads(frame.to_json(
-                        orient="records", date_format="iso", double_precision=15)))
+                    window = dict(start=str(today - timedelta(days=days)), end=str(today), interval="1D")
+                    if guest:
+                        frame = instrument.ohlcv(source="kbs", count=count, **window).copy()
+                        for field in ("open", "high", "low", "close"):
+                            frame[field] = frame[field].map(str)
+                    else:
+                        frame = instrument.ohlcv(limit=count, **window).copy()
+                    rows = json.loads(frame.to_json(orient="records", date_format="iso", double_precision=15))
+                    if not guest:
+                        rows = history_rows(rows)
                 result = {"fetched_at": datetime.now(timezone(timedelta(hours=7))).isoformat(), "rows": rows,
                           "price_unit": "points" if is_index else "thousand_vnd",
                           "source": "vnstock_" + source}
@@ -64,9 +71,15 @@ def main():
             if request.get("automatic") and not any(gate(exchange) for exchange in ("HOSE", "HNX", "UPCOM")):
                 raise ValueError("Session closed")
             with contextlib.redirect_stdout(sys.stderr):
-                frame = market.quote(symbols).copy()
-                rows = quote_rows(json.loads(frame.to_json(
-                    orient="records", date_format="iso", double_precision=15)), source=source)
+                if guest:
+                    frame = market.quote(symbol=symbols, get_all=True).copy()
+                    for field in ("open_price", "high_price", "low_price", "close_price"):
+                        frame[field] = frame[field].map(str)
+                    rows = json.loads(frame.to_json(orient="records", double_precision=15))
+                else:
+                    frame = market.quote(symbols).copy()
+                    rows = quote_rows(json.loads(frame.to_json(
+                        orient="records", date_format="iso", double_precision=15)), source=source)
             result = {"fetched_at": datetime.now(timezone(timedelta(hours=7))).isoformat(),
                       "rows": rows, "source": "vnstock_" + source}
         except Exception:

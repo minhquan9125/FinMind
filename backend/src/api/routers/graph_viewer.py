@@ -26,6 +26,20 @@ def _error(status, code, message):
     return HTTPException(status_code=status, detail={"code": code, "message": message})
 
 
+def _require_evidence(value):
+    """Do not present a published relation as verifiable without its source spans."""
+    try:
+        evidence = json.loads(value) if isinstance(value, str) else value
+    except (ValueError, TypeError):
+        evidence = None
+    if (not isinstance(evidence, list) or not evidence or
+        any(not isinstance(e, dict) or
+            not all(isinstance(e.get(k), str) and e[k].strip() for k in ('document_id', 'chunk_id', 'quote')) or
+            not isinstance(e.get('locator'), dict) or not e['locator'] for e in evidence)):
+        raise _error(502, 'GRAPH_EVIDENCE_MISSING', 'Quan hệ thiếu bằng chứng nguồn hợp lệ. Cần kiểm tra lại dữ liệu graph.')
+    return evidence
+
+
 @lru_cache(maxsize=1)
 def _reader() -> GraphViewerReader:
     from ...graph.graph_store import GraphStore
@@ -167,6 +181,8 @@ def neighborhood(
         raise _error(404, "ENTITY_NOT_FOUND", "Thực thể không có trong phiên graph này.")
     edges, truncated = _call(reader.neighborhood, version, entity_id, hops=hops,
                              relation_types=relation_type or None, start=start, end=end, limit=limit)
+    for edge in edges:
+        _require_evidence(edge.get('evidence'))
     ids = {entity_id} | {i for e in edges for i in (e["subject_id"], e["object_id"])}
     nodes = _call(reader.nodes, version, ids)
     return {
@@ -212,7 +228,7 @@ async def relation_detail(
         raise _error(404, "RELATION_NOT_FOUND", "Quan hệ không thuộc phiên graph này.")
     rel = found["relation"]
     nodes = await run_in_threadpool(_call, reader.nodes, version, [found["subject_id"], found["object_id"]])
-    evidence = json.loads(rel["evidence_json"])
+    evidence = _require_evidence(rel.get("evidence_json"))
     try:
         sources = await lookup([e["chunk_id"] for e in evidence])
     except Exception as exc:

@@ -253,3 +253,45 @@ class ReviewFixTests(unittest.TestCase):
             code = asyncio.run(refresh.run(False, index_history=lambda symbol: {}, symbols=["FPT"], on_report=seen.append))
         self.assertEqual(code, 1)
         self.assertEqual(seen[0]["failure_class"], "OSError")
+
+    def test_one_mismatched_stock_blocks_only_that_stock(self):
+        import tempfile
+        import backend.scripts.refresh_market_prices as refresh
+        from pathlib import Path
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        import asyncpg
+        from datetime import datetime, timedelta, timezone
+        seen, written = [], []
+        bar = {"trade_date": date(2026, 11, 26), **{f: "1" for f in refresh.OHLC}, **{k: None for k in refresh.BASIS},
+               "source_name": "ENTRADE", "price_scale": 1000, "is_adjusted": False}
+
+        class Transaction:
+            async def __aenter__(self): pass
+            async def __aexit__(self, *args): pass
+
+        class Connection:
+            def transaction(self, **kwargs): return Transaction()
+            async def close(self): pass
+
+        async def connect(*args, **kwargs): return Connection()
+        async def stocks(conn, symbols): return {s: [bar] for s in symbols}
+        async def series(conn, symbol): return []
+        async def no_index(*args): return [], {"new_dates": [], "blocked": None}
+        async def write(conn, plans, index_plans): written.extend(plan["symbol"] for plan in plans)
+        async def no_sleep(seconds): pass
+
+        def receipt(existing, candidate):
+            ok = "VCB" in existing.name
+            return {"comparison": {"status": "compatible" if ok else "unresolved", "counts": {}, "differences": [],
+                                   "missing": [{"symbol": "X", "trade_date": "2026-11-27"}]}}
+
+        with tempfile.TemporaryDirectory() as root,              patch.multiple(refresh, ROOT=Path(root), _stored_stocks=stocks, _stored_index_series=series,
+                            entrade_rows=lambda *a: [], build_receipt=receipt, plan_daily_index=no_index, _write=write,
+                            get_settings=lambda: SimpleNamespace(database_url="postgresql://x")),              patch.object(asyncpg, "connect", connect), patch.object(refresh.asyncio, "sleep", no_sleep):
+            code = asyncio.run(refresh.run(True, index_history=lambda symbol: {}, fetch=lambda url: b"{}",
+                                           now=datetime(2026, 11, 30, 17, tzinfo=timezone(timedelta(hours=7))),
+                                           symbols=["FPT", "VCB"], on_report=seen.append))
+        self.assertEqual((code, written), (0, ["VCB"]))
+        self.assertTrue(seen[0]["stocks"]["FPT"]["blocked"])
+        self.assertTrue(seen[0]["committed"])

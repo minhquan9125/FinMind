@@ -58,7 +58,7 @@ test("analysis client preserves no-data, auth, unavailable, and abort distinctio
   } finally { globalThis.fetch = originalFetch; globalThis.localStorage = originalStorage; }
 });
 
-test("analysis renders price metrics and pending live snapshot", async () => {
+test("analysis renders supplied metrics, incomplete windows and pending snapshot separately", async () => {
   assert.ok(existsSync(`${root}/src/pages/companies/PriceAnalysis.jsx`), "analysis component must exist");
   const server = await createServer(serverOptions);
   try {
@@ -74,7 +74,10 @@ test("analysis renders price metrics and pending live snapshot", async () => {
         latest_observation: { trade_date: "2026-11-11", observation_status: "intraday", quality_status: "pending_reconciliation",
           total_value_vnd: "105048970000.0000", foreign_buy_volume: 368405, foreign_sell_volume: 515600, foreign_net_volume: -147195,
           foreign_buy_value_vnd: null, foreign_sell_value_vnd: null, fetched_at: "2026-11-11T03:00:00+00:00", source_name: "vnstock_kbs", value_basis: "unknown" },
-        windows: { "1": { required_sessions: 1, available_sessions: 0, missing_dates: ["2026-10-29"], status: "incomplete", total_value_vnd: null, foreign_net_value_vnd: null } },
+        windows: {
+          "1": { required_sessions: 1, available_sessions: 0, missing_dates: ["2026-10-29"], status: "incomplete", total_value_vnd: null, foreign_net_value_vnd: null },
+          "5": { required_sessions: 5, available_sessions: 5, missing_dates: [], status: "complete", total_value_vnd: "9000000.0000", foreign_net_value_vnd: "-2340000.0000", foreign_net_volume: -3250 },
+        },
       },
       benchmark: { index_symbol: "VNINDEX", windows: { "20": { required_sessions: 21, available_sessions: 21, missing_dates: [], return_percent: "10.0000", stock_return_percent: "20.0000", difference_percentage_points: "10.0000", status: "complete" } } },
       coverage: { price_sessions: 21, required_price_sessions: 21, missing_metrics: ["foreign_net_value_vnd"] },
@@ -82,7 +85,18 @@ test("analysis renders price metrics and pending live snapshot", async () => {
       sources: { prices: [{ trade_date: "2026-10-29", price_id: "price-1", payload_id: "raw-1", source_id: "source-1", source_name: "vnstock_kbs", approval_status: "PENDING", price_scale: 1000, is_adjusted: false }], activity: [], benchmark: [] },
     };
     const html = renderToStaticMarkup(React.createElement(PriceAnalysisResult, { data }));
-    for (const text of ["2026-10-29", "2026-11-11", "20.0000%", "2.0000", "Trong phiên", "105048970000.0000"]) assert.ok(html.includes(text), text);
+    for (const text of [
+      "Dữ liệu đến phiên", "2026-10-29", "Quan sát ngày", "2026-11-11", "Cách ngày hiện tại 13 ngày",
+      "20,0000%", "2,0000 lần", "VNINDEX", "10,0000%", "Chưa đủ dữ liệu", "Trong phiên", "Chờ đối soát",
+      "raw-1", "vnstock_kbs", "Chưa phê duyệt", "105.048.970.000,0000 VND",
+      "Giá trị khối ngoại ròng", "-2.340.000 VND", "-3.250 cổ phiếu",
+    ]) assert.ok(html.includes(text), text);
+    const priceSection = html.split("</section>")[0];
+    const [headline, details] = priceSection.split("<details");
+    assert.equal((headline.match(/<dt/g) || []).length, 5);
+    assert.doesNotMatch(headline, /Lợi suất 20 phiên|SMA20|bình quân|Biến động 20 phiên/);
+    assert.match(details, /Lợi suất 20 phiên/);
+    assert.match(details, /So với SMA20/i);
     assert.ok(!html.includes("null"));
     assert.ok(!html.includes("undefined"));
     const loading = renderToStaticMarkup(React.createElement(PriceAnalysis, { symbol: "MBB" }));
@@ -90,6 +104,17 @@ test("analysis renders price metrics and pending live snapshot", async () => {
     assert.ok(!loading.includes("120000"));
     const empty = renderToStaticMarkup(React.createElement(PriceAnalysisResult, { data: { symbol: "FPT", status: "no_data" } }));
     assert.ok(empty.includes("Chưa có dữ liệu"));
+    const pendingAuxiliary = renderToStaticMarkup(React.createElement(PriceAnalysisResult, { data: {
+      ...data, sources: { ...data.sources, prices: data.sources.prices.map(row => ({ ...row, approval_status: "APPROVED" })) },
+      warnings: ["activity_source_not_approved:2026-11-11", "benchmark_source_not_approved:2026-11-11"],
+    } }));
+    assert.ok(pendingAuxiliary.includes("Nguồn khối ngoại chưa được phê duyệt."));
+    assert.ok(pendingAuxiliary.includes("Nguồn VNINDEX chưa được phê duyệt."));
+    const withTrend = renderToStaticMarkup(React.createElement(PriceAnalysisResult, { data: {
+      ...data, trend: { as_of: data.as_of, benchmark: "VNINDEX", horizons: { "20": trendHorizon("UP") } },
+    } }));
+    assert.equal((withTrend.match(/Lợi suất 20 phiên/g) || []).length, 1);
+    assert.equal((withTrend.match(/Giá so với SMA20/g) || []).length, 1);
   } finally { await server.close(); }
 });
 
@@ -110,7 +135,8 @@ test("trend renders three horizons, labels, reasons and disclaimer", async () =>
       warnings: ["prices_source_not_approved", "unadjusted_prices", "possible_corporate_action:2026-06-12"] };
     const html = renderToStaticMarkup(React.createElement(TrendSection, { trend }));
     for (const text of ["Xu hướng giá", "Ngắn hạn", "Trung hạn", "Dài hạn", "Giảm", "Đi ngang/tích lũy", "Chưa rõ xu hướng",
-      "-10,86%", "VNINDEX", "2,47%", "2026-06-12", "68.000", "30,99", "2026-11-11", "không phải khuyến nghị"]) assert.ok(html.includes(text), text);
+      "-10,86%", "Chi tiết xu hướng", "VNINDEX", "2,47%", "2026-06-12", "68.000", "30,99", "2026-11-11", "không phải khuyến nghị"]) assert.ok(html.includes(text), text);
+    assert.doesNotMatch(html.split("<details")[0], /VNINDEX|Độ dốc|Biên độ/);
     assert.ok(!html.includes("null") && !html.includes("undefined"));
     const missing = renderToStaticMarkup(React.createElement(TrendSection, { trend: null }));
     assert.ok(missing.includes("Chưa tính được xu hướng giá"));

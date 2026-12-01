@@ -64,8 +64,12 @@ def resolve_source(payload,locator,expected_hash):
     return text
 
 
-async def read_envelope(conn,uri,expected=None):
-    rows=await conn.fetch('SELECT payload_id::text,source_uri,sha256,payload FROM public.raw_payloads WHERE source_uri=$1',uri)
+async def read_envelope(conn,uri,expected=None,cache=None):
+    cached = (cache or {}).get(('raw-payload', str(expected['payload_id']))) if expected else None
+    if cached is not None and (cache or {}).get(('raw-uri-count', uri)) != 1:
+        raise ReconstructionError('SHARED_SOURCE_MISSING','Expected one immutable shared source')
+    rows=([cached] if cached is not None else await conn.fetch(
+        'SELECT payload_id::text,source_uri,sha256,payload FROM public.raw_payloads WHERE source_uri=$1',uri))
     if len(rows)!=1:raise ReconstructionError('SHARED_SOURCE_MISSING','Expected one immutable shared source')
     row=dict(rows[0]);payload=json.loads(row['payload']) if isinstance(row['payload'],str) else row['payload']
     digest=sha256(payload)
@@ -123,7 +127,7 @@ async def _resolve_member(conn,index_id,root,locator,expected_hash,cache):
         if key not in cache:
             binding=member['recipe']['binding']
             raw_key=('reused-raw',binding['payload_id'],binding['semantic_sha256'])
-            if raw_key not in cache:cache[raw_key]=await read_pinned_payload(conn,binding)
+            if raw_key not in cache:cache[raw_key]=await read_pinned_payload(conn,binding,source_cache=cache)
             renderer={'existing-clean-payload':render_clean,'existing-news-payload':render_news,
                       'existing-bars-payload':render_bars}[member['mode']]
             recipe=member['recipe']
@@ -134,7 +138,7 @@ async def _resolve_member(conn,index_id,root,locator,expected_hash,cache):
         return reconstruct_document_chunk(cache[key],locator,expected_hash).text
     key=('shared-document',member['payload_id'])
     if key not in cache:
-        payload=await read_envelope(conn,member['source_uri'],member)
+        payload=await read_envelope(conn,member['source_uri'],member,cache=cache)
         if payload.get('index_version_id')!=index_id:raise ReconstructionError('SHARED_SOURCE_RELEASE_MISMATCH','Wrong source index')
         cache[key]=payload
     return resolve_source(cache[key],locator,expected_hash)

@@ -51,6 +51,7 @@ function Get-FinMindState {{
     $ready=if($script:reads -eq 1) {{ {flag(ready)} }} else {{ {flag(recheck)} }}
     [pscustomobject]@{{Ready=$ready; Missing=@($(if(-not $ready){{'dependency'}})); Blockers=@($(if({flag(blocked)}){{'blocked'}}))}}
 }}
+function Test-FinMindRunning {{ return $false }}
 function Request-InstallConsent {{ param($Items); $script:events.Add('consent'); return {flag(consent)} }}
 function Install-FinMindRequirements {{ param($Root,$State); $script:events.Add('install'); return {flag(installed)} }}
 function Start-FinMind {{ param($Root); $script:events.Add('launch'); return $true }}
@@ -67,7 +68,8 @@ $code=Invoke-FinMind -Root 'C:\test O''Brien & FinMind' -Check:{flag(check)}
 
     def test_cmd_uses_file_entry_and_preserves_exit_code(self):
         text = (ROOT / 'Chay-FinMind.cmd').read_text(encoding='utf-8')
-        self.assertIn('-File "%~dp0scripts\\bootstrap-finmind.ps1"', text)
+        self.assertIn('set "BOOTSTRAP=%~dp0scripts\\bootstrap-finmind.ps1"', text)
+        self.assertIn('-File "%BOOTSTRAP%"', text)
         self.assertNotIn('-Command', text)
         self.assertIn('exit /b %EXIT_CODE%', text)
 

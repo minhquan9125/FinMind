@@ -1,9 +1,10 @@
 """Serving-corpus pointer shared through PostgreSQL, so every backend serves the same corpus.
 
-The pointer is common: whoever activates or switches a corpus writes it here,
-and every backend reads it. The in-memory copy is refreshed in the background.
-SQLite mode can fall back to its local pointer; PostgreSQL admin-state mode reads
-the shared row directly when resolving a corpus.
+Admin state defaults to shared PostgreSQL. This public pointer remains the single
+serving choice for admin operations and chat; SQLite is only an explicit offline option.
+Reads are served from an in-memory copy refreshed in the background, so the chat path never waits
+on the database. When the database or the table is unavailable the local pointer is used, which is
+exactly the previous behaviour.
 """
 from __future__ import annotations
 

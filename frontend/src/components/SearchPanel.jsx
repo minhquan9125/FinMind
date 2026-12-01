@@ -41,12 +41,12 @@ export default function SearchPanel({ documentId }) {
 
   return (
     <div className="bg-white border border-border rounded-2xl p-4.5 mb-4">
-      <h2 className="text-sm font-semibold mb-2.5">2. Search relevant chunks (Vector Search)</h2>
+      <h2 className="text-sm font-semibold mb-2.5">Tìm đoạn liên quan</h2>
       <div className="flex gap-2.5 flex-wrap items-center">
         <input
           type="text"
           className="flex-1 min-w-[180px] px-3 py-2.5 border border-border rounded-lg text-[13.5px]"
-          placeholder="Enter a question or keywords to search in the document..."
+          placeholder="Nhập câu hỏi hoặc từ khóa…"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && runSearch()}
@@ -65,20 +65,19 @@ export default function SearchPanel({ documentId }) {
           disabled={loading}
           className="bg-brand hover:bg-brand-dark disabled:opacity-50 text-white rounded-lg px-4 py-2.5 text-[13.5px] font-semibold"
         >
-          Search
+          Tìm
         </button>
       </div>
       <div className="text-[11.5px] text-muted mt-2.5 leading-relaxed">
-        Score % is the cosine similarity between the query's BAAI/bge-m3 embedding and each chunk's embedding,
-        computed by pgvector (embedding &lt;=&gt; embedding) - the higher, the more semantically related.
+        Phần trăm là độ tương đồng vector giữa câu hỏi và đoạn văn.
       </div>
 
-      {error && <div className="text-red-600 text-[12.5px] mt-2">Error: {error}</div>}
+      {error && <div className="text-red-600 text-[12.5px] mt-2">Lỗi: {error}</div>}
 
       <div className="mt-2.5">
         {results && results.length === 0 && (
           <div className="text-muted text-[12.5px] text-center py-3.5">
-            No related chunk found - try different keywords.
+            Không tìm thấy đoạn liên quan. Thử từ khóa khác.
           </div>
         )}
         {results &&
@@ -87,8 +86,8 @@ export default function SearchPanel({ documentId }) {
             return (
               <div className="border border-border rounded-xl p-3.5 mt-2.5" key={r.chunk_index}>
                 <div className="flex justify-between items-baseline mb-1.5 gap-2.5">
-                  <span className="text-[11.5px] text-muted">Page {r.page}</span>
-                  <span className="text-[11.5px] text-brand-dark font-semibold">{pct}% similar</span>
+                  <span className="text-[11.5px] text-muted">Trang {r.page ?? "—"}</span>
+                  <span className="text-[11.5px] text-brand-dark font-semibold">Độ tương đồng {pct}%</span>
                 </div>
                 <div className="h-[5px] rounded-full bg-border overflow-hidden mb-2.5">
                   <span className="block h-full bg-brand rounded-full" style={{ width: `${pct}%` }} />

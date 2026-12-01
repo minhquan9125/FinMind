@@ -52,7 +52,7 @@ npm.cmd --prefix frontend ci
 
 Dependency embedding có Torch nên lần cài đầu có thể tải nhiều GB. Chờ lệnh kết thúc thành công. Không cần `npm install` trong backend: package đó chỉ là lệnh gọi Python. `.venv` phải nằm tại **FinMind/.venv**, không phải `backend/.venv`; không cần activate.
 
-Để tải giá mới bằng Vnstock 6, cài SDK và cấu hình `FINMIND_VNSTOCK_SOURCE=fhsc` cùng `FHSC_API_KEY` trong `.env` của backend (hoặc dùng `tcbs` cùng `TCBS_API_KEY`). Không đưa khóa vào Git. Dữ liệu KBS đã lưu vẫn giữ nguồn cũ:
+Giá mới mặc định lấy từ KBS bằng SDK guest. Nếu muốn dùng Vnstock 6, cài SDK và cấu hình `FINMIND_VNSTOCK_SOURCE=fhsc` cùng `FHSC_API_KEY` trong `.env` của backend (hoặc dùng `tcbs` cùng `TCBS_API_KEY`). Không đưa khóa vào Git. Dữ liệu KBS đã lưu vẫn giữ nguồn cũ:
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install -r data_pipeline/ScrapersOHLCV/requirements/vnstock.txt
@@ -99,7 +99,7 @@ Cách nhanh tại gốc FinMind: double-click **`Chay-FinMind.cmd`** hoặc ch�
 .\Chay-FinMind.cmd
 ```
 
-Lệnh mở hai terminal cho backend và frontend hiện có. Backend mở API trước, đồng thời warmup model/cache ở nền. Đăng nhập dùng được ngay; chat đầu tiên sẽ đợi cùng tài nguyên warmup nếu tiến trình chưa nạp xong. Đợi backend báo `Application startup complete`, rồi mở **http://localhost:5173/research**.
+Launcher mở tunnel nếu được cấu hình, rồi chạy backend và frontend trong hai terminal. Khi cả API trực tiếp và API qua frontend phản hồi hợp lệ, launcher mở **http://localhost:5173/**. Chạy lại khi FinMind đang sẵn sàng sẽ mở web từ hai server hiện có. Backend nạp model và cache ở nền. Lượt chat đầu tiên sẽ đợi warmup nếu chưa xong.
 Nhấn **Ctrl+C ở từng terminal** để dừng. Máy vẫn cần cài dependency và cấu hình
 `.env` theo các bước trên; script không tự cài đặt hay tắt ứng dụng đang chiếm cổng.
 
@@ -183,8 +183,8 @@ DATABASE_URL=postgresql://postgres.<mã-dự-án>:<MẬT_KHẨU>@aws-0-ap-northe
 
 Mở Supabase → **SQL Editor** → **New query**, dán nội dung rồi **Run**, theo thứ tự:
 
-1. `supabase/migrations/20261008000000_add_news_articles.sql` (bảng `news_articles`)
-2. `supabase/migrations/20261008000100_add_market_extras.sql` (bảng `price_indicators`, `market_index_bars`, `market_live_snapshots`)
+1. `PostgreSQL/migrations/20261008000000_add_news_articles.sql` (bảng `news_articles`)
+2. `PostgreSQL/migrations/20261008000100_add_market_extras.sql` (bảng `price_indicators`, `market_index_bars`, `market_live_snapshots`)
 
 Hai file chỉ dùng `CREATE ... IF NOT EXISTS`, chạy lại không sao. Bảng gốc (`price_bars`, `companies`, `raw_payloads`, `ingestion_jobs`) đã có từ `20260929000000_schema_from_supplied_erd.sql`. **Không** chạy `supabase/reset_and_rebuild.sql` trên database dùng chung vì file này xóa toàn bộ schema.
 

@@ -105,7 +105,8 @@ class SourcePersonClaimStore:
             if row['subject_key']!=wanted['company_key' if wanted['properties']['semantic_subject']=='Company' else 'person_key']:raise ValueError('Source relation direction changed')
             if row['person_name']!=names[wanted['person_key']] or row['company_symbol']!=symbols[wanted['company_key']]:raise ValueError('Source person/company name changed')
             if any(row['data'].get(k)!=v for k,v in wanted['properties'].items()):raise ValueError('Immutable source claim properties changed')
-        tx.run("MATCH(v:SourcePersonGraphVersion {key:$gid}) SET v.status='READY',v.claim_count=$count,v.company_count=$companies",gid=gid,count=len(found),companies=len(batch['companies'])).consume()
+        # Do not fabricate a publication date when replaying a legacy READY version.
+        tx.run("MATCH(v:SourcePersonGraphVersion {key:$gid}) SET v.status='READY',v.claim_count=$count,v.company_count=$companies, v.published_at=CASE WHEN $was_ready THEN v.published_at ELSE toString(datetime()) END",gid=gid,count=len(found),companies=len(batch['companies']),was_ready=was_ready).consume()
         return dict(status='READY_SOURCE_DOCUMENT_ASSERTIONS',graph_version_id=gid,claims=len(found),
             source_person_occurrences=len(batch['people']),companies=len(batch['companies']),
             changed_existing_global_graph=False,global_person_identities_inferred=0,

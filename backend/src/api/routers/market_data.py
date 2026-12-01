@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import logging
 import re
 from datetime import date
 from typing import Any
@@ -225,7 +226,7 @@ async def get_market_news(request: Request, limit: int = Query(10, ge=1, le=50),
         # A machine without a local news feed still shows the news already ingested into the database.
         try:
             result={**result,'articles':await db_news(limit)}
-        except (RuntimeError, OSError, asyncpg.PostgresError):
+        except (RuntimeError, OSError, TimeoutError, asyncpg.PostgresError):
             pass  # no database: keep the honest empty list rather than failing the whole panel
     return result
 
@@ -233,10 +234,22 @@ async def get_market_news(request: Request, limit: int = Query(10, ge=1, le=50),
 @router.get("/companies/{symbol}/news")
 def get_news(
     symbol: str,
+    request: Request,
     limit: int = Query(10, ge=1, le=50),
     repository: FileMarketDataRepository = Depends(get_market_data_repository),
 ) -> dict:
+    code = normalize_symbol(symbol)
     try:
-        return repository.get_news(normalize_symbol(symbol), limit)
+        result = repository.get_news(code, limit)
     except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
         raise HTTPException(status_code=503, detail="Không đọc được tin FireAnt đã lưu.") from exc
+    root = getattr(request.app.state, 'admin_news_queue_root', None)
+    if not root:
+        return result
+    from ...market_data.admin_news import merge_by_date, published_admin_news
+    try:
+        indexed = published_admin_news(root, limit, code)
+    except Exception:  # the locally saved news stays available without the admin store
+        logging.getLogger('uvicorn.error').warning('company_admin_news_unavailable')
+        return result
+    return {**result, 'articles': merge_by_date(result.get('articles', []), indexed)[:limit]}

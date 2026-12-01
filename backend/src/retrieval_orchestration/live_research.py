@@ -747,8 +747,15 @@ class DenseEvidenceRetriever:
         self.cache_dir = Path(cache_dir) if cache_dir is not None else Path(__file__).resolve().parents[1] / 'vector_retrieval' / '.cache'
         self._hybrid = None
         self._cache_lock = asyncio.Lock()
+        self._annual_catalogue_lock = asyncio.Lock()
+        self._annual_catalogue = None
         self._embedding_init_task = None
         self.corpus_resolver = corpus_resolver
+        # The serving pointer and corpus status are read over several network round trips
+        # (measured 0.5-5 s per call). Reuse a verified FROZEN/ACTIVE result briefly; a newly
+        # published corpus is picked up within this many seconds. Never caches a failure.
+        self.corpus_cache_seconds = 120 if corpus_resolver is not None else 0
+        self._corpus_cache = None
 
     def _hybrid_instance(self):
         from ..vector_retrieval.backend import HybridRetriever
@@ -767,6 +774,24 @@ class DenseEvidenceRetriever:
         return self._hybrid
 
     async def _corpus(self):
+        import time as _time
+        from ..documents.shared_serving import shared_pointer
+        # The shared serving pointer (refreshed in memory from PostgreSQL every ~15 s, no I/O here) is part
+        # of the key: a publish from any machine drops the cache. Without a known pointer the short TTL applies.
+        pointer = shared_pointer().get()
+        pointer = (pointer['corpus_id'], pointer['index_id']) if pointer else None
+        ttl = getattr(self, 'corpus_cache_seconds', 0)
+        if pointer is None:
+            ttl = min(ttl, 15)
+        cached = getattr(self, '_corpus_cache', None)
+        if (cached is not None and cached[1] == self.corpus_version_id and cached[3:4] == (pointer,)
+                and _time.monotonic() - cached[0] < ttl):
+            return dict(cached[2])
+        corpus = await self._corpus_uncached()
+        self._corpus_cache = (_time.monotonic(), self.corpus_version_id, dict(corpus), pointer)
+        return corpus
+
+    async def _corpus_uncached(self):
         if self.corpus_resolver is not None:
             current = str(uuid.UUID(await asyncio.to_thread(self.corpus_resolver)))
             if current != self.corpus_version_id:
@@ -791,6 +816,34 @@ class DenseEvidenceRetriever:
                     uuid.UUID(self.corpus_version_id))
             cached = self._corpus_companies = (self.corpus_version_id, sorted(row['symbol'] for row in rows))
         return cached[1]
+
+    async def annual_report_years(self,companies):
+        """Read report membership without embedding or generating an answer."""
+        corpus=await self._corpus()
+        cid,iid=str(self.corpus_version_id),str(corpus['index_version_id'])
+        key=(cid,iid)
+        async with self._annual_catalogue_lock:
+            cached=self._annual_catalogue
+            if cached is None or cached[0]!=key:
+                async with self.pool.acquire() as conn:
+                    async with conn.transaction(readonly=True):
+                        rows=await conn.fetch('''SELECT DISTINCT
+                            coalesce(c.symbol,t.locator_json->>'symbol') AS symbol,
+                            t.locator_json->>'reporting_year' AS year
+                            FROM public.corpus_documents cd
+                            JOIN public.documents d ON d.document_id=cd.document_id AND cd.document_hash=d.sha256
+                            JOIN public.text_chunks t ON t.document_id=d.document_id AND t.index_version_id=$2::uuid
+                            LEFT JOIN public.companies c ON c.company_id=d.company_id
+                            WHERE cd.corpus_version_id=$1::uuid AND d.doc_type='ANNUAL_REPORT'
+                              AND t.superseded_at IS NULL
+                              AND t.locator_json->>'reporting_year' ~ '^(19|20|21)[0-9]{2}$' ''',
+                            uuid.UUID(cid),uuid.UUID(iid),timeout=3.5)
+                years={}
+                for row in rows:
+                    if row['symbol']:years.setdefault(row['symbol'],[]).append(row['year'])
+                cached=self._annual_catalogue=(key,years)
+        return {'corpus_version_id':cid,'index_version_id':iid,
+                'years_by_company':{company:sorted(cached[1].get(company,[])) for company in companies}}
 
     async def _ensure_embedding_ready(self, *, wait=False):
         # Lightweight test/custom embedders need no separate initialization.
@@ -933,12 +986,12 @@ class DenseEvidenceRetriever:
         async with lock:
             return await self._annual_lexical_rows_locked(question,corpus,company,year)
 
-    async def _news_lexical_rows(self, question, corpus, company, period):
-        key=('NEWS',str(self.corpus_version_id),str(corpus['index_version_id']),company,period)
+    async def _news_lexical_rows(self, question, corpus, company, period, *, source_url=None):
+        key=('NEWS',str(self.corpus_version_id),str(corpus['index_version_id']),company,period,source_url)
         locks=getattr(self,'_annual_lexical_locks',None)
         if locks is None:locks=self._annual_lexical_locks={}
         async with locks.setdefault(key,asyncio.Lock()):
-            return await self._annual_lexical_rows_locked(question,corpus,company,period,doc_type='NEWS')
+            return await self._annual_lexical_rows_locked(question,corpus,company,period,doc_type='NEWS',source_url=source_url)
 
     async def _scoped_lexical_rows(self, question, corpus, company, period, doc_type):
         key=(doc_type,str(self.corpus_version_id),str(corpus['index_version_id']),company,period)
@@ -947,7 +1000,7 @@ class DenseEvidenceRetriever:
         async with locks.setdefault(key,asyncio.Lock()):
             return await self._annual_lexical_rows_locked(question,corpus,company,period,doc_type=doc_type)
 
-    async def _annual_lexical_rows_locked(self, question, corpus, company, year, *, doc_type='ANNUAL_REPORT'):
+    async def _annual_lexical_rows_locked(self, question, corpus, company, year, *, doc_type='ANNUAL_REPORT',source_url=None):
         """Bounded report-local BM25 when dense recall misses an explicit term.
 
         Uses the same frozen membership and annual replay contract; no new
@@ -955,7 +1008,7 @@ class DenseEvidenceRetriever:
         """
         from ..documents.shared_source import resolve_shared_source
         from ..vector_retrieval.ranking import BM25Index, tokenize
-        key=(doc_type,str(self.corpus_version_id),str(corpus['index_version_id']),company,year)
+        key=(doc_type,str(self.corpus_version_id),str(corpus['index_version_id']),company,year,source_url)
         indexes=getattr(self,'_annual_lexical_indexes',None)
         if indexes is None: indexes=self._annual_lexical_indexes={}
         if key not in indexes:
@@ -974,6 +1027,7 @@ class DenseEvidenceRetriever:
                           AND d.doc_type=$5 AND (coalesce(c.symbol,t.locator_json->>'symbol')=$3
                             OR ($5='NEWS' AND EXISTS(SELECT 1 FROM news_articles n
                               WHERE n.article_id::text=t.locator_json->>'source_id' AND $3=ANY(n.symbols))))
+                          AND ($6::text IS NULL OR coalesce(t.locator_json->>'url',d.source_url)=$6)
                           AND (($5='ANNUAL_REPORT' AND t.locator_json->>'reporting_year'=$4)
                             OR ($5='NEWS' AND ($4::text IS NULL OR coalesce(t.locator_json->>'published_at',
                               t.locator_json->'admin_news_snapshot'->>'published_at') LIKE $4||'%'))
@@ -981,12 +1035,16 @@ class DenseEvidenceRetriever:
                             OR ($5='FINANCIAL_STATEMENT' AND (t.locator_json->>'period_code'=$4
                               OR ($4 ~ '^[0-9]{4}$' AND t.locator_json->>'period_code'=$4||'-YEAR'))))
                         ORDER BY t.chunk_index LIMIT 2001''',
-                        uuid.UUID(str(self.corpus_version_id)),uuid.UUID(str(corpus['index_version_id'])),company,year,doc_type)
+                        uuid.UUID(str(self.corpus_version_id)),uuid.UUID(str(corpus['index_version_id'])),company,year,doc_type,source_url)
                     if len(rows)>2000: return []  # retain the existing scoped retrieval for oversized reports
                     tokens, members, bodies, cache={}, {}, {}, {}
                     if doc_type!='ANNUAL_REPORT':
                         from ..graph_review.sources import PostgresSourceReader
+                        from ..documents.source_prefetch import prefetch_source_rows
                         news_reader=PostgresSourceReader(conn)
+                        # Two bulk reads instead of one database round trip per chunk; every chunk is still verified.
+                        await news_reader.prefetch([row['chunk_id'] for row in rows],str(self.corpus_version_id))
+                        await prefetch_source_rows(conn,rows,news_reader.cache)
                     for raw in rows:
                         row=dict(raw)
                         loc=row['locator_json']
@@ -1090,7 +1148,11 @@ class DenseEvidenceRetriever:
                     rows = await self._annual_rows(rows, corpus, company, lookup_period)
                 elif doc_type == 'NEWS':
                     from ..vector_retrieval.ranking import rrf
-                    lexical=await self._news_lexical_rows(search_question,corpus,company,lookup_period)
+                    if scope.get('_admin_source_url'):
+                        lexical=await self._news_lexical_rows(search_question,corpus,company,lookup_period,
+                                                              source_url=scope['_admin_source_url'])
+                    else:
+                        lexical=await self._news_lexical_rows(search_question,corpus,company,lookup_period)
                     recovery_trace.append(dict(source='NEWS',method='SCOPED_BM25',company=company,period=lookup_period,items=len(lexical)))
                     if lexical:
                         members={row['chunk_id']:dict(row)for row in [*rows,*lexical]}
@@ -1298,6 +1360,7 @@ class LiveResearchService:
         """Limits for this request: the admin overrides when configured, else the fixed ones."""
         if self.limits_source is None:
             return self.limits
+
         try:
             limits = self.limits_source()
         except Exception:
@@ -1308,6 +1371,19 @@ class LiveResearchService:
             provider.limits = limits           # keeps the HTTP timeout in step with the limits
         return limits
 
+    async def _annual_report_precheck(self,decision):
+        from .report_availability import explicit_annual_scope,availability_result
+        scope=explicit_annual_scope(decision)
+        lookup=getattr(self.retriever,'annual_report_years',None)
+        if scope is None or lookup is None:return None
+        try:
+            inventory=await asyncio.wait_for(lookup(scope['companies']),5)
+            return availability_result(scope,inventory)
+        except TimeoutError:
+            return availability_result(scope,failure='REPORT_AVAILABILITY_TIMEOUT')
+        except Exception:
+            return availability_result(scope,failure='REPORT_AVAILABILITY_UNAVAILABLE')
+
     async def answer(self, question, session_id, context=None, *, previous_result=None, today=None):
         # The API caches this service. Never attach request usage to that shared
         # instance or reset it in place: concurrent users would share/reset it.
@@ -1316,6 +1392,16 @@ class LiveResearchService:
         worker = copy.copy(self)
         worker.limits = self._current_limits()
         worker.budget = Budget(worker.limits)
+        question = normalize_user_text(question, context)
+        from .conversational_followups import price_followup,source_unit_reply
+        unit_reply=source_unit_reply(question,context,previous_result)
+        if unit_reply is not None:return unit_reply
+        question=price_followup(question,context,today) or question
+        from .report_availability import annual_year_followup
+        question=annual_year_followup(question,context) or question
+        if ((context or {}).get('source_type')=='NEWS' and re.fullmatch(
+                r'(?:tom tat|rut gon)(?: ngan gon| y chinh)?(?: lai)?(?: di| nhe| giup toi| giup minh)?',_fold(question).strip(' .?!'))):
+            question='Tóm tắt bài này'
         from .conversation_actions import company_switch_question
         from .investor_focus import FOCUS_LABEL, parse_statement
         stated, rest = parse_statement(question)
@@ -1547,18 +1633,43 @@ class LiveResearchService:
         if trended is not None:
             return trended
         from .conditional_assessment import assessment_request
+        from .conversational_followups import blocked_decision
+        blocked=blocked_decision(interpreted,context,registered_symbols())
+        if blocked is not None:return await self._answer_conditional_assessment(blocked,today)
         assessment=assessment_request(interpreted,context)
         if assessment is not None:
             return await self._answer_conditional_assessment(assessment,today)
+        if self.prices is not None:
+            priced=await self.prices.answer(interpreted,today)
+            if priced is not None:
+                if priced.get('answering'):priced['answering']['budget']=self.budget.snapshot()
+                return priced
+        # A supplied article URL identifies its own issuer, even without a ticker.
+        if self.admin_news is not None and re.search(r'https?://(?:www\.)?fireant\.vn/bai-viet/',interpreted):
+            indexed = await self.admin_news.answer(interpreted,session_id,provider=self.provider,
+                limits=self.limits,budget=self.budget)
+            if indexed is not None:return indexed
         news_decision = news_reference(interpreted, context, previous_result) or analyze_live(interpreted, context, today=today)
+        unavailable_report=await self._annual_report_precheck(news_decision)
+        if unavailable_report is not None:return unavailable_report
         from .hybrid_router.intent_policy import contains, GRAPH_TERMS
         from .hybrid_router.decision_engine import _normalize as router_normalize
         relationship_news = contains(router_normalize(interpreted), GRAPH_TERMS)
         article_action = (news_decision['scope'].get('_market_request') or {}).get('action', 'LIST')
         if (news_decision['decision'] == 'MARKET_LOOKUP' and news_decision['scope'].get('source_type') == 'NEWS'
                 and (not relationship_news or article_action != 'LIST')):
+            # A named article must bind to the published source before the
+            # general news path ranks other articles about the same ticker.
+            if (self.admin_news is not None and (article_action == 'DETAIL'
+                    or (article_action == 'SUMMARY' and article_query(interpreted)))):
+                indexed = await self.admin_news.answer(interpreted, session_id, provider=self.provider,
+                                                       limits=self.limits, budget=self.budget)
+                if indexed is not None: return indexed
             return await self._answer_stored_news(interpreted, news_decision['scope'])
-        intent = await self._classify_intent(interpreted, context)
+        structured_financial=(news_decision['scope'].get('source_type')=='BCTC'
+            and bool(news_decision['scope'].get('metric_code') or news_decision['scope'].get('_pending_metric'))
+            and not contains(router_normalize(without_metrics(_fold(interpreted))),GRAPH_TERMS))
+        intent = None if structured_financial else await self._classify_intent(interpreted, context)
         early = intent_gate.decide(intent, interpreted) if intent is not None else None
         if early is not None and early['decision'] == 'REFUSE':
             # Rules found advice, prediction or a non-financial request: refuse before any price, graph or news search.
@@ -1613,7 +1724,7 @@ class LiveResearchService:
                     reason_code='AMBIGUOUS_CONTENT_COMPANY',scope=text_decision['scope'],
                     message='Bạn muốn tìm nội dung này cho công ty nào: '+', '.join(content_companies)+'?',
                     clarification_options=[],evidence_pack=None,errors=[])
-        if self.hybrid_router is not None and not analysis_followup:
+        if self.hybrid_router is not None and not analysis_followup and not structured_financial:
             routed = await self.hybrid_router.answer(interpreted, context, provider=self.provider,
                 limits=self.limits, budget=self.budget)
             if routed is not None:
@@ -1805,6 +1916,20 @@ class LiveResearchService:
     async def _answer_market(self, question, result, previous_result=None):
         if result['scope'].get('source_type') == 'NEWS':
             return await self._answer_stored_news(question, result['scope'])
+        request=result['scope'].get('_market_request')or{}
+        companies=result['scope'].get('companies')or[]
+        if (self.prices is not None and result['scope'].get('source_type')=='PRICE'
+                and request.get('kind')=='QUOTE' and request.get('day') and len(companies)==1):
+            # A dated quote has one authoritative source, even when the user's
+            # wording missed the analytics parser. Never switch price bases to
+            # a cached/vendor quote for the same issuer and trading day.
+            try:day=date.fromisoformat(request['day'])
+            except ValueError:day=None
+            if day is not None:
+                priced=await self.prices.answer(f'Giá đóng cửa {companies[0]} ngày {day:%d/%m/%Y}')
+                if priced is not None:
+                    if priced.get('answering'):priced['answering']['budget']=self.budget.snapshot()
+                    return priced
         if self.market is None:
             result.update(status='SYSTEM_UNAVAILABLE', reason_code='MARKET_NOT_CONFIGURED',
                           message='Dịch vụ giá và tin mới chưa được kết nối. Vui lòng thử lại sau.')
@@ -1929,6 +2054,8 @@ class LiveResearchService:
         result.update(status='EVIDENCE_READY',reason_code='STORED_NEWS_READY',query_id=pack['query_id'],
             evidence_pack=pack,retrieval_backend='stored_news_corpus')
         if scope.get('_market_request',{}).get('action','LIST') != 'LIST':
+            from .article_followup import selected_article_scope
+            result['scope']=selected_article_scope(result['scope'],pack)
             return await complete_retrieval(question,result,provider=self.provider,limits=self.limits,budget=self.budget)
         citations=[{**{key:copy.deepcopy(item[key]) for key in ('evidence_id','source_id','chunk_id',
             'source_sha256','content_sha256','source_verified','source_type','title','locator')},'citation_number':number}

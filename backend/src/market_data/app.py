@@ -132,6 +132,7 @@ async def market_lifespan(app):
                 # Index blocks/deferrals must be visible in the status, not only in report.json.
                 indexes=report.get('indexes',{})
                 app.state.daily_refresh.update(
+                    blocked_stocks=sorted(s for s,item in report.get('stocks',{}).items() if item.get('blocked')),
                     blocked_indexes=sorted(i for i,item in indexes.items() if item.get('blocked')),
                     deferred_indexes=sorted(i for i,item in indexes.items() if item.get('deferred')))
             return await refresh.run(True,index_history=service.history_for_refresh,symbols=BACKGROUND_SYMBOLS,

@@ -24,7 +24,7 @@ chỉ thay thân `getGraph` trong `api.js`.
 
 ## 2. `GET /api/graph/versions`
 
-Danh sách phiên graph có thể xem. UI dùng để chọn phiên (mặc định: phần tử đầu, mới nhất).
+Danh sách phiên graph có thể xem, có trường `published_at` (ISO datetime hoặc null). Các phiên có mốc công bố được sắp mới trước. UI tự chọn phiên mới nhất chỉ khi mọi phiên đều có mốc hợp lệ; nếu chỉ có một phiên thì chọn phiên đó. Nhiều phiên legacy thiếu mốc công bố yêu cầu chọn thủ công, không suy thứ tự từ UUID. Không thay phiên đã chỉ rõ trong deep link.
 
 ```json
 {
@@ -233,6 +233,7 @@ Theo kiểu FastAPI hiện có: `{"detail": {"code": "...", "message": "..."}}`.
 | 404 | `ENTITY_NOT_FOUND` | root không có trong phiên | EmptyState, gợi ý tìm lại |
 | 404 | `RELATION_NOT_FOUND` | cạnh không thuộc phiên | đóng Drawer, báo lỗi |
 | 503 | `GRAPH_UNAVAILABLE` | Neo4j không kết nối được | ErrorState + Thử lại |
+| 502 | `GRAPH_EVIDENCE_MISSING` | Quan hệ không có bằng chứng nguồn hợp lệ | ErrorState, kiểm tra dữ liệu graph; không thay bằng fixture |
 | 504 | `GRAPH_TIMEOUT` | quá timeout truy vấn (5 giây) | ErrorState, gợi ý giảm hop/lọc |
 
 ## 7. Fixture cho UI (trước khi có API)

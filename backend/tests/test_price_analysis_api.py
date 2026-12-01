@@ -200,7 +200,7 @@ class PriceAnalysisPostgresTests(unittest.IsolatedAsyncioTestCase):
                                          database='postgres', min_size=1, max_size=2)
         try:
             async with pool.acquire() as conn:
-                await conn.execute((ingest.PROJECT_ROOT / 'supabase/migrations/20261111000100_daily_market_activity.sql')
+                await conn.execute((ingest.PROJECT_ROOT / 'PostgreSQL/migrations/20261111000100_daily_market_activity.sql')
                                    .read_text(encoding='utf-8'))
                 await conn.execute('DELETE FROM companies WHERE symbol=$1', symbol)
                 await conn.execute('INSERT INTO companies(company_id,symbol) VALUES($1,$2)', company, symbol)

@@ -93,3 +93,22 @@ def test_metrics_failure_does_not_discard_answer():
     class Broken:
         def record(self,*args,**kwargs): raise RuntimeError('private-connection-string')
     assert asyncio.run(ObservedResearch(Engine(),Broken()).answer())=={'status':'NO_DATA'}
+
+
+def test_concurrent_observation_keeps_user_and_conversation_context(tmp_path):
+    from src.documents.research_metrics import request_owner
+    from uuid import uuid4
+    class Engine:
+        async def answer(self,question):
+            await asyncio.sleep(0)
+            return {'status':'NO_DATA'}
+    owners=[(str(uuid4()),str(uuid4())) for _ in range(2)]
+    async def turn(pair):
+        token=request_owner.set(pair)
+        try:await ObservedResearch(Engine(),ResearchMetrics(tmp_path)).answer(pair[0])
+        finally:request_owner.reset(token)
+    async def run():await asyncio.gather(*(turn(p) for p in owners))
+    asyncio.run(run())
+    stored=ResearchMetrics(tmp_path).list()['items']
+    assert {(r['user_id'],r['conversation_id']) for r in stored}==set(owners)
+    assert request_owner.get()==(None,None)

@@ -3,7 +3,7 @@ from pathlib import Path
 import unittest
 from uuid import uuid4
 
-MIGRATION = Path(__file__).resolve().parents[2] / 'supabase/migrations/20261112000000_financial_report_verifications.sql'
+MIGRATION = Path(__file__).resolve().parents[2] / 'PostgreSQL/migrations/20261112000000_financial_report_verifications.sql'
 INSERT = ("INSERT INTO financial_report_verifications(verification_id,report_id,document_id,job_id,status) "
           "VALUES($1,$2,$3,$4,$5)")
 

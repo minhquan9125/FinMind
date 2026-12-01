@@ -247,7 +247,7 @@ async def run(args):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--golden", type=Path,
-                        default=ROOT / "Golden_TestSet_Lo1_Lo2_TinTuc_GiaCoPhieu.md")
+                        default=ROOT / "backend/src/documents/golden/Golden_TestSet_Lo1_Lo2_TinTuc_GiaCoPhieu.md")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--top-k", type=int, default=5)
     asyncio.run(run(parser.parse_args()))

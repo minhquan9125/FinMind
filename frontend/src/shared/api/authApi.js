@@ -102,10 +102,14 @@ export async function apiGoogleLogin(credential) {
     body: JSON.stringify({ credential }),
   });
 
-  const body = await res.json();
+  const body = await res.json().catch(() => null);
   if (!res.ok) {
-    throw new Error(body.detail || "Đăng nhập bằng tài khoản Google thất bại.");
+    const fallback = res.status >= 500
+      ? "Máy chủ đăng nhập tạm thời không khả dụng. Vui lòng thử lại."
+      : "Đăng nhập bằng tài khoản Google thất bại.";
+    throw new Error(body?.detail || fallback);
   }
+  if (!body?.data) throw new Error("Máy chủ trả phản hồi đăng nhập không hợp lệ.");
   return body.data;
 }
 

@@ -10,6 +10,9 @@ from ..b1_answering.evidence.citations import prepare_evidence, validate_draft
 from ..b1_answering.evidence.grounded import source_row_fallback
 
 
+_BARE_REVENUE=re.compile(r'\bdoanh thu (?:va|cung)\b|\b(?:va|cung) doanh thu\b')
+
+
 def plan_operation(question, decision):
     if decision.get('decision') in ('UNSUPPORTED','RESOLVE_REFERENCE'):return None
     scope=decision['scope']
@@ -24,6 +27,9 @@ def plan_operation(question, decision):
         or set(DEFAULT_COMPANIES.get(slot[1],())).intersection(scope.get('companies',[]))))
     if not metrics and continuation and scope.get('_financial_operation'):
         metrics=list(scope.get('_metric_codes')or[])
+    # Beside another metric, plain "doanh thu" is the net figure; the answer row names it.
+    if len(metrics) in (1,2) and not {'NET_REVENUE','GROSS_REVENUE'}&set(metrics) and _BARE_REVENUE.search(remainder):
+        metrics=['NET_REVENUE',*metrics]
     if not metrics:return None
     if decision.get('reason_code') in ('AMBIGUOUS_PERIOD','CONFLICTING_PERIODS','UNSUPPORTED_PERIOD'):
         # The single-period parser may stop before resolving company/entity.

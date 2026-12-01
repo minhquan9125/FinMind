@@ -119,6 +119,29 @@ def graph_relations_extract(facts, pack, relation_types):
 
 
 
+def append_graph_extract(answer, facts, pack, relation_types):
+    """Keep verified relationships alongside a financial fallback, with shared citations."""
+    extract = graph_relations_extract(facts, pack, relation_types)
+    if extract is None:
+        return
+    citations = answer.setdefault('citations', [])
+    by_id = {c['evidence_id']: c['citation_number'] for c in citations}
+    remap = {}
+    next_number = max((c['citation_number'] for c in citations), default=0) + 1
+    for citation in extract['citations']:
+        eid = citation['evidence_id']
+        if eid not in by_id:
+            by_id[eid] = next_number
+            next_number += 1
+            citations.append({**citation, 'citation_number': by_id[eid]})
+        remap[citation['citation_number']] = by_id[eid]
+    text = re.sub(r'\[(\d+)\]', lambda match: '[' + str(remap[int(match[1])]) + ']', extract['draft'])
+    answer['draft'] += '\n\n' + text
+    answer.setdefault('claims', []).extend(extract['claims'])
+    answer.setdefault('cautions', []).extend(extract['cautions'])
+    answer.setdefault('trace', []).append(dict(event='both_verified_graph_extract_appended'))
+
+
 class Neo4jChatRetriever:
     """Reuse the viewer's READY/read-only contract and WBS06 source replay."""
     def __init__(self, retriever, reader_factory, ticker_map_factory=None):
@@ -307,6 +330,14 @@ class Neo4jChatRetriever:
                 refs = [r for fact in facts for r in fact['evidence']]
                 # Pin every source to the chat's current corpus, not a graph-supplied corpus.
                 await reader.prefetch([r['chunk_id'] for r in refs], cid)
+                origins={}
+                for fact in facts:
+                    for raw in fact['evidence']:
+                        origin=raw.get('corpus_id') or fact.get('origin_corpus_id')
+                        if origin and str(origin)!=cid:
+                            origins.setdefault(str(origin),[]).append(raw['chunk_id'])
+                for origin,ids in origins.items():
+                    await reader.prefetch(ids,origin)
                 for fact in facts:
                     if not fact['evidence']:
                         raise GraphChatError('GRAPH_EVIDENCE_MISSING')
@@ -435,8 +466,14 @@ class WebChatRouter:
                 content_scope['periods']=[day] if day else explicit.get('periods') or ['LATEST_AVAILABLE_PERIOD']
         trace['vector_calls'] += 1
         trace['recovery']={'from':'GRAPH','to':source,'reason':'NO_VERIFIED_RELATIONS'}
+        lookup_question=question
+        if scope.get('position_code')=='BOARD_CHAIR':
+            from .followup_scope import company_continuation
+            from .hybrid_router.decision_engine import DEFAULT_COMPANIES
+            if company_continuation(question,scope['companies'],DEFAULT_COMPANIES):
+                lookup_question='Ai là Chủ tịch hội đồng quản trị '+', '.join(scope['companies'])+'?'
         try:
-            lookup=self.content_retriever.retrieve(question,content_scope)
+            lookup=self.content_retriever.retrieve(lookup_question,content_scope)
             content = await asyncio.wait_for(lookup, min(self.timeout,20))
         except TimeoutError as exc:
             raise GraphChatError('CONTENT_FALLBACK_TIMEOUT') from exc
@@ -451,6 +488,14 @@ class WebChatRouter:
                 r'(?:nguon(?: dau| o dau| nao| cua cau (?:tra loi )?(?:truoc|vua roi))?|xem nguon|cho (?:toi |minh |t )?xem nguon|trich dan(?: dau| nao)?)',
                 _normalize(question))):
             return None
+        if (context or {}).get('source_type') == 'BCTC' and (context or {}).get('metric_code'):
+            from .followup_scope import company_continuation
+            from .hybrid_router.decision_engine import DEFAULT_COMPANIES
+            from .input_normalization import registered_symbols
+            if company_continuation(question, registered_symbols(), DEFAULT_COMPANIES):
+                # A company-only correction retains the financial slots. Do not
+                # classify the short reply as a new relationship search.
+                return None
         try:
             plan = await asyncio.wait_for(asyncio.to_thread(lambda: self.planner_factory().decide(
                 question, context=session_scope(context), request_id=str(uuid.uuid4()))), self.timeout)
@@ -584,7 +629,16 @@ class WebChatRouter:
         result.update(status='EVIDENCE_READY', reason_code='GRAPH_EVIDENCE_READY', query_id=pack['query_id'],
                       evidence_pack=pack, retrieval_backend=pack['retrieval_backend'])
         answer = await complete_retrieval(question, result, provider=provider, limits=limits, budget=budget)
-        if (answer.get('answering') or {}).get('status') != 'DRAFT_READY' and answer.get('answering') is not None:
+        answering = answer.get('answering') or {}
+        if (plan.route == 'BOTH' and answering.get('status') == 'DRAFT_READY'
+                and answering.get('reason_code') in ('SOURCE_EXTRACT_FALLBACK', 'PARTIAL_CLAIMS')):
+            append_graph_extract(answering, facts, pack, scope.get('relation_types'))
+        empty_list=(plan.route=='GRAPH' and answering.get('status')=='DRAFT_READY'
+            and set(scope.get('relation_types') or []) <= {'HAS_SUBSIDIARY','HAS_ASSOCIATE'}
+            and bool(re.search(r'\b(?:bao gom|nhu sau)\s*:\s*$',
+                _normalize(re.sub(r'\[\d+\]','',answering.get('draft') or '')).strip())))
+        if ((answering.get('status') != 'DRAFT_READY' or empty_list)
+                and answer.get('answering') is not None):
             extract = graph_relations_extract(facts, pack, scope.get('relation_types'))
             if extract:
                 answer['answering'].update(extract)

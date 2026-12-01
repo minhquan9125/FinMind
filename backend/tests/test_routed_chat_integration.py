@@ -59,7 +59,7 @@ def test_live_router_result_reaches_persistable_answer(monkeypatch):
     monkeypatch.setattr(api, 'get_settings', lambda: SimpleNamespace(
         hybrid_router_mode='live', research_corpus_version_id='corpus-frozen'))
     monkeypatch.setattr(api, 'get_router_engine', lambda: Decision())
-    monkeypatch.setattr(api, '_get_live_engine', lambda loop: Engine())
+    monkeypatch.setattr(api, '_get_live_engine', lambda loop, corpus_id=None: Engine())
     monkeypatch.setattr(db, 'get_pool', lambda: object())
     monkeypatch.setattr(routed_answer, 'replay_pinned_source', source)
     answer = asyncio.run(api.run_routed_chat_answer('Công ty con FPT năm 2025?'))
@@ -78,7 +78,7 @@ def test_vector_route_keeps_existing_b1_chat(monkeypatch):
 
     monkeypatch.setattr(api, 'get_settings', lambda: SimpleNamespace(hybrid_router_mode='live'))
     monkeypatch.setattr(api, 'get_router_engine', lambda: Decision())
-    monkeypatch.setattr(api, '_get_live_engine', lambda loop: (_ for _ in ()).throw(
+    monkeypatch.setattr(api, '_get_live_engine', lambda loop, corpus_id=None: (_ for _ in ()).throw(
         AssertionError('VECTOR must not load GRAPH adapter')))
     assert asyncio.run(api.run_routed_chat_answer('Doanh thu FPT năm 2025?')) is None
 
@@ -98,7 +98,7 @@ def test_route_change_never_presents_a_different_branch_as_the_answer(monkeypatc
     monkeypatch.setattr(api, 'get_settings', lambda: SimpleNamespace(
         hybrid_router_mode='live', research_corpus_version_id='corpus-frozen'))
     monkeypatch.setattr(api, 'get_router_engine', lambda: Decision())
-    monkeypatch.setattr(api, '_get_live_engine', lambda loop: Engine())
+    monkeypatch.setattr(api, '_get_live_engine', lambda loop, corpus_id=None: Engine())
     answer = asyncio.run(api.run_routed_chat_answer('TCB với FPT năm 2025?'))
     assert answer['status'] == 'INSUFFICIENT_EVIDENCE'
     assert answer['reason_code'] == 'ROUTE_CHANGED'

@@ -35,8 +35,9 @@ def test_content_fallback_timeout_is_not_reported_as_graph_timeout():
             return value, []
     class SlowContent(Content):
         async def retrieve(self, question, scope):
-            await asyncio.sleep(1)
-    route = WebChatRouter(lambda: DecisionEngine(Predictor()), EmptyGraph(), SlowContent(), timeout=.1)
+            await asyncio.sleep(10)
+    # Long enough for a cold planner start; only the content lookup may time out.
+    route = WebChatRouter(lambda: DecisionEngine(Predictor()), EmptyGraph(), SlowContent(), timeout=3)
     result = asyncio.run(LiveResearchService(SlowContent(), hybrid_router=route).answer('Ai là Chủ tịch VCB?', 'isolated'))
     assert result['reason_code'] == 'CONTENT_FALLBACK_TIMEOUT'
     assert result['hybrid_router']['graph_calls'] == 1

@@ -19,34 +19,32 @@ export default function VocabPanel({ documentId }) {
 
   return (
     <div className="bg-white border border-border rounded-2xl p-4.5 mb-4">
-      <h2 className="text-sm font-semibold mb-2.5">4. Document vocabulary</h2>
+      <h2 className="text-sm font-semibold mb-2.5">Từ vựng của tài liệu</h2>
       <div className="text-[11.5px] text-muted mb-2.5">
         {data
-          ? `${data.vocab_size} distinct terms in the document. Showing ${data.rows.length}${
-              data.truncated ? " (limited to first 300 rows, use the filter below)" : ""
-            }, sorted by document frequency (df) descending.`
-          : "Loading..."}
+          ? `${data.vocab_size} từ khác nhau, đang hiện ${data.rows.length}${data.truncated ? " (dùng ô lọc để thu hẹp)" : ""}.`
+          : "Đang tải…"}
       </div>
       <input
         type="text"
         className="w-full px-2.5 py-2 border border-border rounded-lg text-[13px] mb-2.5"
-        placeholder="Filter vocabulary by keyword..."
+        placeholder="Lọc theo từ khóa…"
         value={filter}
         onChange={(e) => setFilter(e.target.value)}
       />
-      {error && <div className="text-red-600 text-[12.5px]">Error: {error}</div>}
+      {error && <div className="text-red-600 text-[12.5px]">Lỗi: {error}</div>}
       <div className="max-h-[340px] overflow-y-auto border border-border rounded-[10px]">
         <table className="w-full border-collapse text-xs">
           <thead>
             <tr>
               <th className="sticky top-0 bg-brand-light text-brand-dark text-left px-2.5 py-1.5 text-[11px]">
-                Term (token)
+                Từ
               </th>
               <th className="sticky top-0 bg-brand-light text-brand-dark text-right px-2.5 py-1.5 text-[11px]">
-                Appears in (chunks)
+                Số đoạn chứa
               </th>
               <th className="sticky top-0 bg-brand-light text-brand-dark text-right px-2.5 py-1.5 text-[11px]">
-                Total count (TF)
+                Số lần (TF)
               </th>
               <th className="sticky top-0 bg-brand-light text-brand-dark text-right px-2.5 py-1.5 text-[11px]">
                 IDF
@@ -57,7 +55,7 @@ export default function VocabPanel({ documentId }) {
             {data && data.rows.length === 0 && (
               <tr>
                 <td colSpan={4} className="text-center text-muted py-3.5">
-                  No matching term.
+                  Không có từ phù hợp.
                 </td>
               </tr>
             )}

@@ -4,7 +4,7 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_GOLDEN = ROOT / "Golden_TestSet_Lo1_Lo2_TinTuc_GiaCoPhieu.md"
+DEFAULT_GOLDEN = ROOT / "backend/src/documents/golden/Golden_TestSet_Lo1_Lo2_TinTuc_GiaCoPhieu.md"
 
 KINDS = {
     "Tìm đoạn bằng vector": "vector",

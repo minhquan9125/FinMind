@@ -24,9 +24,13 @@ def index_for_document(document, chunk_words, overlap, model):
     return index_version_id_for(chunk_words, overlap, model)
 
 
-async def resolve_result_rows(conn, rows, *, preview_source_changed=False, source_cache=None):
+async def resolve_result_rows(conn, rows, *, preview_source_changed=False, source_cache=None,
+                              prefetch_sources=False):
     """Rebuild result text exclusively from verified sources."""
     resolved, sources = [], {} if source_cache is None else source_cache
+    if prefetch_sources:
+        from .source_prefetch import prefetch_source_rows
+        await prefetch_source_rows(conn, rows, sources)
     for record in rows:
         row = dict(record)
         try:
@@ -39,7 +43,7 @@ async def resolve_result_rows(conn, rows, *, preview_source_changed=False, sourc
         row['locator_json'] = locator
         if 'admin_news_snapshot' in locator:
             from .admin_news_index import resolve_snapshot
-            row['text'] = await resolve_snapshot(conn, locator, row['content_hash'].strip())
+            row['text'] = await resolve_snapshot(conn, locator, row['content_hash'].strip(), source_cache=sources)
         elif 'reconstruction' in locator:
             # Validate metadata before using max_words in a source query.
             from .chunk_reconstruction import _metadata

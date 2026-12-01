@@ -59,7 +59,7 @@ async def run(args):
         settings.chunk_words - settings.chunk_stride,
         settings.embedding_model_ref,
     )
-    questions = load_golden(ROOT / "Golden_TestSet_Lo1_Lo2_TinTuc_GiaCoPhieu.md")
+    questions = load_golden(ROOT / "backend/src/documents/golden/Golden_TestSet_Lo1_Lo2_TinTuc_GiaCoPhieu.md")
     await connect()
     try:
         embedder = get_embedding_service()

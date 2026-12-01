@@ -102,7 +102,8 @@ def test_short_day_uses_previous_month_and_rejects_invalid_day_without_rolling()
     'noi', 'dung', 'du', 'an', 'cong', 'vien', 'nghe', 'xem', 'giup', 'bao', 'nhieu'])
 @pytest.mark.parametrize('tone', ['s', 'f', 'r', 'x', 'j'])
 def test_generated_telex_tone_variants(stem, tone):
-    assert normalize_user_text(stem+tone) == stem
+    # A few stems are also restored to their accented word (bai -> bài).
+    assert _fold(normalize_user_text(stem+tone)) == stem
 
 
 @pytest.mark.parametrize(('key', 'value'), list(_rules()[0]['aliases'].items()))

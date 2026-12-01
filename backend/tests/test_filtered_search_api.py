@@ -2,7 +2,10 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 import pytest
 
+from uuid import uuid4
+
 from src.api.routers import search
+from src.auth.authorization import Principal, current_principal
 from src.documents import repository
 from src.documents.embeddings import get_embedding_service
 
@@ -15,6 +18,7 @@ class FakeEmbedder:
 app = FastAPI()
 app.include_router(search.router)
 app.dependency_overrides[get_embedding_service] = lambda: FakeEmbedder()
+app.dependency_overrides[current_principal] = lambda: Principal(uuid4(), frozenset({'RESEARCHER'}))
 client = TestClient(app)
 
 
@@ -195,3 +199,12 @@ def test_filtered_search_rejects_unready_or_incompatible_corpus(
     })
     assert response.status_code == 409
     assert response.json()["detail"] == expected
+
+
+@pytest.mark.parametrize('path,body', [('/api/search/filtered', {'query': 'FPT'}),
+                                       ('/api/search/price', {'question': 'Giá FPT?'})])
+def test_search_needs_a_signed_in_user(path, body):
+    anonymous = FastAPI()
+    anonymous.include_router(search.router)
+    anonymous.dependency_overrides[get_embedding_service] = lambda: FakeEmbedder()
+    assert TestClient(anonymous).post(path, json=body).status_code == 401

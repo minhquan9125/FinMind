@@ -18,13 +18,11 @@ export default function ChunkDetailPanel({ documentId }) {
 
   return (
     <div className="bg-white border border-border rounded-2xl p-4.5 mb-4">
-      <h2 className="text-sm font-semibold mb-2.5">3. Chunk detail &amp; keywords</h2>
+      <h2 className="text-sm font-semibold mb-2.5">Chi tiết đoạn và từ khóa</h2>
       <div className="text-[11.5px] text-muted leading-relaxed mb-2">
-        Each chunk is now stored as a BAAI/bge-m3 dense vector (used for search above). The keyword weights and
-        token trace below are TF-IDF, kept only as a human-readable explanation of which words distinguish each
-        chunk - they are not what ranks search results anymore (see backend/src/text_analysis.py).
+        Trọng số TF-IDF chỉ để giải thích từ khóa, không dùng để xếp hạng kết quả tìm.
       </div>
-      {error && <div className="text-red-600 text-[12.5px]">Error: {error}</div>}
+      {error && <div className="text-red-600 text-[12.5px]">Lỗi: {error}</div>}
       <div className="max-h-[420px] overflow-y-auto mt-2">
         {chunks.map((c) => {
           const open = openIndex === c.index;
@@ -36,10 +34,10 @@ export default function ChunkDetailPanel({ documentId }) {
               >
                 <span className="text-xs font-bold text-brand-dark">
                   <span className={`inline-block transition-transform ${open ? "rotate-90" : ""}`}>&#9656;</span>{" "}
-                  Chunk #{c.index + 1} &middot; page {c.page}
+                  Đoạn {c.index + 1} &middot; trang {c.page ?? "—"}
                 </span>
                 <span className="text-[11px] text-muted whitespace-nowrap">
-                  {c.word_count} words &middot; {c.token_count} tokens &middot; {c.unique_count} unique
+                  {c.word_count} từ &middot; {c.token_count} token &middot; {c.unique_count} từ khác nhau
                 </span>
               </div>
               <div className="flex flex-wrap gap-1.5 mt-2">
@@ -53,8 +51,7 @@ export default function ChunkDetailPanel({ documentId }) {
                 <>
                   <div className="mt-2.5 pt-2.5 border-t border-dashed border-border">
                     <div className="text-[10.5px] text-muted mb-1.5">
-                      Word filtering trace (tokenization step) - struck-through words were removed before
-                      TF-IDF:
+                      Từ bị gạch là từ đã bỏ trước khi tính TF-IDF:
                     </div>
                     <div className="leading-[2.1]">
                       {c.trace.map((t, i) => (

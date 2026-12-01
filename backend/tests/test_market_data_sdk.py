@@ -96,11 +96,11 @@ class SDKTests(unittest.TestCase):
 
     def test_child_receives_source_key_from_project_env(self):
         with tempfile.TemporaryDirectory() as folder:
-            Path(folder, ".env").write_text("FHSC_API_KEY=sample-test-key\n", encoding="utf-8")
+            Path(folder, ".env").write_text("FINMIND_VNSTOCK_SOURCE=fhsc\nFHSC_API_KEY=sample-test-key\n", encoding="utf-8")
             client = BatchSDKClient(folder)
             child = Mock()
             child.stdout.readline.return_value = ""
-            with patch.dict(os.environ, {"FHSC_API_KEY": ""}), \
+            with patch.dict(os.environ, {"FHSC_API_KEY": "", "FINMIND_VNSTOCK_SOURCE": ""}), \
                  patch("backend.src.market_data.sdk.subprocess.Popen", return_value=child) as spawn:
                 client._start()
                 self.assertEqual(spawn.call_args.kwargs["env"]["FHSC_API_KEY"], "sample-test-key")
@@ -108,7 +108,7 @@ class SDKTests(unittest.TestCase):
 
 
 class SDKChildTests(unittest.TestCase):
-    def run_child(self, request, *, session_open=True):
+    def run_child(self, request, *, session_open=True, source="fhsc"):
         with tempfile.TemporaryDirectory() as folder:
             quote_frame = MagicMock()
             quote_frame.copy.return_value = quote_frame
@@ -130,7 +130,7 @@ class SDKChildTests(unittest.TestCase):
             module = types.ModuleType("vnstock")
             module.Market = Mock(return_value=market)
             output = io.StringIO()
-            with patch.dict(sys.modules, {"vnstock": module}), patch.dict(os.environ, {"FINMIND_LIVE_SDK_HOME": folder}), \
+            with patch.dict(sys.modules, {"vnstock": module}), patch.dict(os.environ, {"FINMIND_LIVE_SDK_HOME": folder, "FINMIND_VNSTOCK_SOURCE": source}), \
                  patch.object(sys, "stdin", io.StringIO(request + "\n")), patch.object(sys, "stdout", output), \
                  patch("backend.src.market_data.session.SessionGate", return_value=lambda _: session_open):
                 main()
@@ -141,6 +141,14 @@ class SDKChildTests(unittest.TestCase):
         market.quote.assert_called_once_with(["FPT", "VCB"])
         self.assertEqual(result["rows"][0]["close_price"], "61000")
         self.assertEqual(result["rows"][0]["source"], "vnstock_fhsc")
+
+    def test_kbs_keeps_the_guest_sdk_calls(self):
+        result, market = self.run_child('{"symbols":["FPT"],"automatic":true}', source="kbs")
+        market.quote.assert_called_once_with(symbol=["FPT"], get_all=True)
+        self.assertEqual(result["source"], "vnstock_kbs")
+        result, market = self.run_child('{"action":"index_history","symbol":"VNINDEX"}', source="kbs")
+        self.assertEqual(market.index.return_value.ohlcv.call_args.kwargs["source"], "kbs")
+        self.assertEqual(result["source"], "vnstock_kbs")
 
     def test_index_history_calls_public_index_api_only(self):
         result, market = self.run_child('{"action":"index_history","symbol":"UPCOMINDEX"}')

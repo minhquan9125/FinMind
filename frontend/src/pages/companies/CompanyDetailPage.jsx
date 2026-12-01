@@ -403,7 +403,7 @@ export default function CompanyDetailPage() {
                     {graphAvailable && (
                       <Link
                         className="text-sm font-medium text-blue-600 hover:underline"
-                        to={`/graph?company=${ticker}`}
+                        to={`/graph?company=${encodeURIComponent(ticker)}`}
                       >
                         Khám phá quan hệ dữ liệu →
                       </Link>

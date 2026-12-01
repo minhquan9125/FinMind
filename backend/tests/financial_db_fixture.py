@@ -5,7 +5,7 @@ from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[2]
 SCHEMA = ROOT / 'docker/postgres/init/010_schema.sql'
-MIGRATION = ROOT / 'supabase/migrations/20261112000000_financial_report_verifications.sql'
+MIGRATION = ROOT / 'PostgreSQL/migrations/20261112000000_financial_report_verifications.sql'
 # quarantine_records extras that exist on the real VPS but not in 010_schema.sql.
 QUARANTINE_EXTRAS = ('review_id uuid', 'reasons jsonb', 'candidate_payload jsonb', 'evaluation_payload jsonb')
 

@@ -15,3 +15,8 @@ test("known metadata wins and unsafe symbols are rejected", () => {
   assert.deepEqual(searchCompanies([fpt], "cong nghe"), [fpt]);
   for (const value of ["../CTR", "AB", "ABCD", "<X>"]) assert.equal(companyPlaceholder(value), null);
 });
+
+test("brand names find the company registered under its legal name", () => {
+  const vcb = { id: "VCB", name: "Ngân hàng TMCP Ngoại thương Việt Nam", sector: "Ngân hàng" };
+  assert.deepEqual(searchCompanies([vcb], "vietcom").map(({ id }) => id), ["VCB"]);
+});

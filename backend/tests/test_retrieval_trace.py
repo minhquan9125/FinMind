@@ -7,7 +7,10 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from uuid import uuid4
+
 from src.api.routers import search
+from src.auth.authorization import Principal, current_principal
 from src.documents import repository, retrieval_trace
 from src.documents.chunk_reconstruction import ReconstructionError
 from src.documents.embeddings import get_embedding_service
@@ -21,6 +24,7 @@ class FakeEmbedder:
 app = FastAPI()
 app.include_router(search.router)
 app.dependency_overrides[get_embedding_service] = lambda: FakeEmbedder()
+app.dependency_overrides[current_principal] = lambda: Principal(uuid4(), frozenset({'RESEARCHER'}))
 client = TestClient(app)
 
 

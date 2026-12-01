@@ -6,9 +6,9 @@
 // actually observe: sending the file, the server working, and done.
 
 const STEPS = [
-  { key: "uploading", label: "Sending PDF", desc: "upload to backend" },
-  { key: "processing", label: "Server processing", desc: "extract, chunk, embed, index" },
-  { key: "ready", label: "Ready", desc: "can search now" },
+  { key: "uploading", label: "Gửi tệp", desc: "tải lên máy chủ" },
+  { key: "processing", label: "Máy chủ xử lý", desc: "đọc, chia đoạn, tạo vector" },
+  { key: "ready", label: "Sẵn sàng", desc: "tìm được ngay" },
 ];
 
 export default function PipelineStepper({ status }) {

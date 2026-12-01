@@ -44,7 +44,7 @@ def parse_golden(text):
 
 
 def golden_path(root=None):
-    base = Path(root) if root else Path(__file__).resolve().parents[3]
+    base = Path(root) if root else Path(__file__).resolve().parent / 'golden'
     for name in (GOLDEN_FILE, FALLBACK_FILE):
         if (base / name).is_file():
             return base / name

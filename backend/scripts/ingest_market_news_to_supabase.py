@@ -10,7 +10,7 @@ Each source file is also kept as one row in raw_payloads, with an ingestion_jobs
 row, so every price bar / article can be traced back to its file.
 
 Dry-run by default (no database connection). Pass --apply to write. Run
-supabase/migrations/20261008000000_add_news_articles.sql and 20261008000100_add_market_extras.sql first.
+PostgreSQL/migrations/20261008000000_add_news_articles.sql and 20261008000100_add_market_extras.sql first.
 """
 
 from __future__ import annotations
@@ -429,7 +429,7 @@ async def run(args: argparse.Namespace) -> int:
             ["price_indicators", "market_index_bars", "market_live_snapshots"] if do_prices else [])
         for table in needed:
             if not await conn.fetchval("SELECT to_regclass($1)", f"public.{table}"):
-                raise RuntimeError(f"Chua co bang {table}. Chay cac file trong supabase/migrations/2026100800*.sql truoc.")
+                raise RuntimeError(f"Chua co bang {table}. Chay cac file trong PostgreSQL/migrations/2026100800*.sql truoc.")
         print("Applying:")
         if do_prices:
             await apply_prices(conn, price_plans, overwrite=not args.no_overwrite)

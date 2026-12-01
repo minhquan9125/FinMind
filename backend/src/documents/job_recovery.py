@@ -8,24 +8,9 @@ import os
 
 @contextmanager
 def worker_lock(queue, ident):
-    from .pg_state import enabled, _await
-    if enabled():
-        import asyncpg
-        from ..core.config import get_settings
-        settings = get_settings()
-        url = settings.admin_state_database_url or settings.admin_ingest_database_url
-        if not url:
-            raise ValueError('ADMIN_STATE_DATABASE_URL_REQUIRED')
-        conn = _await(asyncpg.connect(url.get_secret_value(), timeout=15))
-        try:
-            acquired = _await(conn.fetchval("SELECT pg_try_advisory_lock(hashtext('finmind-worker'),hashtext($1))", ident))
-            try:
-                yield acquired
-            finally:
-                if acquired:
-                    _await(conn.fetchval("SELECT pg_advisory_unlock(hashtext('finmind-worker'),hashtext($1))", ident))
-        finally:
-            _await(conn.close())
+    if getattr(queue, 'postgres', False):
+        from .admin_state import worker_lock as shared_lock
+        with shared_lock(ident) as acquired: yield acquired
         return
     path=queue.root/'worker-locks'/ (ident+'.lock');path.parent.mkdir(parents=True,exist_ok=True)
     stream=path.open('a+b');locked=False

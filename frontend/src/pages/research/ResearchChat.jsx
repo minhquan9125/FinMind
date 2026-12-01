@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { useAuth } from "../../shared/context/AuthContext.jsx";
 import { useSearchParams } from "../../app/router.jsx";
 import { Drawer } from "../../shared/ui/index.js";
-import { createSession, listSessions, getSession, sendSynchronizedMessage, resumeSession, exportSession, saveFile } from "./chatApi.js";
+import { createSession, listSessions, getSession, sendSynchronizedMessage, resumeSession, deleteSession, exportSession, saveFile } from "./chatApi.js";
 import { citationView, modeLabel } from './citationView.js';
 import { clarificationChoices } from './clarificationView.js';
 import ResearchIcon from "./ResearchIcon.jsx";
@@ -247,6 +247,21 @@ export default function ResearchChat({ historyOpen, onHistoryClose, resetKey = 0
       void refreshHistory(epoch);
     }, "history");
   }
+  function remove(item) {
+    if (!window.confirm(`Xóa hội thoại "${item.preview || "Phiên chưa có câu hỏi"}"? Không thể khôi phục.`)) return;
+    void run(async epoch => {
+      try { await deleteSession(item.session_id); }
+      catch (error) { if (error.status !== 404) throw error; } // already deleted elsewhere
+      if (!valid(epoch)) return;
+      if (pinView.ids.includes(item.session_id)) togglePin(item.session_id);
+      if (snapshot?.session_id === item.session_id) {
+        stored(owner, null);
+        questionHistory.current = null;
+        setModel(previous => ({ ...previous, snapshot: null }));
+      }
+      await refreshHistory(epoch);
+    }, "history");
+  }
   function reload() {
     if (!snapshot) return;
     void run(async epoch => {
@@ -271,10 +286,10 @@ export default function ResearchChat({ historyOpen, onHistoryClose, resetKey = 0
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs text-amber-800">{modeLabel(snapshot)}</p>
         {snapshot?.messages?.length > 0 && <div className="flex items-center gap-2" aria-label="Xuất đoạn chat">
-          {['txt', 'json'].map(format => <button key={format} type="button" disabled={exporting}
+          {[['pdf', 'PDF'], ['xlsx', 'Excel']].map(([format, label]) => <button key={format} type="button" disabled={exporting}
             onClick={() => downloadChat(format)}
             className="rounded-md border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50">
-            Xuất {format.toUpperCase()}</button>)}
+            Xuất {label}</button>)}
         </div>}
       </div>
       {exportError && <p role="alert" className="mt-1 text-xs text-red-700">{exportError}</p>}
@@ -379,6 +394,7 @@ export default function ResearchChat({ historyOpen, onHistoryClose, resetKey = 0
           </div>
           <p className="mt-1 text-xs text-slate-500">{item.turns} lượt · {new Date(item.saved_at).toLocaleString("vi-VN")}</p>
           <button type="button" disabled={view.loading} onClick={() => resume(item.session_id)} className="mt-2 min-h-11 text-blue-600 underline disabled:opacity-50">Mở và tiếp tục</button>
+          <button type="button" disabled={view.loading} onClick={() => remove(item)} aria-label={`Xóa hội thoại ${item.preview || "chưa có câu hỏi"}`} className="ml-4 mt-2 min-h-11 text-red-700 underline disabled:opacity-50">Xóa</button>
         </article>)}
       </div>
     </Drawer>

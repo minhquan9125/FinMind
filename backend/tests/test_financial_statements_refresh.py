@@ -422,9 +422,9 @@ class RefreshTests(unittest.IsolatedAsyncioTestCase):
         fpt = report['symbols']['FPT']
         self.assertEqual(set(fpt), {'status', 'new_reports', 'new_versions', 'verifications_added', 'verified',
                                     'partial', 'mismatch', 'skipped', 'error', 'unknown_metrics'})
-        # 2 periods x 4 sections would be new; IS + BS of both periods get a verification.
+        # 2 periods x 4 sections would be new; IS, BS and the independent CASH_FLOW of both get a verification.
         self.assertEqual((fpt['status'], fpt['new_reports'], fpt['verifications_added'], fpt['verified'],
-                          fpt['partial']), ('ok', 8, 4, 2, 2))
+                          fpt['partial']), ('ok', 8, 6, 2, 4))
         self.assertEqual(report['documents_added'], 2)
         self.assertTrue(all(item['status'] == 'ok' for item in report['symbols'].values()))
         self.assertEqual(sorted(self.downloads), sorted([CONS_2025, CONS_2024]))  # PDFs still cached
@@ -434,7 +434,7 @@ class RefreshTests(unittest.IsolatedAsyncioTestCase):
         first = self.reports[-1]
         self.assertTrue(first['apply'])
         self.assertEqual((first['symbols']['FPT']['new_reports'], first['symbols']['FPT']['verifications_added'],
-                          first['symbols']['BID']['new_reports'], first['documents_added']), (8, 4, 8, 2))
+                          first['symbols']['BID']['new_reports'], first['documents_added']), (8, 6, 8, 2))
         self.assertNotIn(SEP_2025, self.downloads)  # consolidated verified: separate file never fetched
         verified = await self.current('2025-YEAR', 'BALANCE_SHEET')
         self.assertEqual((verified['status'], verified['statement_scope'], verified['audit_status']),
@@ -471,7 +471,7 @@ class RefreshTests(unittest.IsolatedAsyncioTestCase):
             cur = await self.current('2024-YEAR', section)
             self.assertEqual(cur['status'], 'PARTIAL')
             self.assertIn('NO_TEXT_LAYER', cur['reason_codes'])
-        self.assertEqual(self.reports[-1]['symbols']['FPT']['partial'], 2)
+        self.assertEqual(self.reports[-1]['symbols']['FPT']['partial'], 4)
 
     async def test_cache_sha_mismatch_redownloads(self):
         self.assertEqual(await self.run_job(True), 0)
