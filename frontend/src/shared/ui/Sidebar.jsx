@@ -1,11 +1,14 @@
 import AppIcon from "./AppIcon.jsx";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import SidebarItem from "./SidebarItem.jsx";
 import { Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext.jsx";
 import { PATHS } from "../paths.js";
 import WorkspaceBar from "./WorkspaceBar.jsx";
 import FinMindMark from "./FinMindMark.jsx";
+
+// Every page mounts its own sidebar; remember the menu position so it does not jump back to the top.
+const navScroll = new Map();
 
 // groups: [{ label: "Nghiên cứu chính", items: [{ id, label, icon }] }]
 // The parent page owns activeId and decides what onSelect does.
@@ -14,6 +17,17 @@ export default function Sidebar({ groups = [], activeId, onSelect, brand = "FinM
   const [menuOpen, setMenuOpen] = useState(false);
   const menuId = useId();
   const accountRef = useRef(null);
+  const navRef = useRef(null);
+  const scrollKey = badge || brand;
+  useLayoutEffect(() => {
+    const nav = navRef.current;
+    nav.scrollTop = navScroll.get(scrollKey) || 0;
+    const active = nav.querySelector("[aria-current=page]");
+    if (!active) return;
+    const box = nav.getBoundingClientRect(), item = active.getBoundingClientRect();
+    if (item.bottom > box.bottom) nav.scrollTop += item.bottom - box.bottom + 8;
+    else if (item.top < box.top) nav.scrollTop -= box.top - item.top + 8;
+  }, [scrollKey, activeId]);
   const hasActions = Boolean(onProfile || onLogout);
 
   useEffect(() => {
@@ -44,7 +58,7 @@ export default function Sidebar({ groups = [], activeId, onSelect, brand = "FinM
         <strong className="approved-sidebar-brand hidden text-base text-[#0F172A] md:block">{brand}<small>{badge === "ADMIN" ? "QUẢN TRỊ WORKSPACE" : "RESEARCH WORKSPACE"}</small></strong>
         {badge && badge !== "ADMIN" && <span className="hidden rounded bg-[#EFF6FF] px-1.5 py-0.5 text-[10px] font-semibold text-[#1D4ED8] md:block">{badge}</span>}
       </div>
-      <nav aria-label={`${brand} menu`} className="flex-1 space-y-5 overflow-y-auto px-2 py-3 md:px-3">
+      <nav ref={navRef} onScroll={event => navScroll.set(scrollKey, event.currentTarget.scrollTop)} aria-label={`${brand} menu`} className="flex-1 space-y-5 overflow-y-auto px-2 py-3 md:px-3">
         {role === 'admin' && badge !== 'ADMIN' && <Link to={PATHS.admin} title="Về quản trị" className="flex items-center gap-2 rounded-lg bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-100">
           <AppIcon name="settings" /><span className="hidden md:inline">Về quản trị</span>
         </Link>}

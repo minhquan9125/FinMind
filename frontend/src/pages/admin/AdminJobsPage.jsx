@@ -6,6 +6,7 @@ import AdminLayout, { ADMIN_LINKS } from "./AdminLayout.jsx";
 import { jobsApi } from "./jobsApi.js";
 import { hasRunning, jobStatusView, launchErrorMessage, parseUpload } from "./jobLaunch.js";
 import { canResume, KIND_LABELS } from "./ingestionPipeline.js";
+import { staleFirst } from "../../shared/api/responseCache.js";
 import { getOperations, localTime, STATE_LABELS } from "./operationsApi.js";
 
 const LABELS = { PENDING_REVIEW: "Chờ duyệt", QUARANTINED: "Cần kiểm tra", NO_CANDIDATE: "Chưa tìm thấy ứng viên",
@@ -20,7 +21,7 @@ function useReport(id, offset) {
     const controller = new AbortController();
     setState({ loading: true });
     const pending = id ? jobsApi.detail(id, offset, { signal: controller.signal }) : jobsApi.list(offset, { signal: controller.signal });
-    pending.then(data => { if (!controller.signal.aborted) setState({ data }); })
+    staleFirst(`admin/reports/${id || ""}?${offset}`, () => pending, data => { if (!controller.signal.aborted) setState({ data }); })
       .catch(error => { if (!controller.signal.aborted) setState({ error: error.message || "Không kết nối được backend." }); });
     return () => controller.abort();
   }, [id, offset, revision]);
@@ -50,7 +51,7 @@ function IngestionJobs() {
   const [notice, setNotice] = useState("");
   useEffect(() => {
     const controller = new AbortController();
-    getOperations("/jobs", controller.signal).then(data => setState({ jobs: data.items }))
+    staleFirst("admin/jobs", () => getOperations("/jobs", controller.signal), data => { if (!controller.signal.aborted) setState({ jobs: data.items }); })
       .catch(error => { if (!controller.signal.aborted) setState({ error: error.message }); });
     return () => controller.abort();
   }, [revision]);

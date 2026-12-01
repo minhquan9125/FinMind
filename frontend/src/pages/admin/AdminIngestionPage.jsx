@@ -5,6 +5,7 @@ import AdminLayout from "./AdminLayout.jsx";
 import NewsGraphPanel from "./NewsGraphPanel.jsx";
 import { Button, EmptyState, StatusBadge, Modal } from "../../shared/ui";
 import { authorizedHeaders } from "../../shared/api/authorization.js";
+import { staleFirst } from "../../shared/api/responseCache.js";
 import { retainApprovedSelection, toggleArticleSelection } from "./ingestionSelection.js";
 import { qualityLabel, reviewNote, replacementArticleId } from "./sourceQuality.js";
 import { withPipelineFlag, pipelineSummary, canActivate, canResume, KIND_LABELS, pipelineResult, deleteResultMessage } from "./ingestionPipeline.js";
@@ -90,14 +91,19 @@ export default function AdminIngestionPage() {
   const [selected, setSelected] = useState([]), [error, setError] = useState(""), [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false), [loading, setLoading] = useState(true);
   const [question, setQuestion] = useState(""), [searchResult, setSearchResult] = useState(null);
-  async function reload() {
-    const [s, a, j, selections] = await Promise.all([api("/source"), api(articlePath), api("/jobs"), api("/articles/selection")]);
-    setSource(s); setArticles(a.items); setArticleTotal(a.total); setJobs(j.items);
-    setSelectionInfo(selections); setSelectionLoaded(true); setSelected(ids => retainApprovedSelection(ids, selections.approved_ids));
+  async function reload(isActive = () => true) {
+    await staleFirst(`admin/ingestion${articlePath}`, () => Promise.all([api("/source"), api(articlePath), api("/jobs"), api("/articles/selection")]),
+      ([s, a, j, selections], stale) => {
+        if (!isActive()) return;
+        setArticles(a.items); setArticleTotal(a.total); setJobs(j.items);
+        setSelectionInfo(selections); setSelectionLoaded(true); setSelected(ids => retainApprovedSelection(ids, selections.approved_ids));
+        if (!stale) setSource(s); // the form is only filled with the current configuration
+        else setLoading(false);
+      });
   }
   useEffect(() => {
     let active = true;
-    reload().catch(e => { if (active) setError(e.message); }).finally(() => { if (active) setLoading(false); });
+    reload(() => active).catch(e => { if (active) setError(e.message); }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [articlePath]);
   // Poll job progress without replacing the source form while it is being edited.

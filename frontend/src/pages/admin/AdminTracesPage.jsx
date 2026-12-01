@@ -2,8 +2,9 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "../../app/router.jsx";
 import { Button, Card, EmptyState, ErrorState, Skeleton, StatusBadge } from "../../shared/ui";
 import AdminLayout, { ADMIN_LINKS } from "./AdminLayout.jsx";
+import { staleFirst } from "../../shared/api/responseCache.js";
 import { getOperations, localTime } from "./operationsApi.js";
-import { b3View, groundingView, routingView } from "./traceMetrics.js";
+import { answerMode, b3View, corpusLabel, groundingView, routingView, stepTimes } from "./traceMetrics.js";
 
 const LABELS = { SUCCESS: "Có câu trả lời", ERROR: "Lỗi vận hành", INSUFFICIENT_EVIDENCE: "Không đủ bằng chứng", CLARIFICATION: "Cần làm rõ", OTHER: "Phản hồi khác" };
 const tone = outcome => outcome === "SUCCESS" ? "success" : outcome === "ERROR" ? "error" : "warning";
@@ -13,6 +14,7 @@ function Row({ label, children }) { return <div className="flex flex-wrap justif
 function TraceDetail({ row }) {
   const d = row.details || {};
   const routing = routingView(d), grounding = groundingView(d), b3 = b3View(d);
+  const steps = stepTimes(row);
   const names = [...new Set(row.calls.map(call => call.model))];
   return <div className="space-y-5">
     <div className="rounded-xl border bg-white p-4"><p className="break-all font-mono text-xs">{row.id}</p><p className="mt-3 text-sm">{d.question || "Lượt cũ chưa lưu nội dung câu hỏi."}</p><div className="mt-3"><StatusBadge tone={tone(row.outcome)}>{LABELS[row.outcome] || row.outcome}</StatusBadge></div></div>
@@ -22,11 +24,11 @@ function TraceDetail({ row }) {
       {row.user_email && <Row label="Email">{row.user_email}</Row>}
       <Row label="Cuộc trò chuyện">{row.conversation_id || "Chưa ghi nhận"}</Row>
       <Row label="Doanh nghiệp">{row.companies.join(", ") || "Không xác định"}</Row><Row label="Model">{names.join(", ") || "Không gọi model"}</Row>
-      <Row label="Phiên bản cấu hình xử lý">{d.policy_version}</Row><Row label="Phiên bản kho dữ liệu">{d.corpus_version_id}</Row><Row label="Cách trả lời">{row.response_mode || "Không sinh câu trả lời"}</Row>
+      <Row label="Phiên bản cấu hình xử lý">{d.policy_version}</Row><Row label="Phiên bản kho dữ liệu">{corpusLabel(d)}</Row><Row label="Cách trả lời">{answerMode(row)}</Row>
     </dl></Card>
-    <Card title="(2) Lý do trạng thái"><p className="break-all text-sm">{d.reason_code || "Lượt cũ chưa lưu mã nguyên nhân."}</p><p className="mt-3 text-xs text-slate-500">Có câu trả lời gồm cả trích nguyên văn từ nguồn dự phòng; chưa đồng nghĩa với toàn bộ nội dung đã qua Verifier.</p></Card>
+    <Card title="(2) Trạng thái">{d.reason_code ? <StatusBadge tone={row.outcome === "SUCCESS" ? "success" : "error"}>{d.reason_code}</StatusBadge> : <p className="text-sm">Lượt cũ chưa lưu mã trạng thái.</p>}<p className="mt-3 text-xs text-slate-500">Có câu trả lời gồm cả trích nguyên văn từ nguồn dự phòng; chưa đồng nghĩa với toàn bộ nội dung đã qua Verifier.</p></Card>
     <Card title="(3) Phân loại nguyên nhân"><StatusBadge tone={tone(row.outcome)}>{LABELS[row.outcome] || row.outcome}</StatusBadge><p className="mt-3 text-sm text-slate-500">{row.response_mode === "SOURCE_EXTRACT" ? "Kết quả trích từ nguồn; không coi là model diễn đạt thành công." : "Phân loại dựa trên kết quả cuối của lượt xử lý, không suy đoán từ lượng token."}</p></Card>
-    <Card title="(4) Các bước xử lý"><dl><Row label="Tìm bằng chứng">{d.timings?.retrieval_seconds == null ? null : `${d.timings.retrieval_seconds} giây`}</Row><Row label="Tạo/kiểm tra câu trả lời">{d.timings?.answer_seconds == null ? null : `${d.timings.answer_seconds} giây`}</Row><Row label="Toàn lượt">{(row.duration_ms / 1000).toFixed(3)} giây</Row></dl><p className="mt-3 text-xs text-slate-500">Chưa tách phép đo từng bước ý định, Graph, Gate và Verifier. Không gán thời gian 0 cho bước chưa được đo.</p></Card>
+    <Card title="(4) Các bước xử lý"><dl><Row label="Tìm bằng chứng">{steps.retrieval}</Row><Row label="Tạo/kiểm tra câu trả lời">{steps.answer}</Row><Row label="Toàn lượt">{(row.duration_ms / 1000).toLocaleString("vi-VN", { maximumFractionDigits: 3 })} giây</Row></dl><p className="mt-3 text-xs text-slate-500">Phần chênh lệch với toàn lượt là các bước chưa đo riêng, như nhận diện câu hỏi.</p></Card>
     <Card title="(5) Truy xuất dữ liệu & nguồn đã dùng"><dl><Row label="Backend truy xuất">{d.retrieval_backend}</Row><Row label="Đoạn bằng chứng ứng viên">{d.evidence_count == null ? null : number(d.evidence_count)}</Row>{routing && <><Row label="Tuyến xử lý">{routing.route}</Row><Row label="Bộ nạp đã chạy">{routing.adapters.join(", ") || null}</Row><Row label="Số lần gọi Graph / Vector">{routing.graphCalls == null && routing.vectorCalls == null ? null : `${routing.graphCalls ?? "—"} / ${routing.vectorCalls ?? "—"}`}</Row><Row label="Loại bằng chứng">{routing.evidenceTypes.map(t => `${t.type}: ${t.count}`).join(", ") || null}</Row></>}</dl>
       <div className="mt-4 space-y-3">{(d.sources || []).map((source, i) => <div key={`${source.chunk_id}-${i}`} className="rounded-lg border p-3 text-sm"><p>{source.title || source.source_type || "Nguồn trích dẫn"}</p><p className="mt-1 break-all text-xs text-slate-500">Chunk: {source.chunk_id || "Chưa ghi nhận"}</p>{source.url && <a className="mt-2 inline-block text-blue-600 underline" href={source.url} target="_blank" rel="noreferrer">Mở nguồn gốc</a>}</div>)}{!d.sources?.length && <p className="text-sm text-slate-500">Không có nguồn trích dẫn được ghi cho lượt này.</p>}</div>
     </Card>
@@ -53,12 +55,12 @@ export default function AdminTracesPage() {
     const abort = new AbortController();setError("");
     const query = new URLSearchParams({ offset: String(offset), limit: "20" });
     Object.entries(filters).forEach(([k, v]) => { if (v) query.set(k, v); });
-    getOperations(`/traces?${query}`, abort.signal).then(data => { if (!abort.signal.aborted) setPage(data); }).catch(e => { if (!abort.signal.aborted) setError(e.message); });
+    staleFirst(`admin/traces?${query}`, () => getOperations(`/traces?${query}`, abort.signal), data => { if (!abort.signal.aborted) setPage(data); }).catch(e => { if (!abort.signal.aborted) setError(e.message); });
     return () => abort.abort();
   }, [offset, filters, refresh]);
   useEffect(() => {
     const abort = new AbortController();setSelected(null);setDetailError("");
-    if (selectedId) getOperations(`/traces/${encodeURIComponent(selectedId)}`, abort.signal).then(data => { if (!abort.signal.aborted) setSelected(data); }).catch(e => { if (!abort.signal.aborted) setDetailError(e.message); });
+    if (selectedId) staleFirst(`admin/trace/${selectedId}`, () => getOperations(`/traces/${encodeURIComponent(selectedId)}`, abort.signal), data => { if (!abort.signal.aborted) setSelected(data); }).catch(e => { if (!abort.signal.aborted) setDetailError(e.message); });
     return () => abort.abort();
   }, [selectedId, refresh]);
   const change = (key, value) => { setFilters(f => ({ ...f, [key]: value })); setOffset(0); };
@@ -74,7 +76,7 @@ export default function AdminTracesPage() {
     {error && <ErrorState message={error} onRetry={() => setRefresh(v => v + 1)} />}
     {!page && !error && <Skeleton rows={6} />}
     {page && <div className="grid items-start gap-6 desk-master-detail lg:grid-cols-[minmax(0,420px)_minmax(0,1fr)]">
-      <section className="rounded-xl border bg-white p-4"><h2 className="mb-4 font-semibold">Danh sách truy vấn ({page.total})</h2><ul className="space-y-3">{page.items.map(row => <li key={row.id}><button type="button" aria-current={selectedId === row.id ? "true" : undefined} onClick={() => navigate(`${ADMIN_LINKS.traces}/${row.id}${params.toString() ? `?${params}` : ""}`)} className={`w-full rounded-lg border p-3 text-left ${selectedId === row.id ? "border-blue-400 bg-blue-50" : "hover:bg-slate-50"}`}><p className="text-xs text-slate-500">{localTime(row.created_at)} · {row.companies.join(", ") || "Chưa rõ mã"}</p><p className="mt-2 break-all text-xs">{row.id}</p><p className="mt-1 text-xs text-slate-500">{row.user_name || row.user_email || (row.user_id ? row.user_id : "Ch?a ghi ng??i d?ng")}</p><p className="my-2 line-clamp-2 text-sm">{row.details?.question || "Lượt cũ chưa lưu câu hỏi"}</p><StatusBadge tone={tone(row.outcome)}>{LABELS[row.outcome] || row.outcome}</StatusBadge><p className="mt-2 text-xs">{(row.duration_ms / 1000).toFixed(2)}s · {number(row.known_total)} token đã biết{row.unknown_calls ? " · Có số liệu chưa xác định" : ""}</p></button></li>)}</ul>
+      <section className="rounded-xl border bg-white p-4"><h2 className="mb-4 font-semibold">Danh sách truy vấn ({page.total})</h2><ul className="space-y-3">{page.items.map(row => <li key={row.id}><button type="button" aria-current={selectedId === row.id ? "true" : undefined} onClick={() => navigate(`${ADMIN_LINKS.traces}/${row.id}${params.toString() ? `?${params}` : ""}`)} className={`w-full rounded-lg border p-3 text-left ${selectedId === row.id ? "border-blue-400 bg-blue-50" : "hover:bg-slate-50"}`}><p className="text-xs text-slate-500">{localTime(row.created_at)} · {row.companies.join(", ") || "Chưa rõ mã"}</p><p className="mt-2 break-all text-xs">{row.id}</p><p className="mt-1 text-xs text-slate-500">{row.user_name || row.user_email || (row.user_id ? row.user_id : "Chưa ghi người dùng")}</p><p className="my-2 line-clamp-2 text-sm">{row.details?.question || "Lượt cũ chưa lưu câu hỏi"}</p><StatusBadge tone={tone(row.outcome)}>{LABELS[row.outcome] || row.outcome}</StatusBadge><p className="mt-2 text-xs">{(row.duration_ms / 1000).toFixed(2)}s · {number(row.known_total)} token đã biết{row.unknown_calls ? " · Có số liệu chưa xác định" : ""}</p></button></li>)}</ul>
         {!page.items.length && <EmptyState title="Không có truy vấn phù hợp" />}
         <div className="mt-4 flex justify-between gap-2"><Button variant="secondary" disabled={offset === 0} onClick={() => setOffset(v => Math.max(0, v - 20))}>Trước</Button><span className="self-center text-xs">Trang {offset / 20 + 1}</span><Button variant="secondary" disabled={offset + 20 >= page.total} onClick={() => setOffset(v => v + 20)}>Sau</Button></div>
       </section>

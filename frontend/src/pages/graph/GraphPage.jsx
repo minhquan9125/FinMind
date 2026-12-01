@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams, useAuth } from "../../app/router.jsx";
 import { Button, Drawer, ErrorState, Select, Skeleton } from "../../shared/ui/index.js";
 import DeskHeader from "../../shared/ui/DeskHeader.jsx";
 import UserShell from "../../shared/ui/UserShell.jsx";
+import { staleFirst } from "../../shared/api/responseCache.js";
 import { createGraphApi } from "./api.js";
 import GraphCanvas from "./GraphCanvas.jsx";
 import BranchExplorer from "./BranchExplorer.jsx";
@@ -21,9 +22,9 @@ function useRequest(load, key, enabled = true, refresh = 0) {
     if (!enabled) return;
     const controller = new AbortController();
     setState(previous => ({ key, loading: !(previous.key === key && previous.data), data: previous.key === key ? previous.data : null, error: null }));
-    Promise.resolve().then(() => latest.current(controller.signal)).then(data => {
+    Promise.resolve().then(() => staleFirst(`graph/${key}`, () => latest.current(controller.signal), data => {
       if (!controller.signal.aborted) setState({ key, loading: false, data, error: null });
-    }).catch(error => {
+    })).catch(error => {
       if (!controller.signal.aborted) setState(previous=>({ key, loading: false, data: previous.key===key && ![401,403].includes(error.status) ? previous.data : null, error }));
     });
     return () => controller.abort();

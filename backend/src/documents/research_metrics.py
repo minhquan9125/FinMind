@@ -12,7 +12,7 @@ from contextvars import ContextVar
 
 from starlette.concurrency import run_in_threadpool
 
-from ..core.usage_tracking import generation_calls
+from ..core.usage_tracking import generation_calls, new_stages, request_stages
 
 VN = timezone(timedelta(hours=7))
 request_owner = ContextVar('research_request_owner', default=(None, None))
@@ -31,6 +31,14 @@ def outcome(result):
     if status in {'SYSTEM_UNAVAILABLE', 'BUDGET_EXCEEDED'}: return 'ERROR'
     if status in {'ASK_CLARIFICATION', 'CLARIFY', 'CLARIFICATION_REQUIRED'}: return 'CLARIFICATION'
     return 'OTHER'
+
+
+def corpus_version(pack):
+    """Corpus of the evidence; a price/report/news bundle carries it on its document pack."""
+    for child in (pack, *(pack.get('evidence_packs') or [])):
+        if isinstance(child, dict) and child.get('corpus_version_id'):
+            return child['corpus_version_id']
+    return None
 
 
 GROUNDING_CHECKS = ('citation_binding', 'extractive_claim_check', 'support_quote_check', 'numeric_source_check')
@@ -75,8 +83,11 @@ class ResearchMetrics:
         self.postgres = postgres_enabled()
         self.path = Path(root) / 'research-metrics.sqlite'
         if self.postgres:
-            with self.connect() as conn:
-                conn.execute("INSERT OR IGNORE INTO metadata VALUES('tracking_started_at',?)", (utc_now(),))
+            from .admin_state import once
+            def start_tracking():
+                with self.connect() as conn:
+                    conn.execute("INSERT OR IGNORE INTO metadata VALUES('tracking_started_at',?)", (utc_now(),))
+            once('tracking', start_tracking)
             return
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.connect() as conn:
@@ -109,7 +120,7 @@ class ResearchMetrics:
             conn.close()
 
     def record(self, ident, created_at, duration_ms, result, calls, *, failed=False, question=None,
-               user_id=None, conversation_id=None):
+               user_id=None, conversation_id=None, stages=None):
         answer = result.get('answering') or {}
         # User question and source identifiers only: never the model prompt,
         # retrieved source text, generated answer, keys or raw exceptions.
@@ -131,11 +142,17 @@ class ResearchMetrics:
                 'reason_code':answer.get('reason_code') or result.get('reason_code'),
                 'answer_status':answer.get('status'),'retrieval_backend':result.get('retrieval_backend'),
                 'policy_version':(answer.get('manifest') or {}).get('config_version'),
-                'corpus_version_id':pack.get('corpus_version_id') or (result.get('scope') or {}).get('_admin_news_corpus'),
+                'corpus_version_id':corpus_version(pack) or (result.get('scope') or {}).get('_admin_news_corpus'),
                 'evidence_count':len(pack.get('items') or []),'sources':sources,
                 'timings':{k:v for k,v in (result.get('timings') or {}).items() if k in ('retrieval_seconds','answer_seconds','total_seconds') and type(v) in (int,float)},
                 'components':{k:v for k,v in (answer.get('manifest') or {}).get('components',{}).items() if type(v) is bool}}
             details.update(observed_details(result))
+            if stages is not None:
+                measured = {f'{name}_seconds': round(value, 3) for name, value in stages['seconds'].items()}
+                details['timings'] = {**measured, **details['timings']}
+                details['retrieval_calls'] = {name: stages['counts'].get(name, 0) for name in ('graph', 'vector')}
+            path = result.get('b1_decision')
+            details['path'] = path if isinstance(path, str) else None
             conn.execute('INSERT OR IGNORE INTO requests(id,created_at,duration_ms,outcome,companies,response_mode,calls,known_input,known_output,known_total,unknown_calls,details,user_id,conversation_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
                 (ident, created_at, duration_ms, 'ERROR' if failed else outcome(result),
                  json.dumps((result.get('scope') or {}).get('companies', [])),
@@ -231,7 +248,8 @@ class ObservedResearch:
 
     async def answer(self, *args, **kwargs):
         calls = []
-        token = generation_calls.set(calls)
+        stages = new_stages()
+        token, stage_token = generation_calls.set(calls), request_stages.set(stages)
         ident, created, started = str(uuid.uuid4()), utc_now(), time.perf_counter()
         result, failed = {}, True
         owner, conversation = request_owner.get()
@@ -241,9 +259,10 @@ class ObservedResearch:
             return result
         finally:
             generation_calls.reset(token)
+            request_stages.reset(stage_token)
             elapsed = round((time.perf_counter() - started) * 1000)
             write = lambda: self.metrics.record(ident, created, elapsed, result, calls, failed=failed,
-                question=args[0] if args else kwargs.get('question'),user_id=owner,conversation_id=conversation)
+                question=args[0] if args else kwargs.get('question'),user_id=owner,conversation_id=conversation,stages=stages)
             if getattr(self, 'background', False):
                 _record_in_background(write)
             else:

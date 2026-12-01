@@ -91,8 +91,11 @@ class Queue:
         if self.postgres:
             # Local scratch files (OCR/embedding manifests) are not database state.
             self.root.mkdir(parents=True, exist_ok=True)
-            with self.connect() as c:
-                c.execute('INSERT OR IGNORE INTO config VALUES(1,?)', (canonical(DEFAULT),))
+            from .admin_state import once
+            def default_config():
+                with self.connect() as c:
+                    c.execute('INSERT OR IGNORE INTO config VALUES(1,?)', (canonical(DEFAULT),))
+            once('config', default_config)
             return
         self.root.mkdir(parents=True, exist_ok=True)
         with self.connect() as c:

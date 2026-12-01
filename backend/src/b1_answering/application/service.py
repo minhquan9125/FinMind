@@ -2,6 +2,7 @@
 import asyncio
 import copy
 import time
+from ...core.usage_tracking import stage
 from ..core.policy import Budget, Limits, PolicyError
 from ..evidence.citations import CitationError, prepare_evidence, validate_draft
 from ..evidence.prompt import PROMPT_VERSION, build_request
@@ -10,6 +11,7 @@ from ..providers.gemini import GeminiError, GeminiProvider
 from .presentation import present_answer
 
 
+@stage('answer')
 async def complete_retrieval(question, result, *, provider, limits=None, budget=None):
     limits = limits or (budget.limits if budget is not None else Limits.load())
     budget = budget if budget is not None else Budget(limits)

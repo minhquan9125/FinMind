@@ -17,7 +17,7 @@ test("overview preserves original KPI slots without inventing telemetry or budge
   assert.deepEqual(data.recentTraces, []);
   assert.equal(data.services.length, 7);
   assert.equal(data.services.find(s => s.id === "vector").label, "Đã kết nối");
-  assert.equal(data.services.find(s => s.id === "graph").label, "Chưa có lượt hỏi nào được ghi nhận hôm nay");
+  assert.equal(data.services.find(s => s.id === "graph").label, "Chưa có lượt hỏi");
   assert.equal(data.services.find(s => s.id === "verifier").tone, "neutral");
   assert.equal(data.alerts.length, 2);
 });
@@ -58,6 +58,6 @@ test("service cards use the measured pipeline numbers when telemetry carries the
     grounded_answers: 3, drafts_rejected_by_source_check: 1, b3: { b3_evidence_gate: false, b3_answer_verification: false } };
   const data = overviewData({ ...fixture, telemetry: { status: "available", total: 4, outcomes: {}, input_tokens: 0, output_tokens: 0,
     total_tokens: 0, unknown_calls: 0, models: [], recent: [], tracking_started_at: "2026-11-01T00:00:00Z", pipeline } }, { items: [] });
-  assert.equal(data.services.find(s => s.id === "graph").label, "2 lần gọi graph hôm nay");
-  assert.equal(data.services.find(s => s.id === "gate").label, "Tắt theo cấu hình");
+  assert.equal(data.services.find(s => s.id === "graph").label, "2 lần hôm nay");
+  assert.equal(data.services.find(s => s.id === "gate").label, "Đang tắt");
 });

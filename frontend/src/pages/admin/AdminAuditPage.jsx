@@ -2,18 +2,19 @@ import { useEffect, useState } from "react";
 import AdminLayout, { ADMIN_LINKS } from "./AdminLayout.jsx";
 import { Link } from "../../app/router.jsx";
 import { Button, ErrorState, Skeleton } from "../../shared/ui";
+import { staleFirst } from "../../shared/api/responseCache.js";
 import { getOperations, localTime, STATE_LABELS } from "./operationsApi.js";
 
-const ACTIONS = { USER_ACCESS_UPDATE: "C?p nh?t quy?n ng??i d?ng", SOURCE_CONFIG: "Cập nhật cấu hình nguồn", RETRY_INDEX: "Thử nạp lại", INTERRUPT: "Ngắt lần xử lý", BUDGET_CONFIG: "Cập nhật ngân sách API", RECOVER_STOPPED_JOB: "Phục hồi hàng đợi sau khi worker dừng", RETRY_JOB: "Tiếp tục job" };
+const ACTIONS = { USER_ACCESS_UPDATE: "Cập nhật quyền người dùng", SOURCE_CONFIG: "Cập nhật cấu hình nguồn", RETRY_INDEX: "Thử nạp lại", INTERRUPT: "Ngắt lần xử lý", BUDGET_CONFIG: "Cập nhật ngân sách API", RECOVER_STOPPED_JOB: "Phục hồi hàng đợi sau khi worker dừng", RETRY_JOB: "Tiếp tục job" };
 
 export default function AdminAuditPage() {
   const [category, setCategory] = useState(""), [offset, setOffset] = useState(0), [refresh, setRefresh] = useState(0);
   const [data, setData] = useState(null), [loading, setLoading] = useState(true), [error, setError] = useState("");
   useEffect(() => {
     const controller = new AbortController();
+    const path = `/audit?offset=${offset}&limit=30${category ? `&category=${category}` : ""}`;
     setLoading(true); setError(""); setData(null);
-    getOperations(`/audit?offset=${offset}&limit=30${category ? `&category=${category}` : ""}`, controller.signal)
-      .then(d => { if (!controller.signal.aborted) setData(d); })
+    staleFirst(`admin${path}`, () => getOperations(path, controller.signal), d => { if (!controller.signal.aborted) setData(d); })
       .catch(e => { if (!controller.signal.aborted) setError(e.message); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
@@ -24,7 +25,7 @@ export default function AdminAuditPage() {
       <Button variant="secondary" disabled={loading} onClick={() => setRefresh(v => v + 1)}>Làm mới</Button></header>
     <nav className="flex gap-3" aria-label="Loại nhật ký">{[["", "Tất cả"], ["review", "Quyết định duyệt"], ["operation", "Thao tác quản trị"]].map(([key, text]) =>
       <Button key={key} variant={category === key ? "primary" : "secondary"} onClick={() => { setCategory(key); setOffset(0); }}>{text}</Button>)}</nav>
-    {loading && <Skeleton rows={6} />}
+    {loading && !data && <Skeleton rows={6} />}
     {error && <ErrorState message={error} onRetry={() => setRefresh(v => v + 1)} />}
     {data && <>
       <p className="text-sm text-slate-500">{data.total} sự kiện · Thời gian theo giờ Việt Nam</p>

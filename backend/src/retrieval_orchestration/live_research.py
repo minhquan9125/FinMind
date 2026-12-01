@@ -18,6 +18,7 @@ import threading
 import uuid
 
 from ..b1_answering.application.service import complete_retrieval
+from ..core.usage_tracking import stage
 from ..b1_answering.core.policy import Budget, Limits
 from ..b1_answering.evidence.citations import CitationError, prepare_evidence
 from ..b1_answering.evidence.live_contract import reporting_entity_matches
@@ -1080,6 +1081,7 @@ class DenseEvidenceRetriever:
         return [dict(members[cid],score=score,score_type='BM25',_phrase_match=cid in hits)
                 for cid,score in ranked[:20]]
 
+    @stage('retrieval', 'vector')
     async def retrieve(self, question, scope):
         if scope.get('source_type') == 'CONTENT':
             from .retrieval_recovery import recover_content
@@ -1461,13 +1463,15 @@ class LiveResearchService:
         if not is_screening_question(question, symbols):
             return None
         try:
-            healths = await health_reader(symbols) if health_reader is not None else {}
+            async with stage('retrieval'):
+                healths = await health_reader(symbols) if health_reader is not None else {}
         except Exception:
             logger.warning('screening_health_unavailable')
             healths = {}
         # Only codes with full data (BCTC in the DB) are screened; a new code joins once its BCTC is loaded.
         symbols = [s for s in symbols if s in healths]
-        trends = await asyncio.gather(*(trend_reader(s) for s in symbols), return_exceptions=True)
+        async with stage('retrieval'):
+            trends = await asyncio.gather(*(trend_reader(s) for s in symbols), return_exceptions=True)
         ok_trends = {s: t for s, t in zip(symbols, trends) if isinstance(t, dict)}
         skipped = sum(1 for t in trends if isinstance(t, BaseException))
         as_of = max((t.get('as_of') or '' for t in ok_trends.values()), default='')
@@ -1491,7 +1495,8 @@ class LiveResearchService:
         request = trend_request(question, context, await self.prices.symbols())
         if request is None:
             return None
-        trends = await asyncio.gather(*(trend_reader(s) for s in request['symbols']), return_exceptions=True)
+        async with stage('retrieval'):
+            trends = await asyncio.gather(*(trend_reader(s) for s in request['symbols']), return_exceptions=True)
         ok = {s: t for s, t in zip(request['symbols'], trends) if isinstance(t, dict)}
         scope = {'companies': request['symbols'], 'source_type': 'PRICE',
                  '_trend_request': {'horizons': request['horizons']}}
@@ -1511,6 +1516,38 @@ class LiveResearchService:
                                             'components': {'gemini': False}},
                                'trace': [{'event': 'price_trend', 'symbols': request['symbols'],
                                           'horizons': request['horizons']}]})
+
+    async def _answer_yoy(self, question, context):
+        """"So sánh lợi nhuận với năm ngoái": the latest period against the same period last year, from the DB;
+        a rewritten full-year question when the DB has no verified pair."""
+        reader = getattr(self.market, 'yoy_reader', None)
+        if self.prices is None or reader is None:
+            return None
+        from .yoy_question import corpus_question, yoy_request, render_yoy
+        request = yoy_request(question, context, await self.prices.symbols())
+        if request is None:
+            return None
+        try:
+            async with stage('retrieval'):
+                comparison = await reader(request['symbol'], request['metrics'])
+            rewritten = corpus_question(request, comparison) if comparison else None
+            if rewritten:
+                return rewritten
+            draft = render_yoy(request['symbol'], comparison, request['metrics'], request['year'])
+        except Exception as exc:
+            logger.warning('yoy_unavailable (%s)', type(exc).__name__)
+            return None
+        if draft is None:
+            return None
+        return dict(request_id=str(uuid.uuid4()), query_id=None, execution_mode='LIVE',
+                    b1_decision='YOY_COMPARISON', status='EVIDENCE_READY', reason_code='YOY_COMPARISON_READY',
+                    message=draft, scope={'companies': [request['symbol']]}, evidence_pack=None, errors=[],
+                    answering={'status': 'DRAFT_READY', 'reason_code': 'YOY_COMPARISON_READY', 'draft': draft,
+                               'claims': [], 'citations': [], 'budget': self.budget.snapshot(),
+                               'manifest': {'mode': 'B1', 'response_mode': 'YOY_COMPARISON',
+                                            'components': {'gemini': False, 'deterministic_calculation': True}},
+                               'trace': [{'event': 'yoy_comparison', 'symbol': request['symbol'],
+                                          'metrics': request['metrics']}]})
 
     async def _classify_intent(self, question, context):
         """Nhân's v2 classification, or None when the classifier is off, fails, is too slow, or the result
@@ -1629,6 +1666,12 @@ class LiveResearchService:
         screened = await self._answer_screening(interpreted, context)
         if screened is not None:
             return screened
+        compared = await self._answer_yoy(interpreted, context)
+        if isinstance(compared, str):
+            interpreted = compared
+            context = {'companies': list((context or {}).get('companies') or [])}
+        elif compared is not None:
+            return compared
         trended = await self._answer_trend(interpreted, context)
         if trended is not None:
             return trended

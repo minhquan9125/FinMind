@@ -10,6 +10,7 @@ import re
 import uuid
 import unicodedata
 
+from ..core.usage_tracking import stage
 from .hybrid_router.decision_engine import SessionScope, ScopeResolver, position_matches, _normalize
 from .hybrid_router.adapters import _period_window
 from ..b1_answering.application.service import complete_retrieval
@@ -318,6 +319,7 @@ class Neo4jChatRetriever:
             return frozenset()
         return frozenset(r['id'] for r in rows)
 
+    @stage('retrieval', 'graph')
     async def retrieve(self, scope):
         corpus = await self.retriever._corpus()
         cid, iid = str(self.retriever.corpus_version_id), str(corpus['index_version_id'])

@@ -14,8 +14,9 @@ body.fm-approved .fm-sidebar>nav{padding:33px 0 16px;overflow-y:auto}
 body.fm-approved .fm-sidebar>nav>div{margin-top:0;margin-bottom:22px}
 body.fm-approved .fm-sidebar nav p{font-family:Inter,sans-serif;font-size:8px;letter-spacing:.12em;color:#8b97a9;padding:0 12px;font-weight:600;text-transform:uppercase;margin-bottom:13px}
 body.fm-approved .fm-sidebar nav button{font-size:11px;min-height:43px;padding:10px 13px;gap:10px;border-radius:9px;font-weight:500;color:#64738b;justify-content:flex-start}
-body.fm-approved .fm-sidebar nav button[aria-current=page]{background:#eaf2ff;color:#126ee9;font-weight:700}
-body.fm-approved .fm-sidebar nav button[aria-current=page]:after{content:"";width:5px;height:5px;background:#126ee9;border-radius:50%;margin-left:auto;flex-shrink:0}
+body.fm-approved .fm-sidebar nav button{position:relative}
+body.fm-approved .fm-sidebar nav button[aria-current=page]{background:#eaf2ff;color:#126ee9}
+body.fm-approved .fm-sidebar nav button[aria-current=page]:after{content:"";position:absolute;left:0;top:12px;bottom:12px;width:3px;background:#126ee9;border-radius:0 3px 3px 0}
 body.fm-approved .fm-sidebar nav button:hover{background:#f3f7ff;color:#126ee9}
 body.fm-approved .fm-sidebar nav button svg{width:17px;height:17px;stroke-width:1.6}
 body.fm-approved .fm-sidebar>div:last-child{padding:16px 0 0;border-top:1px solid var(--fm-line)}

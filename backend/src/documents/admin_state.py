@@ -13,6 +13,8 @@ from functools import lru_cache
 import json
 import re
 
+# Facts of the migrated database that cannot change while this process runs.
+_known = {}
 _worker_connection = ContextVar('admin_worker_connection', default=None)
 
 
@@ -130,10 +132,13 @@ class Connection:
             table = next((t for t in ('budget_versions', 'limit_versions') if t in sql), None)
             if table is None:
                 raise RuntimeError('ADMIN_STATE_MIGRATION_REQUIRED')
-            columns = {r[0] for r in self.conn.execute(
-                "SELECT attname FROM pg_catalog.pg_attribute WHERE attrelid=%s::regclass "
-                "AND attnum>0 AND NOT attisdropped AND attname IN ('_ordinal','version_seq')",
-                ('research_metrics.'+table,))}
+            key = ('columns', database_url(), table)
+            if key not in _known:
+                _known[key] = {r[0] for r in self.conn.execute(
+                    "SELECT attname FROM pg_catalog.pg_attribute WHERE attrelid=%s::regclass "
+                    "AND attnum>0 AND NOT attisdropped AND attname IN ('_ordinal','version_seq')",
+                    ('research_metrics.'+table,))}
+            columns = _known[key]
             if '_ordinal' in columns: version_order = '_ordinal'
             elif 'version_seq' in columns: version_order = 'version_seq'
             else: raise RuntimeError('ADMIN_STATE_MIGRATION_REQUIRED')
@@ -149,16 +154,27 @@ def connect(schema):
         # A disconnected lock owner must not continue writing after another
         # backend is allowed to recover its job.
         worker.execute('SELECT 1')
-    with connection_pool(database_url()).connection() as conn:
+    dsn = database_url()
+    with connection_pool(dsn).connection() as conn:
         with conn.transaction():
-            conn.execute("SET LOCAL lock_timeout = '15s'")
-            conn.execute("SET LOCAL statement_timeout = '30s'")
-            conn.execute(f'SET LOCAL search_path = {schema}, pg_catalog')
-            if not conn.execute('SELECT to_regclass(%s)', (schema+'.'+('jobs' if schema=='admin_ops' else 'requests'),)).fetchone()[0]:
-                raise RuntimeError('ADMIN_STATE_MIGRATION_REQUIRED')
-            # Matches the original BEGIN IMMEDIATE semantics across every backend.
-            conn.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))', ('finmind:state:'+schema,))
+            # One round trip (the database is remote); the schema name is one of the two constants above.
+            # The advisory lock matches the original BEGIN IMMEDIATE semantics across every backend.
+            conn.execute("SET LOCAL lock_timeout = '15s'; SET LOCAL statement_timeout = '30s'; "
+                         f"SET LOCAL search_path = {schema}, pg_catalog; "
+                         f"SELECT pg_advisory_xact_lock(hashtextextended('finmind:state:{schema}',0))")
+            if ('schema', dsn, schema) not in _known:
+                if not conn.execute('SELECT to_regclass(%s)', (schema+'.'+('jobs' if schema=='admin_ops' else 'requests'),)).fetchone()[0]:
+                    raise RuntimeError('ADMIN_STATE_MIGRATION_REQUIRED')
+                _known['schema', dsn, schema] = True
             yield Connection(conn)
+
+
+def once(name, insert):
+    """Run an idempotent first-use insert once per process and database, not on every request."""
+    key = ('once', database_url(), name)
+    if key not in _known:
+        insert()
+        _known[key] = True
 
 
 @contextmanager

@@ -3,6 +3,7 @@ import json
 import re
 import uuid
 from datetime import date, datetime, timezone, timedelta
+from ..core.usage_tracking import stage
 from ..graph_review.sources import PostgresSourceReader
 from ..b1_answering.evidence.citations import prepare_evidence
 from .market_research import publication_time
@@ -42,6 +43,7 @@ def rank_article_chunks(query, items):
     return sorted(items, key=score, reverse=True)
 
 
+@stage('retrieval')
 async def latest_news(retriever, scope):
     corpus = await retriever._corpus()
     cid, iid = str(retriever.corpus_version_id), str(corpus['index_version_id'])

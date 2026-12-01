@@ -155,6 +155,23 @@ def _signal(rows, operation, *, yoy=False, denominator=False):
                 inputs=ids,comparison=comparison)
 
 
+def instant_change(current, prior):
+    """Percent change of a balance-sheet row between two reporting dates one year apart, or None."""
+    if current is None or prior is None:
+        return None
+    rows = [{**row, 'value': _number(row.get('value'))} for row in (current, prior)]
+    if any(_issues(row) or row.get('basis') != 'INSTANT' for row in rows):
+        return None
+    fields = ('industry', 'currency', 'unit', 'scope', 'comparison_basis', 'fiscal_year_end', 'fiscal_label_convention')
+    a, b = rows
+    if (any(a.get(field) != b.get(field) for field in fields) or _shift_year(_day(a['period_end'])) != _day(b['period_end'])
+            or b['value'] <= 0):
+        return None
+    with localcontext() as context:
+        context.prec = 50
+        return _format((a['value'] - b['value']) / b['value'] * 100)
+
+
 def _input_fact(row):
     if row is None:
         return None

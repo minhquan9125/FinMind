@@ -21,7 +21,8 @@ export function overviewData(operations, journal = null) {
     tokens: row.unknown_calls ? `${row.known_total.toLocaleString("vi-VN")} đã biết · ${row.unknown_calls} lần chưa xác định` : row.known_total.toLocaleString("vi-VN"),
     model: [...new Set(row.calls.map(c => c.model))].join(", ") || "Không gọi model",
   }));
-  const initialization = key => init[key] === "ready" ? "Đã khởi tạo" : init[key] ? "Chưa sẵn sàng" : "Chưa triển khai giám sát";
+  const otherQueries = telemetry ? (telemetry.outcomes.CLARIFICATION || 0) + (telemetry.outcomes.OTHER || 0) : 0;
+  const initialization = key => init[key] === "ready" ? "Đã khởi tạo" : init[key] ? "Chưa sẵn sàng" : "Chưa giám sát";
   const measured = [
     { id: "research-api", name: "Research API", desc: "Khởi tạo mô hình truy hồi và cache; chưa kiểm tra nhà cung cấp LLM.", label: initialization("research"), tone: init.research === "ready" ? "success" : "warning" },
     { id: "retrieval", name: "Retrieval Service", desc: "Khởi tạo Hybrid Router trên backend đang chạy.", label: initialization("router"), tone: init.router === "ready" ? "success" : "warning" },
@@ -29,14 +30,14 @@ export function overviewData(operations, journal = null) {
   ];
   return {
     operations, telemetry, journalAvailable: journal !== null, alerts, budget, recentTraces,
-    kpis: ["Truy vấn hôm nay", "Truy vấn thành công", "Truy vấn không đủ bằng chứng", "Lỗi vận hành AI", "Token đã sử dụng", "Ngân sách API đã sử dụng"].map((label, id) => ({ id, label,
-      value: id === 5 && budget ? `${amount(budget.usage.used_usd)} / ${amount(budget.usage.limit_usd)}` : telemetry && id < 5 ? [telemetry.total, telemetry.outcomes.SUCCESS || 0, telemetry.outcomes.INSUFFICIENT_EVIDENCE || 0, telemetry.outcomes.ERROR || 0, telemetry.total_tokens][id].toLocaleString("vi-VN") : "—",
-      note: id === 5 ? budget ? `Ước tính theo ${budget.usage.period === "month" ? "tháng" : "ngày"}${budget.usage.complete ? "" : " · Chưa đầy đủ"}` : "Chưa cấu hình giá API" : !telemetry ? "Chưa đọc được thống kê" : id === 4 && telemetry.unknown_calls ? `Tổng đã biết · ${telemetry.unknown_calls} lần gọi chưa xác định` : "Hôm nay · giờ Việt Nam" })),
+    kpis: ["Truy vấn hôm nay", "Truy vấn thành công", "Không đủ bằng chứng", "Lỗi vận hành AI", "Token đã sử dụng", "Ngân sách API đã dùng"].map((label, id) => ({ id, label,
+      value: id === 5 && budget ? amount(budget.usage.used_usd) : telemetry && id < 5 ? [telemetry.total, telemetry.outcomes.SUCCESS || 0, telemetry.outcomes.INSUFFICIENT_EVIDENCE || 0, telemetry.outcomes.ERROR || 0, telemetry.total_tokens][id].toLocaleString("vi-VN") : "—",
+      note: id === 5 ? budget ? `Trên ${amount(budget.usage.limit_usd)} / ${budget.usage.period === "month" ? "tháng" : "ngày"}${budget.usage.complete ? "" : " · Chưa đầy đủ"}` : "Chưa cấu hình giá API" : !telemetry ? "Chưa đọc được thống kê" : id === 4 && telemetry.unknown_calls ? `Tổng đã biết · ${telemetry.unknown_calls} lần gọi chưa xác định` : id === 0 && otherQueries ? `Gồm ${otherQueries} lượt khác` : "Hôm nay · giờ Việt Nam" })),
     activities: (journal?.items || []).map(e => ({ id: e.id, time: localTime(e.created_at),
       text: `${e.actor} · ${STATE_LABELS[e.action] || ({ SOURCE_CONFIG: "Cập nhật cấu hình nguồn", RETRY_INDEX: "Thử nạp lại", INTERRUPT: "Ngắt lần chạy" })[e.action] || e.action}`,
       resource: e.resource })),
     activityDate: "Giờ Việt Nam",
-    services: [...measured, { id: "telemetry", name: "Telemetry", tone: telemetry ? "success" : "warning", label: telemetry ? "Đã kết nối thống kê" : "Chưa đọc được thống kê", desc: "Ghi nhận truy vấn Chat và token Gemini trên máy này." }, ...pipelineServices(telemetry?.pipeline)],
+    services: [...measured, { id: "telemetry", name: "Telemetry", tone: telemetry ? "success" : "warning", label: telemetry ? "Đã kết nối" : "Chưa đọc được", desc: "Ghi nhận truy vấn Chat và token Gemini trên máy này." }, ...pipelineServices(telemetry?.pipeline)],
   };
 }
 

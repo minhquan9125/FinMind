@@ -62,7 +62,7 @@ body.fm-approved .fm-admin .fm-sidebar nav button > span:last-child { white-spac
 body.fm-approved .fm-admin .fm-sidebar > nav > div { margin-bottom: 16px; }
 
 /* Quiet white surfaces and compact numbers, like the user's market cards. */
-body.fm-approved .fm-admin :is(.desk-attention, .desk-operation-resources, .desk-ingestion-counters, .desk-run-record, .fm-pipeline, fieldset, .fm-table) {
+body.fm-approved .fm-admin :is(.desk-attention, .desk-operations-kpis, .desk-operation-resources, .desk-ingestion-counters, .desk-run-record, .fm-pipeline, fieldset, .fm-table) {
   background: var(--admin-surface);
   border: 1px solid var(--fm-line);
   border-radius: var(--fm-radius);
@@ -80,11 +80,13 @@ body.fm-approved .fm-admin .desk-attention-links a:hover { background: var(--adm
 body.fm-approved .fm-admin .desk-attention-links span { color: var(--fm-secondary); }
 body.fm-approved .fm-admin .desk-attention-links strong { font-size: 28px; font-weight: 500; color: var(--fm-ink); }
 body.fm-approved .fm-admin .desk-attention-links svg { width: 16px; height: 16px; color: var(--fm-muted); }
-body.fm-approved .fm-admin .desk-operations-kpis { gap: 0; padding: 20px 0; border-top: 1px solid var(--fm-line); border-bottom: 1px solid var(--fm-line); }
-body.fm-approved .fm-admin .desk-operations-kpis > div { padding: 0 20px; border: 0; border-left: 1px solid var(--fm-line); border-radius: 0; background: transparent; }
+body.fm-approved .fm-admin .desk-operations-kpis { gap: 8px 0; padding: 24px; }
+/* Label, value and note share rows, so a wrapped label never shifts one number down. */
+body.fm-approved .fm-admin .desk-operations-kpis > div { display: grid; grid-row: span 3; grid-template-rows: subgrid; padding: 0 20px; border: 0; border-left: 1px solid var(--fm-line); border-radius: 0; background: transparent; }
 body.fm-approved .fm-admin .desk-operations-kpis > div:first-child { padding-left: 0; border-left: 0; }
-body.fm-approved .fm-admin .desk-operations-kpis strong { font-size: 24px; font-weight: 500; color: var(--fm-ink); letter-spacing: -.02em; }
+body.fm-approved .fm-admin .desk-operations-kpis strong { white-space: nowrap; font-size: 24px; font-weight: 500; color: var(--fm-ink); letter-spacing: -.02em; }
 body.fm-approved .fm-admin .desk-operations-kpis :is(span, small) { color: var(--fm-secondary); line-height: 1.6; }
+body.fm-approved .fm-admin :is(.desk-operations-kpis, .desk-attention-links) span { font-weight: 700; color: var(--fm-ink); }
 body.fm-approved .fm-admin .desk-operations-kpis small { font-size: 12px; color: var(--fm-muted); }
 body.fm-approved .fm-admin :is(.fm-card-heading h2, .desk-operations-primary h2) { font-weight: 600; letter-spacing: -.01em; }
 body.fm-approved .fm-admin .desk-resource-content .fm-card { background: var(--admin-soft); }
@@ -142,7 +144,7 @@ body.fm-approved .fm-admin-content .desk-task-tabs button { min-height: 44px; }
   body.fm-approved .fm-admin .desk-attention-links span { flex: 1; }
   body.fm-approved .fm-admin .desk-attention-links strong { font-size: 24px; }
   body.fm-approved .fm-admin .desk-attention-links svg { position: static; }
-  body.fm-approved .fm-admin .desk-operations-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 0; }
+  body.fm-approved .fm-admin .desk-operations-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 0; padding: 16px; }
   body.fm-approved .fm-admin .desk-operations-kpis > div,
   body.fm-approved .fm-admin .desk-operations-kpis > div:nth-child(3n + 1) { padding: 0 12px; border-left: 1px solid var(--fm-line); }
   body.fm-approved .fm-admin .desk-operations-kpis > div:nth-child(2n + 1) { padding-left: 0; border-left: 0; }

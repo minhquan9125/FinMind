@@ -4,7 +4,7 @@
 // Cách dùng trong trang của bạn:
 //   import { Link, useNavigate, useParams } from "../../app/router.jsx";
 
-import React, { Suspense, lazy } from "react";
+import React, { Suspense, lazy, useEffect } from "react";
 import {
   BrowserRouter,
   Routes,
@@ -373,6 +373,7 @@ function Placeholder() {
  * dựa trên metadata auth/roles trong routes.js.
  */
 export function AppRoutes() {
+  usePagePreload();
   return (
     <Suspense
       fallback={
@@ -406,6 +407,23 @@ export function AppRoutes() {
       </Routes>
     </Suspense>
   );
+}
+
+/** Tải sẵn mã của các trang cùng khu vực khi trình duyệt rảnh, để lần mở đầu không phải chờ. */
+function usePagePreload() {
+  const { isAuthenticated } = useAuth();
+  const admin = useLocation().pathname.startsWith("/admin");
+  useEffect(() => {
+    if (!isAuthenticated) return undefined;
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      for (const [path, load] of Object.entries(pageModules)) {
+        if (cancelled) return;
+        if (path.includes("/admin/") === admin) await load().catch(() => {}); // opening the page reports the error
+      }
+    }, 2000);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [isAuthenticated, admin]);
 }
 
 /**

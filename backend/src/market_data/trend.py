@@ -181,6 +181,17 @@ def _reason_text(h, item):
                "sma_flat": f"SMA{h} gần như phẳng (trong khoảng ±{SLOPE_LIMIT}%)",
                "positive_return": "lợi suất dương", "negative_return": "lợi suất âm",
                "narrow_range": f"biên độ cao-thấp không quá {HORIZONS[h][1]}%"}
+    # The measured size makes each company's reason its own; the rule wording stays when a value is withheld.
+    vs, slope, ret = (item.get(k) for k in ("close_vs_sma_percent", "slope_percent", "return_percent"))
+    if vs is not None:
+        phrases["close_above_sma"] = f"giá cao hơn SMA{h} {_vi(abs(Decimal(vs)))}%"
+        phrases["close_below_sma"] = f"giá thấp hơn SMA{h} {_vi(abs(Decimal(vs)))}%"
+    if slope is not None:
+        phrases["sma_rising"] = f"SMA{h} đi lên {_vi(abs(Decimal(slope)))}%"
+        phrases["sma_falling"] = f"SMA{h} đi xuống {_vi(abs(Decimal(slope)))}%"
+    if ret is not None:
+        phrases["positive_return"] = f"giá tăng {_vi(abs(Decimal(ret)))}% sau {h} phiên"
+        phrases["negative_return"] = f"giá giảm {_vi(abs(Decimal(ret)))}% sau {h} phiên"
     used = {"UP": ("close_above_sma", "sma_rising", "positive_return"),
             "DOWN": ("close_below_sma", "sma_falling", "negative_return"),
             "SIDEWAYS": ("narrow_range", "sma_flat")}.get(item["label"], tuple(phrases))
@@ -245,7 +256,7 @@ def trend_passage(symbol, trend):
              " giá cao nhất và thấp nhất trong khung."]
     for h in HORIZONS:
         item = trend["horizons"][str(h)]
-        line = f"- {HORIZON_NAMES[h]}: {LABELS_VI[item['label']]} ({h} phiên)." + _reason_text(h, item)
+        line = f"- {HORIZON_NAMES[h]}: {LABELS_VI[item['label']]} ({h} phiên, tính đến {trend['as_of']})." + _reason_text(h, item)
         if item["return_percent"] is not None:
             line += (f" Lợi suất {_vi(item['return_percent'])}%, giá so với SMA{h} {_vi(item['close_vs_sma_percent'])}%,"
                      f" độ dốc SMA{h} {_vi(item['slope_percent'])}%, biên độ cao-thấp {_vi(item['range_percent'])}%.")

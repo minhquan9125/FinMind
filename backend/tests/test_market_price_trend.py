@@ -202,12 +202,12 @@ class TrendLabelTests(unittest.TestCase):
         out = trend(series(geometric(260, "0.003")))
         text = trend_passage("FPT", out)
         short = next(line for line in text.splitlines() if line.startswith("- Ngắn hạn"))
-        self.assertIn("Lý do: giá trên SMA20, SMA20 dốc lên hơn 1%, lợi suất dương.", short)
-        mixed = dict(out["horizons"]["20"], label="UNCLEAR",
+        self.assertIn("Lý do: giá cao hơn SMA20 2,87%, SMA20 đi lên 1,51%, giá tăng 6,17% sau 20 phiên.", short)
+        mixed = dict(out["horizons"]["20"], label="UNCLEAR", slope_percent="-1.5000",
                      reasons=["close_above_sma", "sma_falling", "positive_return", "mixed_signals"])
         out["horizons"]["20"] = mixed
         short = next(line for line in trend_passage("FPT", out).splitlines() if line.startswith("- Ngắn hạn"))
-        self.assertIn("Lý do: tín hiệu trái chiều (giá trên SMA20, SMA20 dốc xuống hơn 1%, lợi suất dương).", short)
+        self.assertIn("Lý do: tín hiệu trái chiều (giá cao hơn SMA20 2,87%, SMA20 đi xuống 1,50%, giá tăng 6,17% sau 20 phiên).", short)
 
     def test_passage_numbers_use_two_decimals_with_comma(self):
         out = trend(series(geometric(260, "0.003")))
@@ -239,8 +239,8 @@ class TrendLabelTests(unittest.TestCase):
         out = trend(series(geometric(260, "0.003")))
         out["horizons"] = {h: out["horizons"][h] for h in ("200", "20", "60")}
         text = trend_passage("FPT", out)
-        self.assertLess(text.index("(20 phiên)."), text.index("(60 phiên)."))
-        self.assertLess(text.index("(60 phiên)."), text.index("(200 phiên)."))
+        self.assertLess(text.index("(20 phiên, tính đến"), text.index("(60 phiên, tính đến"))
+        self.assertLess(text.index("(60 phiên, tính đến"), text.index("(200 phiên, tính đến"))
 
 
 if __name__ == "__main__":

@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { Link } from "../../app/router.jsx";
 import { Button, Card, EmptyState, ErrorState, Skeleton, StatusBadge } from "../../shared/ui";
 import AdminLayout, { ADMIN_LINKS } from "./AdminLayout.jsx";
+import { staleFirst } from "../../shared/api/responseCache.js";
 import { STATE_LABELS, getOperations, localTime } from "./operationsApi.js";
 import { pipelineResult } from "./ingestionPipeline.js";
 import { automationNote, crawlRuns, runCounts, sourceRows } from "./sourceView.js";
@@ -16,8 +17,8 @@ export default function AdminSourcesPage() {
   const [config, setConfig] = useState(null), [jobs, setJobs] = useState(null), [error, setError] = useState(""), [retry, setRetry] = useState(0);
   useEffect(() => {
     const abort = new AbortController(); setError("");
-    Promise.all([getOperations("/source", abort.signal), getOperations("/jobs", abort.signal)])
-      .then(([source, list]) => { if (!abort.signal.aborted) { setConfig(source); setJobs(list.items); } })
+    staleFirst("admin/sources", () => Promise.all([getOperations("/source", abort.signal), getOperations("/jobs", abort.signal)]),
+      ([source, list]) => { if (!abort.signal.aborted) { setConfig(source); setJobs(list.items); } })
       .catch(e => { if (!abort.signal.aborted) setError(e.message); });
     return () => abort.abort();
   }, [retry]);

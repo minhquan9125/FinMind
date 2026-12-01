@@ -7,6 +7,7 @@ import { Link, useNavigate, useParams } from "../../app/router.jsx";
 import { Button, Card, EmptyState, ErrorState, Skeleton, StatusBadge } from "../../shared/ui";
 import AdminLayout, { ADMIN_LINKS } from "./AdminLayout.jsx";
 import { authorizedHeaders } from "../../shared/api/authorization.js";
+import { staleFirst } from "../../shared/api/responseCache.js";
 import { getOperations, localTime } from "./operationsApi.js";
 import { actionErrorMessage, actionSuccessMessage, availableActions, corpusStatusLabel, docTypeLabel, indexStatusLabel, indexTone, pageLabel, servingFirst, shortId, typeBreakdown } from "./corpusView.js";
 
@@ -34,8 +35,8 @@ function Documents({ corpusId }) {
     const abort = new AbortController(); setPage(null); setError("");
     const query = new URLSearchParams({ offset: String(offset), limit: String(PAGE) });
     if (docType) query.set("doc_type", docType);
-    getOperations(`/corpus/${encodeURIComponent(corpusId)}/documents?${query}`, abort.signal)
-      .then(data => { if (!abort.signal.aborted) setPage(data); })
+    staleFirst(`admin/corpus/${corpusId}?${query}`, () => getOperations(`/corpus/${encodeURIComponent(corpusId)}/documents?${query}`, abort.signal),
+      data => { if (!abort.signal.aborted) setPage(data); })
       .catch(e => { if (!abort.signal.aborted) setError(e.message); });
     return () => abort.abort();
   }, [corpusId, docType, offset, retry]);
@@ -101,8 +102,7 @@ export default function AdminCorpusPage() {
   const [data, setData] = useState(null), [error, setError] = useState(""), [retry, setRetry] = useState(0);
   useEffect(() => {
     const abort = new AbortController(); setError("");
-    getOperations("/corpus", abort.signal)
-      .then(result => { if (!abort.signal.aborted) setData(result); })
+    staleFirst("admin/corpus", () => getOperations("/corpus", abort.signal), result => { if (!abort.signal.aborted) setData(result); })
       .catch(e => { if (!abort.signal.aborted) setError(e.message); });
     return () => abort.abort();
   }, [retry]);

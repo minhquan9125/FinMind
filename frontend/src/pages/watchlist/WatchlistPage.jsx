@@ -5,6 +5,7 @@ import AppIcon from "../../shared/ui/AppIcon.jsx";
 import { useEffect, useState } from "react";
 import { Link, useAuth } from "../../app/router.jsx";
 import { PATHS } from "../../shared/paths.js";
+import { clearResponseCache, staleFirst } from "../../shared/api/responseCache.js";
 import { followCompany, getWatchlist, toView, unfollowCompany } from "./api.js";
 import { getCompanyCatalog } from "../companies/financials.js";
 import { getRevealed, visibleCompanies } from "../companies/visibleCompanies.js";
@@ -36,15 +37,16 @@ export default function WatchlistPage() {
   const [selectedTickerToAdd, setSelectedTickerToAdd] = useState("");
 
   const load = () =>
-    getWatchlist().then((data) => {
+    staleFirst("watchlist", getWatchlist, (data) => {
       setWatchlistItems(data.items.map(toView));
       setCompanies(data.companies.map(toView));
       setError("");
+      setLoading(false);
     });
 
   // Ghi lên backend rồi tải lại, để danh sách luôn khớp với DB
   const change = (action, ticker) =>
-    action(ticker).then(load).catch((e) => {
+    action(ticker).then(() => { clearResponseCache(); return load(); }).catch((e) => {
       setError(e.message);
       throw e;
     });
@@ -59,8 +61,7 @@ export default function WatchlistPage() {
     let cancelled = false;
     setCatalog(null);
     setCatalogError("");
-    getCompanyCatalog()
-      .then((data) => { if (!cancelled) setCatalog(data); })
+    staleFirst("watchlist/catalog", getCompanyCatalog, (data) => { if (!cancelled) setCatalog(data); })
       .catch((caught) => { if (!cancelled) setCatalogError(caught.message); });
     return () => { cancelled = true; };
   }, [userId]);

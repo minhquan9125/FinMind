@@ -260,7 +260,6 @@
 .fm-admin-content .desk-master-detail section > ul { max-height: none; overflow: visible; }
 .desk-master-detail > section:first-child button { border: 0; border-bottom: 1px solid #e6ebf3; border-radius: 0; background: transparent; }
 .desk-master-detail > section:first-child button[aria-current=true] { background: #eef3fd; box-shadow: inset 2px 0 #2456cc; border-color: transparent; }
-.fm-admin[data-page=sources] .fm-admin-content > .fm-card:first-of-type { max-width: 1000px; }
 .fm-admin[data-page=configuration] fieldset { background: #fff; border: 1px solid var(--fm-line); border-radius: 8px; padding: 24px; }
 
 /* Public entry introduces the same document-led workspace. */

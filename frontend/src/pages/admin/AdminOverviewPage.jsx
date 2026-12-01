@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link } from "../../app/router.jsx";
 import { Button, Card, DataTable, ErrorState, Skeleton, Stat, StatusBadge } from "../../shared/ui";
 import AdminLayout, { ADMIN_LINKS } from "./AdminLayout.jsx";
+import { staleFirst } from "../../shared/api/responseCache.js";
 import { getOverview } from "./overviewData.js";
 import { localTime, STATE_LABELS } from "./operationsApi.js";
 import BudgetUsage from "./BudgetUsage.jsx";
@@ -23,11 +24,11 @@ const traceColumns = [
     key: "id",
     label: "Trace ID",
     render: (r) => (
-      <Link to={`${ADMIN_LINKS.traces}/${r.id}`} className="break-all text-xs font-medium text-blue-600 hover:underline">{r.id}</Link>
+      <Link to={`${ADMIN_LINKS.traces}/${r.id}`} title={r.id} className="block w-24 truncate text-xs font-medium text-blue-600 hover:underline">{r.id}</Link>
     ),
   },
   { key: "company", label: "Doanh nghiệp", render: (r) => <span className="rounded border border-slate-200 bg-slate-100 px-2 py-0.5 font-semibold text-slate-800">{r.company}</span> },
-  { key: "status", label: "Trạng thái", render: (r) => <StatusBadge tone={r.tone}>{r.status}</StatusBadge> },
+  { key: "status", label: "Trạng thái", render: (r) => <span className="whitespace-nowrap"><StatusBadge tone={r.tone}>{r.status}</StatusBadge></span> },
   { key: "gate", label: "Evidence Gate", render: (r) => <Verdict value={r.gate} /> },
   { key: "verifier", label: "Verifier", render: (r) => <Verdict value={r.verifier} /> },
   { key: "duration", label: "Thời gian xử lý", render: (r) => <span className="tabular-nums text-slate-500">{r.duration ?? "—"}</span> },
@@ -91,11 +92,11 @@ function ServicesCard({ services }) {
       <ul className="-my-2.5 divide-y divide-slate-100">
         {services.map((s) => (
           <li key={s.id} className="flex items-center justify-between gap-3 py-2.5">
-            <div>
+            <div className="min-w-0">
               <p className="text-[13px] font-medium text-slate-800">{s.name}</p>
               <p className="text-xs text-slate-500">{s.desc}</p>
             </div>
-            <StatusBadge tone={s.tone}>{s.label}</StatusBadge>
+            <div className="w-32 shrink-0 [&>span]:w-full [&>span]:justify-center [&>span]:whitespace-nowrap"><StatusBadge tone={s.tone}>{s.label}</StatusBadge></div>
           </li>
         ))}
       </ul>
@@ -113,13 +114,12 @@ function OverviewContent({ data }) {
       ].map(([label,count,to]) => <Link key={label} to={to}><span>{label}</span><strong>{count ?? '—'}</strong><AppIcon name="arrow" /></Link>)}</div>
     </section>
     <section className="desk-operations-kpis" aria-label="Thống kê hoạt động">{data.kpis.map(k => <div key={k.id}><span>{k.label}</span><strong>{k.value}</strong><small>{k.note}</small></div>)}</section>
-    <div className="desk-operations-columns"><div className="desk-operations-primary">
-      <section>
+    <section>
         <div className="mb-3 flex items-center gap-3"><SectionTitle>Truy vấn gần đây</SectionTitle><StatusBadge tone={data.telemetry ? "success" : "warning"}>{data.telemetry ? "Dữ liệu thật" : "Chưa đọc được thống kê"}</StatusBadge></div>
         <p className="-mt-2 mb-3 text-[13px] text-slate-500">Năm truy vấn Chat thật gần nhất. Mở một truy vấn để xem tuyến xử lý, kiểm tra nguồn và trạng thái Gate/Verifier của từng lượt; “có câu trả lời” chưa đồng nghĩa với đã kiểm chứng toàn bộ nội dung.</p>
         <DataTable columns={traceColumns} rows={data.recentTraces} emptyMessage={data.telemetry ? "Chưa có truy vấn Chat thật kể từ khi bật thống kê" : "Chưa đọc được thống kê truy vấn"} />
-      </section>
-
+    </section>
+    <div className="desk-operations-columns"><div className="desk-operations-primary">
       <ActivityCard items={data.activities} date={data.activityDate} available={data.journalAvailable} />
     </div><aside className="desk-operations-aside"><AlertsCard alerts={data.alerts} /><ServicesCard services={data.services} /></aside></div>
     <details className="desk-operation-resources"><summary><AppIcon name="compare" /><span>Ngân sách API và mức sử dụng token</span><small>Mở để xem chi tiết</small></summary><div className="desk-resource-content">
@@ -190,8 +190,7 @@ export default function AdminOverviewPage() {
   const load = useCallback(() => {
     setLoading(true);
     setError(null);
-    return getOverview()
-      .then(setData)
+    return staleFirst("admin/overview", getOverview, setData)
       .catch((e) => { setError(e.message); })
       .finally(() => setLoading(false));
   }, []);

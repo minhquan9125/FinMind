@@ -7,6 +7,7 @@ import { Link } from "../../app/router.jsx";
 import { Button, Card, EmptyState, ErrorState, Skeleton, StatusBadge } from "../../shared/ui";
 import { authorizedHeaders } from "../../shared/api/authorization.js";
 import AdminLayout, { ADMIN_LINKS } from "./AdminLayout.jsx";
+import { staleFirst } from "../../shared/api/responseCache.js";
 import { getOperations, localTime } from "./operationsApi.js";
 import { canStart, categories, estimateNote, evaluationErrorMessage, filterQuestions, levelView, passRate, percent, progress, runStatusLabel, runSummaryText } from "./evaluationView.js";
 
@@ -59,8 +60,8 @@ export default function AdminEvaluationPage() {
 
   useEffect(() => {
     const abort = new AbortController(); setError("");
-    Promise.all([getOperations("/evaluation/questions", abort.signal), getOperations("/evaluation/runs", abort.signal)])
-      .then(([q, r]) => { if (!abort.signal.aborted) { setQuestions(q); setRuns(r.items); setRunId(id => id || r.items[0]?.id || null); } })
+    staleFirst("admin/evaluation", () => Promise.all([getOperations("/evaluation/questions", abort.signal), getOperations("/evaluation/runs", abort.signal)]),
+      ([q, r]) => { if (!abort.signal.aborted) { setQuestions(q); setRuns(r.items); setRunId(id => id || r.items[0]?.id || null); } })
       .catch(e => { if (!abort.signal.aborted) setError(e.message); });
     return () => abort.abort();
   }, [retry]);

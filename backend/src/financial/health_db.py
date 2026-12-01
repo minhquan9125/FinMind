@@ -2,6 +2,7 @@
 import asyncio
 from decimal import Decimal
 import json
+import re
 from uuid import UUID
 
 _PERIOD_BASIS = {'ANNUAL': 'YEAR', 'STANDALONE_QUARTER': 'QUARTER', 'YEAR_TO_DATE': 'YTD'}
@@ -120,6 +121,32 @@ def _merge(row, locator):
         locator['period_start'] = locator['period_end']  # a balance sheet is a single day (INSTANT)
 
 
+def _printed_numbers(evidence, code):
+    """Whole numbers of the metric's verified PDF row, in printed order."""
+    evidence = _loads(evidence) if isinstance(evidence, str) else evidence or []
+    snippet = next((e.get('snippet') or '' for e in evidence if isinstance(e, dict) and e.get('metric') == code
+                    and e.get('page')), '')
+    return [Decimal(n.replace('.', '')) for n in re.findall(r'\d{1,3}(?:\.\d{3}){2,}', snippet)]
+
+
+def _resolve_quarter_basis(rows, records):
+    """The four-quarter check cannot run before the year ends. A report that prints this quarter's value right
+    beside the same quarter of last year, already proven to be a standalone quarter, proves the same basis."""
+    known = {(r['symbol'], r['section'], r['code'], r['period_code']): r for r in records}
+    for row, record in zip(rows, records):
+        locator, period = record['locator_json'], record['period_code']
+        if (record['section'] != 'INCOME_STATEMENT' or '-Q' not in period or locator.get('period_basis') in
+                _PERIOD_BASIS.values() or row['v_status'] in (None, 'MISMATCH')):
+            continue
+        prior = known.get((record['symbol'], record['section'], record['code'], f'{int(period[:4]) - 1}{period[4:]}'))
+        if prior is None or prior['locator_json'].get('period_basis') != 'QUARTER':
+            continue
+        values = [r['value'] * (r['scale'] or 1) if r['value'] is not None else None for r in (record, prior)]
+        printed = _printed_numbers(row['v_evidence'], record['code'])
+        if None not in values and values in [printed[i:i + 2] for i in range(len(printed) - 1)]:
+            locator['period_basis'] = 'QUARTER'
+
+
 async def fetch_health_records(conn, symbols: list[str], *, metric_codes: list[str] | None = None) -> list[dict]:
     rows = await conn.fetch(_SQL, list(symbols), metric_codes)
     payload_ids = list({row['payload_id'] for row in rows if row['payload_id']})
@@ -152,6 +179,7 @@ async def fetch_health_records(conn, symbols: list[str], *, metric_codes: list[s
             source_page=source_page,
             report_id=_id(row['report_id']), report_version=row['report_version'],
             restated_from_id=_id(row['restated_from_id'])))
+    _resolve_quarter_basis(rows, records)
     return records
 
 
@@ -222,6 +250,42 @@ async def get_screening_health(pool, symbols) -> dict:
         if target is not None:
             results[symbol] = compact_health(target, {}, [])
     return results
+
+
+def _yoy(target) -> dict:
+    from .health import instant_change
+    period = target['period']
+    prior = f'{int(period[:4]) - 1}{period[4:]}'
+    facts = {(row['period'], row['metric']): row for row in target['evidence']}
+    metrics = {}
+    for name in ('revenue', 'profit', 'assets', 'liabilities', 'equity'):
+        now, before = facts.get((period, name)), facts.get((prior, name))
+        values = [row['value'] if row and row.get('unit') == 'VND' else None for row in (now, before)]
+        change = (target['metric_inputs'][name]['comparison']['value'] if name in ('revenue', 'profit')
+                  else instant_change(now, before))
+        metrics[name] = dict(current=values[0], prior=values[1], change_percent=change,
+                             title=(now or {}).get('source_document_title'), page=(now or {}).get('source_page'))
+    return dict(symbol=target['symbol'], industry=target['industry'], period=period, metrics=metrics)
+
+
+async def get_yoy_comparison(pool, symbol: str, metrics=None) -> dict | None:
+    """The newest period that can be compared with the same period last year for the asked metrics.
+
+    `newest` is the latest reported period, so the reader can say when it had to step back. A percentage is given
+    only when both rows share one proven basis."""
+    from .health import _period, analyze_company
+    async with asyncio.timeout(12):
+        async with pool.acquire() as conn, conn.transaction(readonly=True):
+            rows = await _health_rows(conn)
+    periods = sorted({row['period'] for row in rows if row['symbol'] == symbol},
+                     key=lambda p: (_period(p)[0], _period(p)[1] or 5), reverse=True)
+    newest = None
+    for period in periods[:8]:
+        candidate = {**_yoy(analyze_company(rows, symbol=symbol, period=period)), 'newest': periods[0]}
+        newest = newest or candidate
+        if any(candidate['metrics'][m]['change_percent'] is not None for m in metrics or candidate['metrics']):
+            return candidate
+    return newest
 
 
 async def get_financial_health(pool, symbol: str) -> dict | None:

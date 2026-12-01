@@ -27,6 +27,7 @@ import {
   getWatchlist,
   unfollowCompany,
 } from "../watchlist/api.js";
+import { staleFirst } from "../../shared/api/responseCache.js";
 import {
   getSavedNews,
   refreshLivePrice,
@@ -111,12 +112,12 @@ export default function CompanyDetailPage() {
     setLoading(true);
     setError(null);
     setCompany(null);
-    getCompanyDetail(ticker)
-      .then((data) => {
-        if (cancelled) return;
-        if (data) addRevealed(userId, data.id);
-        setCompany(data);
-      })
+    staleFirst(`companies/${ticker}`, () => getCompanyDetail(ticker), (data) => {
+      if (cancelled) return;
+      if (data) addRevealed(userId, data.id);
+      setCompany(data);
+      setLoading(false);
+    })
       .catch((caught) => {
         if (!cancelled) setError(caught.message);
       })

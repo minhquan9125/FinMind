@@ -3,6 +3,7 @@ import { Link, useParams, useAuth } from "../../app/router.jsx";
 import { Button, Card, EmptyState, ErrorState, Skeleton, StatusBadge } from "../../shared/ui";
 import AdminLayout, { ADMIN_LINKS } from "./AdminLayout.jsx";
 import { localTime } from "./operationsApi.js";
+import { staleFirst } from "../../shared/api/responseCache.js";
 import { usersRequest } from "./usersApi.js";
 const roleName = role => ({ ADMINISTRATOR: "Quản trị viên", RESEARCHER: "Người dùng" }[role] || role);
 
@@ -16,8 +17,8 @@ export default function AdminUsersPage() {
   const selectedId = userId || page?.items[0]?.user_id;
   useEffect(() => {
     const abort = new AbortController(); setError(""); setLoading(true);
-    usersRequest(`?search=${encodeURIComponent(query)}&offset=${offset}&limit=20`, abort.signal)
-      .then(data => { if (!abort.signal.aborted) setPage(data); }).catch(e => { if (!abort.signal.aborted) setError(e.message); })
+    const path = `?search=${encodeURIComponent(query)}&offset=${offset}&limit=20`;
+    staleFirst(`admin/users${path}`, () => usersRequest(path, abort.signal), data => { if (!abort.signal.aborted) setPage(data); }).catch(e => { if (!abort.signal.aborted) setError(e.message); })
       .finally(() => { if (!abort.signal.aborted) setLoading(false); });
     return () => abort.abort();
   }, [query, offset, revision]);

@@ -4,6 +4,7 @@ import UserShell from "../../shared/ui/UserShell.jsx";
 import DeskHeader from "../../shared/ui/DeskHeader.jsx";
 import AppIcon from "../../shared/ui/AppIcon.jsx";
 import { EmptyState, ErrorState, Skeleton } from "../../shared/ui/index.js";
+import { staleFirst } from "../../shared/api/responseCache.js";
 import { getDashboard } from "./api.js";
 import MarketOverview from "./MarketOverview.jsx";
 import MarketNews from "./MarketNews.jsx";
@@ -21,10 +22,11 @@ export default function DashboardPage() {
     let cancelled = false;
     setLoading(true);
     setError(null);
-    getDashboard()
-      .then((data) => {
-        if (!cancelled) setDashboard(data);
-      })
+    staleFirst("dashboard", getDashboard, (data) => {
+      if (cancelled) return;
+      setDashboard(data);
+      setLoading(false);
+    })
       .catch((caught) => {
         if (!cancelled) setError(caught.message);
       })

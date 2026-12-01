@@ -19,6 +19,8 @@ def postgres(monkeypatch):
     target = urlsplit(DSN)
     assert target.hostname in ('127.0.0.1','localhost') and target.path.startswith('/finmind_admin_tests_')
     import psycopg
+    from src.documents import admin_state
+    admin_state._known.clear()  # each test starts from a new schema
     with psycopg.connect(DSN) as c:
         c.execute('DROP SCHEMA IF EXISTS admin_ops CASCADE; DROP SCHEMA IF EXISTS research_metrics CASCADE')
         c.execute('CREATE TABLE IF NOT EXISTS public.corpus_versions(corpus_version_id uuid PRIMARY KEY)')

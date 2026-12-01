@@ -9,6 +9,7 @@ import {
   ErrorState,
   Skeleton,
 } from "../../shared/ui/index.js";
+import { staleFirst } from "../../shared/api/responseCache.js";
 import { getCompanies } from "./api.js";
 import { searchCompanies } from "./companySearch.js";
 import { getWatchlist } from "../watchlist/api.js";
@@ -75,12 +76,12 @@ export default function CompanySearchPage() {
             .then(({ items }) => items.map(({ ticker }) => ticker))
             .catch(() => [])
         : [];
-    Promise.all([getCompanies(), watchlist])
-      .then(([catalog, tickers]) => {
-        if (cancelled) return;
-        setCompanies(catalog);
-        setFollowed(tickers);
-      })
+    staleFirst("companies/catalog", () => Promise.all([getCompanies(), watchlist]), ([catalog, tickers]) => {
+      if (cancelled) return;
+      setCompanies(catalog);
+      setFollowed(tickers);
+      setLoading(false);
+    })
       .catch((caught) => {
         if (!cancelled) setError(caught.message);
       })

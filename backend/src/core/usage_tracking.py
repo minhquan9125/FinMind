@@ -1,7 +1,36 @@
 """Request-local provider usage. Reservations and token estimates are never billing usage."""
+from contextlib import asynccontextmanager
 from contextvars import ContextVar
+import time
 
 generation_calls = ContextVar('generation_calls', default=None)
+# {'seconds': {name: float}, 'counts': {name: int}, 'open': {name: [depth, started]}} of the current chat request.
+request_stages = ContextVar('request_stages', default=None)
+
+
+def new_stages():
+    return {'seconds': {}, 'counts': {}, 'open': {}}
+
+
+@asynccontextmanager
+async def stage(name, count=None):
+    """Measure wall time of one step (nested or concurrent parts of the same step count once)."""
+    stages = request_stages.get()
+    if stages is None:
+        yield
+        return
+    if count:
+        stages['counts'][count] = stages['counts'].get(count, 0) + 1
+    running = stages['open'].setdefault(name, [0, 0.0])
+    if running[0] == 0:
+        running[1] = time.perf_counter()
+    running[0] += 1
+    try:
+        yield
+    finally:
+        running[0] -= 1
+        if running[0] == 0:
+            stages['seconds'][name] = stages['seconds'].get(name, 0.0) + time.perf_counter() - running[1]
 
 
 def begin_generation(model):

@@ -11,6 +11,7 @@ import time
 
 from ..b1_answering.evidence.market_contract import feed_item, feed_pack
 from ..b1_answering.evidence.citations import prepare_evidence
+from ..core.usage_tracking import stage
 from ..market_data.live import BusyError
 from .market_dialogue import matching_articles
 
@@ -36,15 +37,18 @@ def unavailable(reason='MARKET_UNAVAILABLE'):
 
 class MarketResearch:
     def __init__(self, repository, *, services, now=None, trend_reader=None, health_reader=None,
-                 screening_health_reader=None):
+                 screening_health_reader=None, yoy_reader=None):
         self.repository, self.services = repository, services
         self.now = now or (lambda: datetime.now(VN))
         # async (symbol) -> compact verified-BCTC health dict or None (backend.src.financial.health_db).
         self.health_reader = health_reader
         self.screening_health_reader = screening_health_reader
+        # async (symbol, metrics) -> latest period against the same period last year, or None.
+        self.yoy_reader = yoy_reader
         # async (symbol) -> stored-price trend dict; the database read stays on the event loop.
         self.trend_reader = trend_reader
 
+    @stage('retrieval')
     async def lookup(self, scope, *, previous_pack=None):
         """No background subscriptions, extra SDK processes or quota bypasses."""
         try:
