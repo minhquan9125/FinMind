@@ -1,46 +1,45 @@
 // Display metadata for entity types supported by the graph API.
 export const nodeTypes = [
-  { type: "Company", label: "Doanh nghiệp", color: "#10354A", border: "#5EDCFF", shape: "box" },
-  { type: "Person", label: "Nhân sự", color: "#142C49", border: "#84BEFF", shape: "ellipse" },
-  { type: "Event", label: "Sự kiện", color: "#2B2348", border: "#C3B1FF", shape: "diamond" },
+  { type: "Company", label: "Doanh nghiệp", color: "#EDF4FF", border: "#A2C1EC", shape: "box" },
+  { type: "Person", label: "Nhân sự", color: "#F1F6FC", border: "#AFC4DD", shape: "ellipse" },
+  { type: "Event", label: "Sự kiện", color: "#F4EFFF", border: "#B4A3D5", shape: "diamond" },
 ];
 
 export const graphStyle = {
-  background: "#0B192B",
-  text: "#EAF7FF",
-  edgeText: "#FFE2BE",
-  connection: "#E59C54",
-  activeConnection: "#FFC27C",
-  collaboration: "#A8C9E9",
-  control: "#6C92AE",
-  selection: "#8AE9FF",
-  trace: "#FFB254",
-  traceHead: "#FFF3DC",
+  background: "#FBFDFF",
+  text: "#233C5D",
+  edgeText: "#3D5A80",
+  connection: "#91A8C6",
+  activeConnection: "#2166D8",
+  collaboration: "#7895B6",
+  control: "#BDCBDE",
+  selection: "#2166D8",
+  trace: "#2166D8",
+  traceHead: "#2166D8",
   font: "Inter, Segoe UI, sans-serif",
   nodeFontSize: 18,
   edgeFontSize: 12,
 };
 
-const branchType = { label: "Nhóm quan hệ", color: "#122A42", border: "#6996B6", shape: "box" };
+const branchType = { label: "Nhóm quan hệ", color: "#F0F5FC", border: "#C8D7EB", shape: "box" };
 
 export function graphNodeType(type) {
   if (type === "Branch") return branchType;
   return nodeTypes.find(item => item.type === type) ||
-    { label: type, color: "#142C49", border: "#A6BCD4", shape: "ellipse" };
+    { label: type, color: "#F5F7FB", border: "#A7B9D1", shape: "ellipse" };
 }
 
 export function graphNodeAppearance(type, { root = false, selected = false, related = false } = {}) {
   const { shape, color: background, border } = graphNodeType(type);
-  const fill = root ? "#155475" : selected ? "#174561" : background;
+  const fill = root ? "#2166D8" : selected ? "#EAF2FF" : background;
   const emphasis = { background: fill, border: graphStyle.selection };
   return {
     shape,
     color: { background: fill, border: selected ? emphasis.border : border, highlight: emphasis, hover: emphasis },
-    shapeProperties: { borderRadius: 9 },
-    font: { size: root ? 23 : type === "Person" ? 17 : graphStyle.nodeFontSize, color: graphStyle.text },
-    borderWidth: selected ? 3.5 : root || related ? 2.6 : 1.8,
-    shadow: { enabled: type !== "Branch" || selected, color: root || selected ? "#42D8FF9C" : border + "44",
-      size: selected ? 19 : root ? 15 : 7, x: 0, y: 0 },
+    shapeProperties: { borderRadius: 10 },
+    font: { size: root ? 24 : type === "Person" ? 17 : graphStyle.nodeFontSize, color: root ? "#FFFFFF" : graphStyle.text },
+    borderWidth: selected ? 2.5 : root || related ? 2 : 1.2,
+    shadow: { enabled: false },
   };
 }
 

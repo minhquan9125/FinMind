@@ -6,13 +6,13 @@ export const BRANCHES=[
  {id:'owners',label:'Cổ đông',types:['OWNS_SHARES']},
  {id:'events',label:'Sự kiện',types:['INVOLVES','APPOINTS','DISMISSES','RESIGNS','REQUESTS_RESIGNATION']},
 ];
-export const BRANCH_FRAME_WIDTH = 500;
+export const BRANCH_FRAME_WIDTH = 620;
 
 export function projectBranches(ticker,entries,opened,limits={}){
  const center='ui:company',nodes=[{id:center,label:ticker,type:'Company',x:0,y:0}],edges=[],facts=new Map(),groups=[];
  for(const [index,b] of BRANCHES.entries()){
   const upper = groups[index - 2];
-  const bx = index % 2 ? 350 : -350;
+   const bx = index % 2 ? 390 : -390;
   const top = upper ? Math.max(85, upper.open ? upper.y + upper.height + 44 : 85) : -322;
   const bid='ui:branch:'+b.id,members=[],allFacts=[];
   for(const {graph,query} of entries){
@@ -33,8 +33,8 @@ export function projectBranches(ticker,entries,opened,limits={}){
   const limit=Math.max(1,Number(limits[b.id])||10),shown=opened.includes(b.id)?members.slice(0,limit):[];
   const open = opened.includes(b.id);
   const hasMore = shown.length < members.length;
-  const lastRow = top + 117 + Math.max(0, Math.ceil(shown.length / 3) - 1) * 92;
-  nodes.push({id:bid,type:'Branch',branchId:b.id,label:b.label+'\n'+(open?`${shown.length} / ${members.length} bản ghi`:`${members.length} bản ghi`),x:bx,y:top+40});
+   const lastRow = top + 120 + Math.max(0, Math.ceil(shown.length / 2) - 1) * 116;
+   nodes.push({id:bid,type:'Branch',branchId:b.id,label:b.label+'\n'+(open?`${shown.length} / ${members.length} đối tượng`:`${members.length} đối tượng`),x:bx,y:top+40});
   edges.push({id:bid,source:center,target:bid,ui:true});
   groups.push({id:b.id,label:b.label,total:members.length,shown:shown.length,open,x:bx-BRANCH_FRAME_WIDTH/2,y:top,
    width:BRANCH_FRAME_WIDTH,height:lastRow-top+(hasMore ? 122 : 55)});
@@ -45,7 +45,7 @@ export function projectBranches(ticker,entries,opened,limits={}){
    nodes.push({id:'ui:more:'+b.id,type:'Branch',branchId:b.id,label:`Xem thêm ${Math.min(10,members.length-shown.length)} bản ghi +`,x:bx,y:lastRow+80});
   }
   shown.forEach((n,i)=>{
-   nodes.push({...n,branchId:b.id,x:bx-164+(i%3)*164,y:top+117+Math.floor(i/3)*92});
+    nodes.push({...n,branchId:b.id,x:bx-150+(i%2)*300,y:top+120+Math.floor(i/2)*116});
    edges.push({id:bid+':'+n.id,source:bid,target:n.id,ui:true,membership:true});
   });
  }
