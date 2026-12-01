@@ -1,4 +1,5 @@
-FROM python:3.11-slim
+# Match the documented runtime; archive link checks use Path.is_junction (3.12).
+FROM python:3.12-slim
 
 WORKDIR /app
 
