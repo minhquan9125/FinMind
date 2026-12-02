@@ -1,0 +1,11 @@
+[Unit]
+Description=Check FinMind cleanup branch every minute
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=60s
+AccuracySec=5s
+Unit=finmind-auto-deploy.service
+
+[Install]
+WantedBy=timers.target
