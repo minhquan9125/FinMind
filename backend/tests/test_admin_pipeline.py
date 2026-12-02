@@ -91,7 +91,7 @@ def test_nothing_approved_means_nothing_indexed(tmp_path):
 
 def test_articles_still_needing_ocr_are_never_indexed(tmp_path, monkeypatch):
     q, crawl, _ = finished_crawl(tmp_path, auto_index=True, auto_activate=True)
-    monkeypatch.setattr(admin_pipeline, 'auto_review_reasons', lambda payload: {'OCR_REQUIRED'})
+    monkeypatch.setattr('src.documents.admin_policy.auto_review_reasons', lambda payload: {'OCR_REQUIRED'})
     calls = Calls()
     result = follow_up(q, crawl, WRITER, index_fn=calls.index_fn, build_fn=calls.build_fn)
     assert result['skipped'] == 'NO_APPROVED_ARTICLES'

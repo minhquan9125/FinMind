@@ -7,10 +7,8 @@ import hashlib
 import json
 import sqlite3
 import uuid
-import re
-import unicodedata
+from .admin_policy import auto_review_reasons, requires_source_extraction, source_attachments
 from .job_recovery import job_worker
-from urllib.parse import urlparse
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -20,54 +18,6 @@ DEFAULT = {'enabled': False, 'hour': 7, 'limit': 100, 'provider': 'fireant',
            'symbols': ['VCB','BID','CTG','MBB','TCB','FPT','CMG','ELC','ITD','ICT'],
            'max_pages': 5, 'include_market': True, 'auto_approve': False,
            'auto_index': False, 'auto_activate': False}
-
-
-def source_attachments(payload):
-    raw = payload.get('raw') or {}
-    files = raw.get('files') or [] if isinstance(raw, dict) else []
-    result = []
-    for item in files:
-        if not isinstance(item, dict): continue
-        url = item.get('fileContentUrl') or ''
-        parsed = urlparse(url)
-        if parsed.scheme == 'https' and parsed.hostname in {'fireant.vn','mobiv2.fireant.vn'}:
-            result.append({'name':item.get('fileName') or 'Tệp đính kèm','url':url})
-    return result
-
-
-def auto_review_reasons(payload):
-    """Source-quality checks only; never asserts that financial claims are true."""
-    reasons = []
-    if (payload.get('extraction') or {}).get('requires_review'):
-        reasons.append('OCR_REVIEW_REQUIRED')
-    url = urlparse(payload.get('url') or '')
-    raw = payload.get('raw') or {}
-    if (payload.get('source') != 'fireant' or url.scheme != 'https' or url.hostname != 'fireant.vn'
-            or not isinstance(raw, dict) or raw.get('type') != 1
-            or not re.fullmatch(r'/bai-viet/[^/]+/\d+', url.path)
-            or not raw.get('postID') or url.path.split('/')[-1] != str(raw.get('postID'))):
-        reasons.append('UNCONFIRMED_PROVIDER_SOURCE')
-    if len((payload.get('title') or '').strip()) < 6: reasons.append('SHORT_TITLE')
-    body = (payload.get('content') or '').strip()
-    folded = ''.join(c for c in unicodedata.normalize('NFD',body.lower().replace('đ','d')) if unicodedata.category(c) != 'Mn')
-    attachments = source_attachments(payload)
-    raw_html = str(raw.get('content') or raw.get('originalContent') or '') if isinstance(raw, dict) else ''
-    # Full article text with an illustrative photo does not require OCR.
-    image_text_required = (len(body) < 300 or len(body.split()) < 50
-        or raw.get('isInfographic') is True
-        or re.search(r'(?:chi tiet|noi dung|so lieu|tai lieu|thong tin).{0,50}(?:trong|tai)\s+(?:hinh|anh)', folded)) if isinstance(raw, dict) else False
-    if '<img' in raw_html.lower() and not payload.get('extraction') and image_text_required:
-        reasons.append('OCR_REQUIRED')
-    elif attachments and (len(body) < 80 or (len(body) < 300 and re.search(r'nhu sau\s*[:.]?$|(?:xem|chi tiet).*(?:dinh kem|file|tai lieu)', folded))):
-        reasons.append('ATTACHMENT_TEXT_REQUIRED')
-    elif len(body) < 80 or len(body.split()) < 10:
-        reasons.append('SHORT_OR_EMPTY_BODY')
-    try:
-        published = datetime.fromisoformat(payload['published_at'].replace('Z', '+00:00'))
-        if not published.tzinfo or published > datetime.now(timezone.utc) + timedelta(days=1):
-            reasons.append('UNCONFIRMED_PUBLICATION_DATE')
-    except (KeyError, ValueError, TypeError, AttributeError): reasons.append('UNCONFIRMED_PUBLICATION_DATE')
-    return reasons
 
 
 def canonical(value):
@@ -251,8 +201,8 @@ class Queue:
                 if len(ids) != 1: raise ValueError('SELECT_ONE_OCR_ARTICLE')
                 row = c.execute('SELECT status FROM articles WHERE id=?', (ids[0],)).fetchone()
                 approved_needs_ocr = (row and row[0] == 'APPROVED' and
-                    {'OCR_REQUIRED','ATTACHMENT_TEXT_REQUIRED'} & set(auto_review_reasons(json.loads(
-                        c.execute('SELECT payload FROM articles WHERE id=?',(ids[0],)).fetchone()[0]))))
+                    requires_source_extraction(json.loads(
+                        c.execute('SELECT payload FROM articles WHERE id=?',(ids[0],)).fetchone()[0])))
                 if not row or (row[0] not in {'PENDING', 'QUARANTINED'} and not approved_needs_ocr):
                     raise ValueError('OCR_REQUIRES_UNDECIDED_ARTICLE')
             if kind == 'INDEX':
@@ -261,7 +211,7 @@ class Queue:
                     row = c.execute('SELECT status FROM articles WHERE id=?', (aid,)).fetchone()
                     if not row or row[0] != 'APPROVED': raise ValueError('ARTICLE_NOT_APPROVED')
                     payload = json.loads(c.execute('SELECT payload FROM articles WHERE id=?', (aid,)).fetchone()[0])
-                    if {'OCR_REQUIRED','ATTACHMENT_TEXT_REQUIRED'} & set(auto_review_reasons(payload)):
+                    if requires_source_extraction(payload):
                         raise ValueError('SOURCE_TEXT_EXTRACTION_REQUIRED')
             c.execute('INSERT INTO jobs(id,kind,status,actor,created_at,updated_at,daily_key,details) VALUES(?,?,?,?,?,?,?,?)',
                 (ident, kind, 'QUEUED', actor, now(), now(), daily_key, canonical({'article_ids': ids})))
@@ -418,7 +368,7 @@ class Queue:
             parent = c.execute('SELECT status,payload FROM articles WHERE id=?', (parent_id,)).fetchone()
             if not job or job[0] != 'RUNNING': raise ValueError('JOB_NOT_RUNNING')
             approved_needs_ocr = (parent and parent[0] == 'APPROVED' and
-                {'OCR_REQUIRED','ATTACHMENT_TEXT_REQUIRED'} & set(auto_review_reasons(json.loads(parent[1]))))
+                requires_source_extraction(json.loads(parent[1])))
             if not parent or (parent[0] not in {'PENDING','QUARANTINED'} and not approved_needs_ocr):
                 raise ValueError('ARTICLE_ALREADY_DECIDED')
             c.execute('INSERT INTO articles VALUES(?,?,?,?,?,?)',
@@ -439,7 +389,7 @@ class Queue:
             payload = json.loads(row['payload'])
             if decision == 'APPROVED' and not (payload.get('title') and payload.get('content') and payload.get('url')):
                 raise ValueError('INCOMPLETE_SOURCE')
-            if decision == 'APPROVED' and {'OCR_REQUIRED','ATTACHMENT_TEXT_REQUIRED'} & set(auto_review_reasons(payload)):
+            if decision == 'APPROVED' and requires_source_extraction(payload):
                 raise ValueError('SOURCE_TEXT_EXTRACTION_REQUIRED')
             c.execute('INSERT INTO reviews(article_id,actor,decision,note,created_at) VALUES(?,?,?,?,?)',
                       (ident, actor, decision, note.strip(), now()))
@@ -493,7 +443,7 @@ class Queue:
         changed = []
         with self.connect() as c:
             for row in c.execute("SELECT id,payload FROM articles WHERE status='APPROVED'").fetchall():
-                if {'OCR_REQUIRED','ATTACHMENT_TEXT_REQUIRED'} & set(auto_review_reasons(json.loads(row['payload']))):
+                if requires_source_extraction(json.loads(row['payload'])):
                     c.execute("UPDATE articles SET status='QUARANTINED' WHERE id=?",(row['id'],))
                     c.execute('INSERT INTO reviews(article_id,actor,decision,note,created_at) VALUES(?,?,?,?,?)',
                         (row['id'],'auto:source-preprocessing-migration','QUARANTINED',
@@ -562,7 +512,7 @@ def crawl_job(queue, ident, collector=None, extractor=None):
         for article in articles:
             aid, fresh = queue.save_article(ident, article); created += fresh
             if fresh: new_ids.add(aid)
-            if {'OCR_REQUIRED','ATTACHMENT_TEXT_REQUIRED'} & set(auto_review_reasons(article)):
+            if requires_source_extraction(article):
                 record = queue.article(aid)
                 if fresh:
                     # Hold immediately: an unread PDF/image is not a review-ready article.

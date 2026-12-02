@@ -126,3 +126,14 @@ async def list_documents(conn, corpus_id, *, offset=0, limit=30, doc_type=None):
            JOIN public.documents d ON d.document_id = cd.document_id
            WHERE cd.corpus_version_id = $1 ORDER BY 1''', cid)]
     return {'items': [dict(r) for r in rows], 'total': total, 'offset': offset, 'limit': limit, 'doc_types': types}
+
+
+async def read_storage_summary(pool, corpus_id):
+    async with pool.acquire() as conn:
+        return await conn.fetchrow('''SELECT cv.status AS corpus_status,iv.status AS index_status,
+            iv.index_version_id::text AS index_id,
+            (SELECT count(*) FROM public.corpus_documents cd WHERE cd.corpus_version_id=cv.corpus_version_id) AS documents,
+            (SELECT count(*) FROM public.text_chunks t WHERE t.index_version_id=iv.index_version_id
+                AND t.superseded_at IS NULL) AS chunks
+            FROM public.corpus_versions cv JOIN public.index_versions iv USING(index_version_id)
+            WHERE cv.corpus_version_id=$1::uuid''', corpus_id)

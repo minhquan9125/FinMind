@@ -11,7 +11,7 @@ from urllib.parse import urljoin, urlparse
 
 import requests
 
-from .admin_ingestion import source_attachments, auto_review_reasons
+from .admin_policy import requires_source_extraction, source_attachments
 from .job_recovery import job_worker
 
 
@@ -173,7 +173,7 @@ def recheck_job(queue, ident):
                 record = queue.article(aid)
                 if record['status'] != 'QUARANTINED':
                     results.append({'source_article_id': aid, 'status': 'SKIPPED'})
-                elif {'OCR_REQUIRED', 'ATTACHMENT_TEXT_REQUIRED'} & set(auto_review_reasons(record['payload'])):
+                elif requires_source_extraction(record['payload']):
                     revision, _ = extract_revision(queue, ident, aid, job['actor'])
                     results.append({'source_article_id': aid, 'article_id': revision, 'status': 'PENDING',
                                     'title': record['payload'].get('title')})

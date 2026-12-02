@@ -15,11 +15,11 @@ from __future__ import annotations
 
 import asyncio
 
-from .admin_ingestion import auto_review_reasons, crawl_job
+from .admin_ingestion import crawl_job
+from .admin_policy import requires_source_extraction
 from .admin_news_index import build, index_job
 from .job_recovery import job_worker
 
-OCR_HOLDS = {'OCR_REQUIRED', 'ATTACHMENT_TEXT_REQUIRED'}
 ACTOR = 'scheduler'
 
 
@@ -38,7 +38,7 @@ def _indexable(queue, ids):
     keep = []
     for ident in ids:
         record = queue.article(ident)
-        if not OCR_HOLDS & set(auto_review_reasons(record['payload'])):
+        if not requires_source_extraction(record['payload']):
             keep.append(ident)
     return keep
 

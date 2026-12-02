@@ -256,3 +256,18 @@ async def vector_search_filtered(
             return await resolve_result_rows(
                 conn, rows, preview_source_changed=preview_source_changed,
             )
+
+
+async def get_processed_article_chunks(pool, document_id, version_ids, offset, limit):
+    """Read a consistent page and reconstruct its verified source text."""
+    async with pool.acquire() as conn:
+        async with conn.transaction(readonly=True, isolation='repeatable_read'):
+            total = await conn.fetchval('''SELECT count(*) FROM public.text_chunks
+                WHERE document_id=$1 AND index_version_id=ANY($2::uuid[]) AND superseded_at IS NULL''', document_id, version_ids)
+            rows = await conn.fetch('''SELECT t.chunk_id::text,t.document_id::text,t.index_version_id::text,
+                t.chunk_index,t.token_count,t.content_hash,t.locator_json,i.chunker_version
+                FROM public.text_chunks t JOIN public.index_versions i USING(index_version_id)
+                WHERE t.document_id=$1 AND t.index_version_id=ANY($2::uuid[]) AND t.superseded_at IS NULL
+                ORDER BY t.index_version_id,t.chunk_index LIMIT $3 OFFSET $4''',document_id,version_ids,limit,offset)
+            rebuilt = await resolve_result_rows(conn,rows)
+    return total, rebuilt
