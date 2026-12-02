@@ -5,6 +5,7 @@ Same approach as test_api_search.py: fake embedder + monkeypatched
 repository.* so no real database or BAAI/bge-m3 model is required.
 """
 
+from contextlib import asynccontextmanager
 import io
 import json
 from uuid import uuid4
@@ -54,7 +55,16 @@ def _patch_storage(monkeypatch):
     monkeypatch.setattr(repository, "ensure_index_version", fake_ensure_index_version)
     monkeypatch.setattr(repository, "create_document", fake_create_document)
     monkeypatch.setattr(repository, "insert_chunks", fake_insert_chunks)
-    monkeypatch.setattr("src.api.routers.documents.get_pool", lambda: object())
+    class Pool:
+        @asynccontextmanager
+        async def acquire(self):
+            yield self
+
+        @asynccontextmanager
+        async def transaction(self):
+            yield
+
+    monkeypatch.setattr("src.api.routers.documents.get_pool", Pool)
     return fake_insert_chunks
 
 
@@ -78,6 +88,59 @@ def test_upload_json_document_normalized_financial_payload(monkeypatch):
     body = response.json()
     assert body["id"] == "doc-1"
     assert body["chunk_count"] >= 1
+
+
+def test_chunk_write_failure_rolls_back_document_and_source(monkeypatch):
+    from src.documents import upload_source
+
+    durable = []
+
+    class Connection:
+        def __init__(self):
+            self.pending = None
+
+        @asynccontextmanager
+        async def transaction(self):
+            self.pending = []
+            try:
+                yield
+            except Exception:
+                self.pending.clear()
+                raise
+            else:
+                durable.extend(self.pending)
+            finally:
+                self.pending = None
+
+    connection = Connection()
+
+    class Pool:
+        @asynccontextmanager
+        async def acquire(self):
+            yield connection
+
+    def write(label):
+        async def insert(target, *args):
+            assert target is connection and target.pending is not None
+            target.pending.append(label)
+            return label
+
+        return insert
+
+    async def fail_chunks(target, document_id, index_id, rows):
+        assert target is connection
+        assert target.pending == ['index', 'document', 'source']
+        raise RuntimeError('simulated chunk write failure')
+
+    monkeypatch.setattr('src.api.routers.documents.get_pool', Pool)
+    monkeypatch.setattr(repository, 'ensure_index_version', write('index'))
+    monkeypatch.setattr(repository, 'create_document', write('document'))
+    monkeypatch.setattr(upload_source, 'store_upload_source', write('source'))
+    monkeypatch.setattr(repository, 'insert_chunks', fail_chunks)
+
+    with pytest.raises(RuntimeError, match='simulated chunk write failure'):
+        client.post('/api/documents/json', files={'file': ('data.json', b'[{"name":"FPT"}]', 'application/json')})
+    assert durable == []
 
 
 def test_upload_json_document_generic_list_payload(monkeypatch):
