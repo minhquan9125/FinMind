@@ -83,6 +83,9 @@ async def market_lifespan(app):
     collector_lock = CollectorLock(root / ".agent-state/market-live/collector.lock")
     collector_lock.acquire()
     sdk = BatchSDKClient(root, timeout=90)  # a cold SDK start alone takes about 30 seconds
+    # Public VCI candles are a separate, read-only display feed. The existing host
+    # jobs retain ownership of durable price/report updates and source reconciliation.
+    display_only = os.getenv('FINMIND_VNSTOCK_SOURCE') == 'js_vci'
     stop = asyncio.Event()
     task = None
     try:
@@ -94,9 +97,11 @@ async def market_lifespan(app):
                                   poll_seconds=float(os.getenv("FINMIND_LIVE_POLL_SECONDS", "5")),
                                   background_seconds=60,
                                   budget_path=root/'.agent-state/market-live/request-budget.json',
-                                  snapshot_sink=repository.save_daily_quote,
+                                  snapshot_sink=None if display_only else repository.save_daily_quote,
                                   max_wait_seconds=float(os.getenv("FINMIND_LIVE_MAX_WAIT_SECONDS", "8")))
         app.state.live = service
+        service.source = 'vnstock_' + os.getenv('FINMIND_VNSTOCK_SOURCE', 'kbs')
+        service.display_only = display_only
         app.state.activity_persistence={'saved':0,'rejected':0,'failed':0,'error':None,'tracked':[],
             'configured_symbols':list(BACKGROUND_SYMBOLS),'missing_symbols':list(BACKGROUND_SYMBOLS),
             'universe_source':UNIVERSE_SOURCE,'universe_observed_at':UNIVERSE_OBSERVED_AT}
@@ -105,9 +110,14 @@ async def market_lifespan(app):
                                  'next_run_at':datetime.now(VN).isoformat(),'deferred_for_live':False}
         app.state.financial_refresh={'last_run_at':None,'last_ok':None,'last_exit_code':None,'reason':None,
                                      'next_run_at':next_financial_refresh(datetime.now(VN)).isoformat()}
+        if display_only:
+            app.state.daily_refresh.update(next_run_at=None, reason='MANAGED_BY_HOST_CRON')
+            app.state.financial_refresh.update(next_run_at=None, reason='MANAGED_BY_HOST_CRON')
         persistence_lock=asyncio.Lock()
 
         async def flush_activity():
+            if display_only:
+                return {'saved':0,'rejected':0,'failed':0,'deferred':0}
             async with persistence_lock:
                 return await flush_pending_activity(get_pool(),repository)
 
@@ -158,7 +168,7 @@ async def market_lifespan(app):
             refresh_task=None
             persistence_task=None
             fin_task=None
-            fin_at=datetime.fromisoformat(app.state.financial_refresh['next_run_at'])  # no run at start-up
+            fin_at=next_financial_refresh(datetime.now(VN))  # no run at start-up
             fin_retries=0
 
             async def persist():
@@ -188,7 +198,7 @@ async def market_lifespan(app):
                     refresh_at=next_daily_refresh(now) if ok else now+REFRESH_RETRY
                     app.state.daily_refresh.update(last_run_at=now.isoformat(),last_ok=bool(ok),
                                                    next_run_at=refresh_at.isoformat())
-                if mapped and refresh_task is None and fin_task is None and now>=refresh_at:
+                if not display_only and mapped and refresh_task is None and fin_task is None and now>=refresh_at:
                     deferred=service.has_live_viewers()
                     app.state.daily_refresh['deferred_for_live']=deferred
                     if not deferred:refresh_task=asyncio.create_task(daily_refresh(now))
@@ -207,7 +217,7 @@ async def market_lifespan(app):
                         last_exit_code=None if disabled else fin_task_result,
                         reason='DISABLED' if disabled else ('MIGRATION_MISSING' if missing else ('JOB_FAILED' if failed else None)),
                         next_run_at=fin_at.isoformat())
-                if mapped and fin_task is None and refresh_task is None and now>=fin_at:
+                if not display_only and mapped and fin_task is None and refresh_task is None and now>=fin_at:
                     fin_task=asyncio.create_task(financial_refresh(now))
                 if time.monotonic()>=next_flush and (persistence_task is None or persistence_task.done()):
                     next_flush=time.monotonic()+60

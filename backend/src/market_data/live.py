@@ -489,6 +489,7 @@ class LiveCoordinator:
                       else "Nguồn có thể trễ; giữ giá hợp lệ gần nhất." if stale
                       else "Đang tự cập nhật giá theo nhóm mã.")
             live = {"enabled": supported, "active": active and is_open, "stale": stale,
+                    "provider": getattr(self, 'source', None), "transport": "poll",
                     "session_status": session_status,
                     "last_success_at": entry[2] if valid else None,
                     "poll_seconds": self.poll_seconds, "reason": reason}
@@ -501,6 +502,8 @@ class LiveCoordinator:
         with self._lock:
             active = sorted(self._active())
             return {"viewers": len(self._viewers), "symbols": active,
+                    "provider": getattr(self, 'source', None), "transport": "poll",
+                    "display_only": getattr(self, 'display_only', False),
                     "poll_seconds": self.poll_seconds, "cached_symbols": len(self._overlays),
                     "wait_seconds": max(0, math.ceil(self._next_attempt - self.clock())),
                     'tracked_symbols':sorted(self._tracked),'persistence_error':self.persistence_error,

@@ -21,7 +21,7 @@ def _price(value):
 def normalize_quote(row, fetched_at, *, today, automatic, previous=None):
     try:
         source = row.get("source", "vnstock_kbs")
-        if source not in {"vnstock_kbs", "vnstock_fhsc", "vnstock_tcbs"}:
+        if source not in {"vnstock_kbs", "vnstock_fhsc", "vnstock_tcbs", "vnstock_js_vci"}:
             raise ValueError("Nguồn bảng giá không được hỗ trợ.")
         symbol = row["symbol"]
         if not isinstance(symbol, str) or not re.fullmatch(r"[A-Z]{3}", symbol):

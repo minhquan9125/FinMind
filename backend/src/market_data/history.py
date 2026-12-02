@@ -17,7 +17,7 @@ def normalize_history(symbol, result, *, is_index=False, max_age_days=366):
         stock_symbol(symbol)
     stamp = datetime.fromisoformat(result["fetched_at"])
     source = result.get("source", "vnstock_kbs")
-    if source not in {"vnstock_kbs", "vnstock_fhsc", "vnstock_tcbs"}:
+    if source not in {"vnstock_kbs", "vnstock_fhsc", "vnstock_tcbs", "vnstock_js_vci"}:
         raise ValueError("Nguồn lịch sử giá không được hỗ trợ.")
     if stamp.tzinfo is None:
         raise ValueError("Thiếu múi giờ nguồn.")

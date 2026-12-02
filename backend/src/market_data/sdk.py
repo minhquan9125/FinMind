@@ -68,7 +68,7 @@ class BatchSDKClient:
                                    if key in {"FINMIND_VNSTOCK_SOURCE", "FHSC_API_KEY", "TCBS_API_KEY"}
                                    and value})
         source = (os.getenv("FINMIND_VNSTOCK_SOURCE") or configured.get("FINMIND_VNSTOCK_SOURCE") or "kbs").lower()
-        if source not in {"kbs", "fhsc", "tcbs"}:
+        if source not in {"kbs", "fhsc", "tcbs", "js_vci"}:
             raise ValueError("FINMIND_VNSTOCK_SOURCE must be kbs, fhsc or tcbs")
         key_name = source.upper() + "_API_KEY"
         env = {**os.environ, "FINMIND_LIVE_SDK_HOME": str(self.home),
@@ -76,8 +76,12 @@ class BatchSDKClient:
         key = os.getenv(key_name) or configured.get(key_name)
         if key:
             env[key_name] = key
+        command = ([os.getenv('FINMIND_VNSTOCK_NODE', 'node'),
+                    str(self.root / 'backend/market-live-js/worker.cjs')]
+                   if source == 'js_vci' else
+                   [self.executable, "-B", "-m", "backend.src.market_data.sdk_worker"])
         self.process = subprocess.Popen(
-            [self.executable, "-B", "-m", "backend.src.market_data.sdk_worker"], cwd=self.root,
+            command, cwd=self.root,
             env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
             text=True, encoding="utf-8", bufsize=1, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         responses = queue.Queue(maxsize=2)
