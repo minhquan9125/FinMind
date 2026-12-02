@@ -41,3 +41,15 @@ def test_watchlist_controller_has_no_sql_calls():
     assert not any(isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
                    and node.func.attr in {'fetch', 'fetchval', 'execute'}
                    for node in ast.walk(tree))
+
+
+def test_watchlist_and_admin_controllers_delegate_store_operations():
+    assert 'repository' not in set(_imports('api/routers/watchlist.py'))
+    path = SRC / 'api/routers/admin_ingestion.py'
+    tree = ast.parse(path.read_text(encoding='utf-8'))
+    assert 'Queue' not in set(_imports('api/routers/admin_ingestion.py'))
+    assert not any(
+        isinstance(node, ast.Attribute) and isinstance(node.value, ast.Call)
+        and isinstance(node.value.func, ast.Name) and node.value.func.id == 'queue'
+        for node in ast.walk(tree)
+    )

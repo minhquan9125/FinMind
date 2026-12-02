@@ -1,6 +1,5 @@
 """Admin collection/review/index actions; each request rechecks server grants."""
 import uuid
-import asyncio
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -13,7 +12,7 @@ from starlette.concurrency import run_in_threadpool
 
 from ...auth.authorization import require_roles
 from ...core.config import get_settings
-from ...documents.admin_ingestion import Queue
+from ..dependencies import create_ingestion_queue
 from ...documents import admin_application as workflows
 
 access = require_roles('ADMINISTRATOR')
@@ -21,7 +20,7 @@ router = APIRouter(prefix='/api/v1/admin/ingestion', tags=['admin-ingestion'], d
 
 
 def queue():
-    return Queue(get_settings().admin_ingestion_directory)
+    return create_ingestion_queue(get_settings())
 
 
 async def _execute_workflow(use_case, *args):
@@ -40,39 +39,18 @@ def operation(fn):
 @router.get('/overview')
 async def overview(request: Request):
     from ...core.db import get_pool
-    settings = get_settings()
-    from ...documents.research_metrics import ResearchMetrics
-    from ...documents.api_budget import ApiBudget
-    from ...documents.admin_corpus import read_storage_summary
-    async def part(read):
-        try: return await run_in_threadpool(read)
-        except Exception: return {'status': 'unavailable'}
-    # Independent reads over a remote database: run them together.
-    data, telemetry, api_budget = await asyncio.gather(
-        run_in_threadpool(lambda: queue().overview(settings.research_corpus_version_id)),
-        part(lambda: ResearchMetrics(settings.admin_ingestion_directory).summary()),
-        part(lambda: ApiBudget(settings.admin_ingestion_directory).snapshot()))
-    data.update(telemetry=telemetry, api_budget=api_budget)
-    # Warmup only proves local initialization, not the availability of the LLM provider.
-    data['initialization'] = {
+
+    initialization = {
         key: getattr(request.app.state, key + '_warmup', {}).get('status', 'not_started')
         for key in ('research', 'router')
     }
-    try:
-        row = await asyncio.wait_for(
-            read_storage_summary(get_pool(), uuid.UUID(data['corpus_id'])), timeout=5
-        )
-        data['storage'] = {'status': 'available' if row else 'missing', **(dict(row) if row else {})}
-    except Exception:
-        # Do not expose connection strings or provider errors to the browser.
-        data['storage'] = {'status': 'unavailable'}
-    return data
+    return await workflows.ingestion_overview(queue, get_settings(), get_pool, initialization)
 
 
 @router.get('/audit')
 async def audit_events(offset: int = Query(0, ge=0), limit: int = Query(30, ge=1, le=100),
                        category: Literal['operation', 'review'] | None = None):
-    return await run_in_threadpool(lambda: queue().audit_page(offset, limit, category))
+    return await run_in_threadpool(workflows.list_audit_events, queue, offset, limit, category)
 
 
 class SourceConfig(BaseModel):
@@ -145,7 +123,7 @@ async def configure_budget(payload: BudgetConfig,principal=Depends(access)):
         cfg=payload.model_dump(mode='json',exclude={'reason','expected_version'})
         store=ApiBudget(get_settings().admin_ingestion_directory)
         version=operation(lambda:store.save(cfg,str(principal.user_id),payload.reason.strip(),str(payload.expected_version) if payload.expected_version else None))
-        queue().audit(str(principal.user_id),'BUDGET_CONFIG',version)
+        workflows.audit_operator_action(queue, str(principal.user_id),'BUDGET_CONFIG',version)
         return store.snapshot()
     return await run_in_threadpool(save)
 
@@ -191,16 +169,12 @@ class Search(BaseModel):
 
 @router.get('/source')
 async def source():
-    return await run_in_threadpool(lambda: queue().config())
+    return await run_in_threadpool(workflows.read_source_config, queue)
 
 
 @router.put('/source')
 async def configure(payload: SourceConfig, principal=Depends(access)):
-    def save():
-        q = queue(); value = q.config(payload.model_dump())
-        q.audit(str(principal.user_id), 'SOURCE_CONFIG', 'fireant')
-        return value
-    return await run_in_threadpool(save)
+    return await run_in_threadpool(workflows.configure_source, queue, payload.model_dump(), str(principal.user_id))
 
 
 @router.post('/crawl', status_code=202)
@@ -215,7 +189,7 @@ async def corpus_versions():
     from ...core.db import get_pool
     from ...documents.admin_corpus import list_versions
     settings = get_settings()
-    serving = await run_in_threadpool(lambda: queue().serving_corpus(settings.research_corpus_version_id))
+    serving = await run_in_threadpool(workflows.serving_corpus_id, queue, settings.research_corpus_version_id)
     try:
         async with get_pool().acquire() as conn:
             return await list_versions(conn, serving)
@@ -374,7 +348,7 @@ async def add_gemini_key(request: Request, principal=Depends(access)):
                                                         verified=outcome in ('OK', 'QUOTA'), extra_fingerprints=_env_key_fingerprints()))
     except ValueError as exc:
         _key_error(exc)
-    queue().audit(str(principal.user_id), 'GEMINI_KEY_ADD', item['label'])
+    workflows.audit_operator_action(queue, str(principal.user_id), 'GEMINI_KEY_ADD', item['label'])
     refresh_active_source()
     return {'item': item, 'verification': outcome, 'restart_needed': not active_status()['configured']}
 
@@ -416,7 +390,7 @@ async def toggle_env_gemini_key(env_id: str, request: Request, principal=Depends
         await run_in_threadpool(change)
     except ValueError as exc:
         _key_error(exc)
-    queue().audit(str(principal.user_id), 'GEMINI_ENV_KEY_ENABLE' if data['enabled'] else 'GEMINI_ENV_KEY_DISABLE',
+    workflows.audit_operator_action(queue, str(principal.user_id), 'GEMINI_ENV_KEY_ENABLE' if data['enabled'] else 'GEMINI_ENV_KEY_DISABLE',
                   f'.env …{target[-4:]}')
     refresh_active_source()
     return {'item': {'id': env_id, 'enabled': data['enabled']}}
@@ -432,7 +406,7 @@ async def toggle_gemini_key(key_id: uuid.UUID, request: Request, principal=Depen
         item = await run_in_threadpool(lambda: _key_store().set_enabled(str(key_id), data['enabled']))
     except ValueError as exc:
         _key_error(exc)
-    queue().audit(str(principal.user_id), 'GEMINI_KEY_ENABLE' if data['enabled'] else 'GEMINI_KEY_DISABLE', item['label'])
+    workflows.audit_operator_action(queue, str(principal.user_id), 'GEMINI_KEY_ENABLE' if data['enabled'] else 'GEMINI_KEY_DISABLE', item['label'])
     refresh_active_source()
     return {'item': item}
 
@@ -444,7 +418,7 @@ async def delete_gemini_key(key_id: uuid.UUID, principal=Depends(access)):
         label = await run_in_threadpool(lambda: _key_store().delete(str(key_id)))
     except ValueError as exc:
         _key_error(exc)
-    queue().audit(str(principal.user_id), 'GEMINI_KEY_DELETE', label)
+    workflows.audit_operator_action(queue, str(principal.user_id), 'GEMINI_KEY_DELETE', label)
     refresh_active_source()
     return {'deleted': True}
 
@@ -486,7 +460,7 @@ async def update_limits(payload: LimitsUpdate, principal=Depends(access)):
         LimitOverrides(root).save(payload.values, str(principal.user_id), payload.reason, payload.expected_version)
         from ...documents.limit_overrides import limits_changed
         limits_changed()                      # chat in this process applies it from the next question
-        queue().audit(str(principal.user_id), 'LIMITS_CONFIG', 'b1-limits')
+        workflows.audit_operator_action(queue, str(principal.user_id), 'LIMITS_CONFIG', 'b1-limits')
         return _limits_view(root)
     return await run_in_threadpool(lambda: operation(save))
 
@@ -520,7 +494,7 @@ async def start_evaluation(payload: EvaluationRun, tasks: BackgroundTasks, princ
     if engine is None: raise HTTPException(503, detail='EVALUATION_ENGINE_UNAVAILABLE')
     store = EvaluationStore(get_settings().admin_ingestion_directory)
     ident = operation(lambda: store.create(str(principal.user_id), len(chosen)))
-    queue().audit(str(principal.user_id), 'EVALUATION_RUN', ident)
+    workflows.audit_operator_action(queue, str(principal.user_id), 'EVALUATION_RUN', ident)
     tasks.add_task(run_evaluation, store, engine, ident, [golden[qid] for qid in chosen])
     return {'run_id': ident, 'status': 'RUNNING', 'total': len(chosen)}
 
@@ -560,34 +534,31 @@ async def pipeline(tasks: BackgroundTasks, principal=Depends(access),
 
 @router.get('/jobs')
 async def jobs():
-    return {'items': await run_in_threadpool(lambda: queue().jobs())}
+    return await run_in_threadpool(workflows.list_jobs, queue)
 
 
 @router.post('/jobs/{job_id}/interrupt')
 async def interrupt(job_id: uuid.UUID, principal=Depends(access)):
-    return await run_in_threadpool(lambda: operation(lambda: queue().interrupt(str(job_id), str(principal.user_id))))
+    return await run_in_threadpool(lambda: operation(lambda: workflows.interrupt_job(queue, str(job_id), str(principal.user_id))))
 
 
 @router.get('/articles')
 async def articles(status: Literal['PENDING', 'APPROVED', 'REJECTED', 'QUARANTINED', 'INDEXED'] | None = None,
                    offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=100)):
-    def page():
-        q = queue()
-        return {'items':q.articles(status,offset,limit),'total':q.article_count(status),'offset':offset,'limit':limit}
-    return await run_in_threadpool(page)
+    return await run_in_threadpool(workflows.list_articles, queue, status, offset, limit)
 
 
 @router.post('/articles/delete')
 async def delete_articles(payload: Deletion, principal=Depends(access)):
     """Delete approved articles in bulk (one id works too). Indexed articles are refused."""
     return await run_in_threadpool(lambda: operation(
-        lambda: queue().delete_articles(str(principal.user_id), [str(i) for i in payload.article_ids])))
+        lambda: workflows.delete_articles(queue, str(principal.user_id), [str(i) for i in payload.article_ids])))
 
 
 @router.delete('/articles/{article_id}')
 async def delete_article(article_id: uuid.UUID, principal=Depends(access)):
     result = await run_in_threadpool(lambda: operation(
-        lambda: queue().delete_articles(str(principal.user_id), [str(article_id)])))
+        lambda: workflows.delete_articles(queue, str(principal.user_id), [str(article_id)])))
     if result['skipped']:
         reason = result['skipped'][0]['reason']
         raise HTTPException(404 if reason == 'NOT_FOUND' else 409, detail='ARTICLE_' + reason)
@@ -596,7 +567,7 @@ async def delete_article(article_id: uuid.UUID, principal=Depends(access)):
 
 @router.post('/auto-review')
 async def auto_review(principal=Depends(access)):
-    return await run_in_threadpool(lambda: queue().auto_review(str(principal.user_id)))
+    return await run_in_threadpool(workflows.auto_review_articles, queue, str(principal.user_id))
 
 
 @router.post('/auto-review/recheck', status_code=202)
@@ -606,7 +577,7 @@ async def recheck_review(tasks: BackgroundTasks, principal=Depends(access)):
 
 @router.get('/articles/selection')
 async def article_selection():
-    return await run_in_threadpool(lambda: queue().selection())
+    return await run_in_threadpool(workflows.article_selection, queue)
 
 
 @router.get('/articles/{article_id}/chunks')
@@ -616,7 +587,7 @@ async def article_chunks(article_id: uuid.UUID, offset: int = Query(0, ge=0), li
 
 @router.get('/articles/{article_id}')
 async def article(article_id: uuid.UUID):
-    return await run_in_threadpool(lambda: operation(lambda: queue().article(str(article_id))))
+    return await run_in_threadpool(lambda: operation(lambda: workflows.read_article(queue, str(article_id))))
 
 
 @router.post('/articles/{article_id}/review')

@@ -15,3 +15,8 @@ async def follow(pool, user_id, symbol):
             return False
         await repository.add(conn, user_id, company_id)
     return True
+
+
+async def unfollow(pool, user_id, symbol):
+    async with pool.acquire() as conn:
+        await repository.remove(conn, user_id, symbol.upper())

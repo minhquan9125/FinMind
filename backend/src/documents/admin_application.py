@@ -1,4 +1,5 @@
 """Use cases for administering document ingestion and review."""
+import asyncio
 from pathlib import Path
 import uuid
 
@@ -146,3 +147,85 @@ async def search(queue, job_id, question):
                           for r in result.get('results', [])]}
     except Exception:
         raise AdminFailure(503, detail='NEW_CORPUS_SEARCH_UNAVAILABLE') from None
+
+
+async def ingestion_overview(queue, settings, get_pool, initialization):
+    from .research_metrics import ResearchMetrics
+    from .api_budget import ApiBudget
+    from .admin_corpus import read_storage_summary
+    async def part(read):
+        try: return await asyncio.to_thread(read)
+        except Exception: return {'status': 'unavailable'}
+    # Independent reads over a remote database: run them together.
+    data, telemetry, api_budget = await asyncio.gather(
+        asyncio.to_thread(lambda: queue().overview(settings.research_corpus_version_id)),
+        part(lambda: ResearchMetrics(settings.admin_ingestion_directory).summary()),
+        part(lambda: ApiBudget(settings.admin_ingestion_directory).snapshot()))
+    data.update(telemetry=telemetry, api_budget=api_budget)
+    data['initialization'] = initialization
+    try:
+        row = await asyncio.wait_for(
+            read_storage_summary(get_pool(), uuid.UUID(data['corpus_id'])), timeout=5
+        )
+        data['storage'] = {'status': 'available' if row else 'missing', **(dict(row) if row else {})}
+    except Exception:
+        # Do not expose connection strings or provider errors to the browser.
+        data['storage'] = {'status': 'unavailable'}
+    return data
+
+
+def list_audit_events(queue, offset, limit, category):
+    return queue().audit_page(offset, limit, category)
+
+
+def read_source_config(queue):
+    return queue().config()
+
+
+def configure_source(queue, config, actor):
+    store = queue()
+    saved = store.config(config)
+    store.audit(actor, 'SOURCE_CONFIG', 'fireant')
+    return saved
+
+
+def serving_corpus_id(queue, default):
+    return queue().serving_corpus(default)
+
+
+def list_jobs(queue):
+    return {'items': queue().jobs()}
+
+
+def list_articles(queue, status, offset, limit):
+    store = queue()
+    return {
+        'items': store.articles(status, offset, limit),
+        'total': store.article_count(status),
+        'offset': offset,
+        'limit': limit,
+    }
+
+
+def interrupt_job(queue, job_id, actor):
+    return queue().interrupt(job_id, actor)
+
+
+def delete_articles(queue, actor, article_ids):
+    return queue().delete_articles(actor, article_ids)
+
+
+def auto_review_articles(queue, actor):
+    return queue().auto_review(actor)
+
+
+def article_selection(queue):
+    return queue().selection()
+
+
+def read_article(queue, article_id):
+    return queue().article(article_id)
+
+
+def audit_operator_action(queue, actor, action, resource):
+    queue().audit(actor, action, resource)

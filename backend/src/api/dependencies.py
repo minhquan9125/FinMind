@@ -9,6 +9,12 @@ from ..graph.viewer import GraphViewerReader
 logger = logging.getLogger("uvicorn.error")
 
 
+def create_ingestion_queue(settings):
+    from ..documents.admin_ingestion import Queue
+
+    return Queue(settings.admin_ingestion_directory)
+
+
 @lru_cache(maxsize=1)
 def _reader() -> GraphViewerReader:
     from ..graph.graph_store import GraphStore

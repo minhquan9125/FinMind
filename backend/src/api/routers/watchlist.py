@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Path
 
 from ...auth.authorization import READ_ROLES, Principal, require_roles
 from ...core.db import get_pool
-from ...watchlist import application, repository
+from ...watchlist import application
 
 router = APIRouter(prefix="/api/watchlist", tags=["watchlist"])
 reader = require_roles(*READ_ROLES)
@@ -29,5 +29,4 @@ async def follow(symbol: Symbol, principal: Principal = Depends(reader), pool=De
 @router.delete("/{symbol}", status_code=204)
 async def unfollow(symbol: Symbol, principal: Principal = Depends(reader), pool=Depends(get_pool)):
     """Stop following a company. Removing one that is not followed is not an error."""
-    async with pool.acquire() as conn:
-        await repository.remove(conn, principal.user_id, symbol.upper())
+    await application.unfollow(pool, principal.user_id, symbol)
