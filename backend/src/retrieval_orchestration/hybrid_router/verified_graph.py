@@ -13,11 +13,16 @@ class VerifiedPersonnelAdapter:
         self.fallback, self.retrieve, self.loop, self.timeout = fallback, retrieve, event_loop, timeout
         self.calls = fallback.calls
 
+    @staticmethod
+    def preserves_source_periods(task):
+        params=task.params
+        return (task.adapter=='GRAPH' and task.operation in ('find_relationships','find_people_by_role')
+                and bool(params.get('position_code') or params.get('person_name') or set(params.get('relation_types') or ()) & PERSONNEL))
+
     def execute(self, task, *, dependency=None):
         params=task.params
         types=set(params.get('relation_types') or ())
-        personnel=(task.operation in ('find_relationships','find_people_by_role')
-                   and (params.get('position_code') or params.get('person_name') or types & PERSONNEL))
+        personnel=self.preserves_source_periods(task)
         if not personnel:
             return self.fallback.execute(task,dependency=dependency)
         self.calls.append({'task_id':task.id,'operation':task.operation})

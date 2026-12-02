@@ -819,6 +819,12 @@ class DecisionEngine:
                            "resolved_companies": []}, depends_on="g1"),
             ]
             tasks[0].params = {**tasks[0].params, "company_scope_policy": company_policy}
+        # Source-scoped personnel snapshots resolve their own dated scope. Financial
+        # report coverage must not turn "latest chairman" into a historical report year.
+        preserve=getattr(self.graph_adapter,'preserves_source_periods',None)
+        for task in tasks:
+            if task.adapter=='GRAPH' and callable(preserve) and preserve(task):
+                task.params['period_resolution_required']=False
         if self.period_resolver:
             for task in tasks:
                 if task.params.get("period_resolution_required"):
