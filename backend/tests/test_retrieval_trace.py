@@ -11,7 +11,7 @@ from uuid import uuid4
 
 from src.api.routers import search
 from src.auth.authorization import Principal, current_principal
-from src.documents import repository, retrieval_trace
+from src.documents import repository, retrieval_trace, search_application
 from src.documents.chunk_reconstruction import ReconstructionError
 from src.documents.embeddings import get_embedding_service
 
@@ -46,7 +46,7 @@ def test_trace_success_and_empty(monkeypatch):
                             if kwargs.get("company_symbol") == "FPT" else [])
         return [row] if kwargs.get("company_symbol") == "FPT" else []
 
-    monkeypatch.setattr(search, "write_retrieval_trace", traces.append)
+    monkeypatch.setattr(search_application, "write_retrieval_trace", traces.append)
     monkeypatch.setattr(search, "get_pool", lambda: object())
     monkeypatch.setattr(repository, "vector_search_filtered", fake_search)
     for symbol in ("FPT", "NOPE"):
@@ -74,7 +74,7 @@ def test_trace_source_changed_error_without_raw_exception(monkeypatch):
         kwargs["on_ranked"]([ranked])
         raise ReconstructionError("SOURCE_CHANGED", "private database detail")
 
-    monkeypatch.setattr(search, "write_retrieval_trace", traces.append)
+    monkeypatch.setattr(search_application, "write_retrieval_trace", traces.append)
     monkeypatch.setattr(search, "get_pool", lambda: object())
     monkeypatch.setattr(repository, "vector_search_filtered", fake_search)
     with pytest.raises(ReconstructionError):
@@ -94,7 +94,7 @@ def test_trace_embedding_error_has_no_retrieval_timing(monkeypatch):
     def fail_embedding(self, text):
         raise RuntimeError("secret model token")
 
-    monkeypatch.setattr(search, "write_retrieval_trace", traces.append)
+    monkeypatch.setattr(search_application, "write_retrieval_trace", traces.append)
     monkeypatch.setattr(search, "get_pool", lambda: object())
     monkeypatch.setattr(FakeEmbedder, "embed_query", fail_embedding)
     with pytest.raises(RuntimeError):

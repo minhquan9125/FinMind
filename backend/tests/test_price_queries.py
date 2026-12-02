@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from uuid import uuid4
 
 from src.api.routers import search
+from src.documents import search_application
 from src.auth.authorization import Principal, current_principal
 from src.documents.price_queries import PriceQueryError, classify, query_price
 
@@ -103,7 +104,7 @@ def test_price_api_returns_structured_result(monkeypatch):
                 "data": {"close": "19.20"},
                 "sources": [{"price_id": "bar-id"}]}
 
-    monkeypatch.setattr(search, "query_price", fake_query)
+    monkeypatch.setattr(search_application, "query_price", fake_query)
     monkeypatch.setattr(search, "get_pool", lambda: object())
     app = FastAPI()
     app.include_router(search.router)
@@ -119,7 +120,7 @@ def test_price_api_rejects_unsupported_question(monkeypatch):
     async def fake_query(*args):
         raise PriceQueryError("Chưa hỗ trợ dạng câu hỏi giá này.")
 
-    monkeypatch.setattr(search, "query_price", fake_query)
+    monkeypatch.setattr(search_application, "query_price", fake_query)
     monkeypatch.setattr(search, "get_pool", lambda: object())
     app = FastAPI()
     app.include_router(search.router)
