@@ -1,0 +1,43 @@
+import ast
+from pathlib import Path
+
+
+SRC = Path(__file__).resolve().parents[1] / 'src'
+
+
+def _imports(path):
+    for node in ast.walk(ast.parse((SRC / path).read_text(encoding='utf-8'))):
+        if isinstance(node, ast.ImportFrom) and node.module:
+            yield node.module
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            yield from (alias.name for alias in node.names)
+
+
+def test_transport_does_not_import_repositories_for_extracted_use_cases():
+    for name in ('api/routers/auth.py', 'auth/authorization.py',
+                 'api/routers/documents.py', 'api/routers/search.py'):
+        assert all('repository' not in mod.split('.') for mod in _imports(name)), name
+
+
+def test_market_readers_exist_without_calculator_imports():
+    for name in ('market_data/analysis_store.py', 'financial/health_repository.py'):
+        path = SRC / name
+        assert path.is_file(), f'Missing independent reader: {name}'
+        assert not {part for mod in _imports(name) for part in mod.split('.')} & {
+            'analysis', 'analysis_queries', 'trend', 'health', 'health_db', 'peers', 'routers',
+        }, f'{name} imports application or calculation code'
+
+
+def test_application_modules_do_not_import_http_adapters():
+    for name in ('auth/application.py', 'documents/application.py',
+                 'documents/search_application.py', 'documents/admin_application.py',
+                 'graph/application.py', 'watchlist/application.py'):
+        imported = {part for mod in _imports(name) for part in mod.split('.')}
+        assert not imported & {'fastapi', 'starlette', 'routers', 'authorization'}, name
+
+
+def test_watchlist_controller_has_no_sql_calls():
+    tree = ast.parse((SRC / 'api/routers/watchlist.py').read_text(encoding='utf-8'))
+    assert not any(isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                   and node.func.attr in {'fetch', 'fetchval', 'execute'}
+                   for node in ast.walk(tree))
