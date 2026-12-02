@@ -99,12 +99,12 @@ class PostgresSourceReader:
                 raise SourceProblem("ERR_LOCATOR_ORPHAN")
             if row.get("superseded_at") is not None:
                 raise SourceProblem("ERR_SOURCE_SUPERSEDED")
-            if row["index_status"] != "ACTIVE" or row["corpus_status"] not in ("FROZEN", "ACTIVE"):
+            if row["index_status"] not in ("ACTIVE","ARCHIVED") or row["corpus_status"] not in ("FROZEN", "ACTIVE","ARCHIVED"):
                 raise SourceProblem("ERR_SOURCE_VERSION_INACTIVE")
             if not row["document_hash"] or row["document_hash"].strip() != row["source_sha256"].strip():
                 raise SourceProblem("ERR_SOURCE_HASH_MISMATCH")
             if row["doc_type"] == "ANNUAL_REPORT":
-                if row['corpus_status']!='FROZEN':raise SourceProblem('ERR_SOURCE_VERSION_INACTIVE')
+                if row['corpus_status'] not in ('FROZEN','ARCHIVED'):raise SourceProblem('ERR_SOURCE_VERSION_INACTIVE')
                 annual_row=dict(row)
                 for field in ('chunk_id','document_id','index_version_id'):annual_row[field]=str(annual_row[field])
                 verified = await resolve_annual_member_row(self.connection,annual_row,evidence.corpus_id,self.cache)

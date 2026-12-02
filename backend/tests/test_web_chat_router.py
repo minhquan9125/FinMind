@@ -3,6 +3,7 @@ import asyncio
 import copy
 from dataclasses import replace
 import hashlib
+import json
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -22,6 +23,65 @@ from src.retrieval_orchestration.web_chat_router import WebChatRouter, Neo4jChat
 from src.retrieval_orchestration.web_sessions import SessionStore
 
 CID, IID = str(uuid4()), str(uuid4())
+
+
+def test_permanent_reference_keeps_original_citation_contract():
+    from src.retrieval_orchestration.web_chat_router import citation_source_type
+    assert citation_source_type('REFERENCE_SOURCE', {'doc_type': 'NEWS'}) == 'NEWS'
+    assert citation_source_type('REFERENCE_SOURCE', {'doc_type': 'ANNUAL_REPORT'}) == 'BCTN'
+    assert citation_source_type('ANNUAL_REPORT', {}) == 'BCTN'
+
+
+def test_consolidated_graph_is_used_for_latest_but_not_historical_queries():
+    from src.graph.viewer import SOURCE_SCOPE
+    class Viewer:
+        calls = None
+        def versions(self):
+            return [dict(graph_version_id='source-'+str(i),status='READY',serving_scope=SOURCE_SCOPE)
+                    for i in range(8)] + [dict(graph_version_id='all-ten',status='READY',
+                    serving_scope=SOURCE_SCOPE,source_projection='CONSOLIDATED_LATEST_SOURCES',
+                    published_at='2026-12-02T10:00:00Z')]
+        def entities(self,gid,*args):
+            self.calls.append(gid)
+            return [],False
+    viewer=Viewer();viewer.calls=[]
+    graph=Neo4jChatRetriever(None,lambda:viewer)
+    latest=SessionScope(companies=('FPT',),periods=('LATEST_AVAILABLE_PERIOD',),relation_types=['HOLDS_ROLE'])
+    assert graph._query(latest,CID,IID)==[]
+    assert viewer.calls==['all-ten']
+    viewer.calls=[]
+    assert graph._query(replace(latest,periods=('2025',)),CID,IID)==[]
+    assert viewer.calls==['source-'+str(i) for i in range(8)]
+
+
+def test_official_snapshot_supersedes_old_roles_only_for_latest_questions():
+    from src.graph.viewer import SOURCE_SCOPE
+    class Viewer:
+        method='EXACT_OFFICIAL_HTML_CARD_V1'
+        def versions(self):
+            return [dict(graph_version_id='old',status='READY',serving_scope=SOURCE_SCOPE),
+                    dict(graph_version_id='new',status='READY',serving_scope=SOURCE_SCOPE,contract_version='official-person-source-claims-v1')]
+        def entities(self,gid,*args):
+            return [dict(id=gid+'-company',type='Company',label='FPT',aliases=['FPT'],attributes=dict(symbol='FPT'))],False
+        def nodes(self,gid,ids):
+            return {gid+'-company':dict(id=gid+'-company',type='Company',label='FPT',aliases=['FPT'],attributes=dict(symbol='FPT')),
+                    gid+'-person':dict(id=gid+'-person',type='Person',label=gid+' person',aliases=[],attributes={})}
+        def neighborhood(self,gid,*args,**kwargs):
+            official=gid=='new'
+            return [dict(relation_id=gid,subject_id=gid+'-person',object_id=gid+'-company',relation_type='HOLDS_ROLE',
+                review_status='SOURCE_VERIFIED' if official else 'SOURCE_REVIEWED',evidence=[dict(chunk_id=str(uuid4()))],
+                attributes=dict(position='Chủ tịch HĐQT',source_report_year=None if official else '2025',
+                    source_review_status='VERIFIED_EXACT_OFFICIAL_SOURCE' if official else 'APPROVED_IN_SOURCE_REPORT',
+                    verification_method=self.method if official else None,observed_at='2026-12-02T07:00:00Z' if official else None,
+                    identity_scope='SOURCE_OCCURRENCE',time_scope='SOURCE_DOCUMENT_NOT_CURRENT_OFFICE'))],False
+    viewer=Viewer();graph=Neo4jChatRetriever(None,lambda:viewer)
+    latest=SessionScope(companies=('FPT',),periods=('LATEST_AVAILABLE_PERIOD',),relation_types=['HOLDS_ROLE'],position_code='BOARD')
+    assert [f['subject'] for f in graph._query(latest,CID,IID)]==['new person']
+    historical=replace(latest,periods=('2025',))
+    assert [f['subject'] for f in graph._query(historical,CID,IID)]==['old person']
+    viewer.method='UNVERIFIED'
+    with pytest.raises(GraphChatError,match='GRAPH_UNREVIEWED_RELATION'):
+        graph._query(latest,CID,IID)
 QUOTE = 'Ông Trương Gia Bình là Chủ tịch FPT.'
 
 
@@ -309,6 +369,10 @@ def test_release_alias_replay_requires_hash_document_version_and_logical_source(
             self.alias_reads += 1
             assert "cv.status='FROZEN'" in sql and 'cd.document_hash=d.sha256' in sql
             assert args[-1] == doc
+            # Repeated source text can have the same hash at two positions.
+            # Only a complete, identical locator selects the reviewed span.
+            if 't.locator_json=$4::jsonb' not in sql or json.loads(args[3]) != locator:
+                return [dict(chunk_id=new_chunk), dict(chunk_id=str(uuid4()))]
             return [dict(chunk_id=new_chunk)]
 
     reader = Reader()

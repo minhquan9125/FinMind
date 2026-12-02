@@ -58,6 +58,42 @@ def install_release(connection, member):
     return root
 
 
+def test_consolidation_resolves_old_origin_without_loading_old_corpus_metadata():
+    conn=ReadConnection()
+    document=SourceDocument('companies','retained-company','COMPANY_PROFILE','Retained','ICT','vi',
+        [SourceSection('profile','Header',[SourceRow('row1','Retained original content')])])
+    origin='00000000-0000-4000-8000-000000000099'
+    normalized=normalize_document(chunk_envelope(document),origin)
+    record=envelope('finmind:retained-origin',normalized)
+    conn.envelopes[record['source_uri']]=[record]
+    member=dict(source_table=document.source_table,source_id=document.source_id,
+        source_index_version_id=origin,**{k:record[k] for k in ('payload_id','source_uri','sha256')})
+    install_release(conn,member)
+    chunk=chunk_document(document)[0]
+    result=asyncio.run(resolve_shared_source(conn,INDEX,chunk.locator,chunk.content_hash,{}))
+    assert result==chunk.text
+    assert UUID(origin) not in conn.parameters
+
+
+def test_consolidation_selects_only_a_hash_verified_immutable_variant():
+    conn=ReadConnection()
+    document=SourceDocument('companies','variant-company','COMPANY_PROFILE','Retained','ICT','vi',
+        [SourceSection('profile','Header',[SourceRow('row1','Original retained content')])])
+    source=normalize_document(chunk_envelope(document),INDEX)
+    wrong=deepcopy(source);wrong['locators']=[]
+    variants=[]
+    for uri,payload in [('finmind:variant-missing-locator',wrong),('finmind:variant-valid',source)]:
+        record=envelope(uri,payload);conn.envelopes[uri]=[record]
+        variants.append(dict(source_table=document.source_table,source_id=document.source_id,
+            **{k:record[k] for k in ('payload_id','source_uri','sha256')}))
+    install_release(conn,dict(source_table=document.source_table,source_id=document.source_id,
+        mode='consolidated-source-alternatives-v1',alternatives=variants))
+    chunk=chunk_document(document)[0]
+    assert asyncio.run(resolve_shared_source(conn,INDEX,chunk.locator,chunk.content_hash,{}))==chunk.text
+    with pytest.raises(ReconstructionError):
+        asyncio.run(resolve_shared_source(conn,INDEX,chunk.locator,'0'*64,{}))
+
+
 @pytest.fixture
 def profile():
     return dict(company_id="public-company-fixture", symbol="ICT", company_name="CTIN",

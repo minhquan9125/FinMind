@@ -9,15 +9,11 @@ from unittest.mock import AsyncMock,Mock,patch
 from backend.src.market_data.universe import BACKGROUND_SYMBOLS,resolve_background
 
 class UniverseTests(unittest.TestCase):
- def test_exact_published_thirty_and_missing_mapping(self):
-  # VN30 (30) plus the four project tech stocks with BCTC
-  self.assertEqual(len(BACKGROUND_SYMBOLS),34)
-  self.assertEqual(len(set(BACKGROUND_SYMBOLS)),34)
-  self.assertIn('BSR',BACKGROUND_SYMBOLS)
-  self.assertIn('TCX',BACKGROUND_SYMBOLS)
-  self.assertTrue({'CMG','ELC','ICT','ITD'} <= set(BACKGROUND_SYMBOLS))
+ def test_exact_project_scope_and_missing_mapping(self):
+  self.assertEqual(len(BACKGROUND_SYMBOLS),10)
+  self.assertEqual(set(BACKGROUND_SYMBOLS),{'BID','CTG','MBB','TCB','VCB','FPT','CMG','ELC','ICT','ITD'})
   mapping,missing=resolve_background([{'symbol':'FPT','exchange':'HOSE'}])
-  self.assertEqual(mapping,{'FPT':'HOSE'});self.assertEqual(len(missing),33)
+  self.assertEqual(mapping,{'FPT':'HOSE'});self.assertEqual(len(missing),9)
  def test_duplicate_or_wrong_exchange_is_not_silently_accepted(self):
   with self.assertRaises(ValueError):resolve_background([{'symbol':'FPT','exchange':'HOSE'}]*2)
   with self.assertRaises(ValueError):resolve_background([{'symbol':'FPT','exchange':'HNX'}])

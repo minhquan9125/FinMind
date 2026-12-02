@@ -28,7 +28,7 @@ def _source_edge(row):
     return {'relation_id': raw['key'], 'subject_id': row['subject_id'], 'object_id': row['object_id'],
             'relation_type': raw['relation_type'], 'attributes': attributes,
             'as_of': None, 'valid_from': None, 'valid_to': None,
-            'review_status': 'SOURCE_REVIEWED', 'reviewer': None, 'reviewed_at': None,
+            'review_status': ('SOURCE_VERIFIED' if raw.get('source_review_status') == 'VERIFIED_EXACT_OFFICIAL_SOURCE' else 'SOURCE_REVIEWED'), 'reviewer': None, 'reviewed_at': None,
             'evidence': json.loads(raw['evidence_json'])}
 
 
@@ -68,11 +68,12 @@ class GraphViewerReader:
                    v.index_version_id AS index_version_id, v.contract_version AS contract_version,
                    count(r) AS relation_count, toString(v.published_at) AS published_at
             ORDER BY v.id''')
-        source = self._run('''MATCH (v:SourcePersonGraphVersion {status:'READY', contract:'person-source-claims-v1', serving_scope:'SOURCE_DOCUMENT_ASSERTIONS'})
+        source = self._run('''MATCH (v:SourcePersonGraphVersion {status:'READY', serving_scope:'SOURCE_DOCUMENT_ASSERTIONS'})
+            WHERE v.contract IN ['person-source-claims-v1','official-person-source-claims-v1']
             OPTIONAL MATCH ()-[r:SOURCE_PERSON_CLAIM {graph_version_id:v.key}]->()
-            WHERE r.source_review_status = 'APPROVED_IN_SOURCE_REPORT'
+            WHERE r.source_review_status IN ['APPROVED_IN_SOURCE_REPORT','VERIFIED_EXACT_OFFICIAL_SOURCE']
             RETURN v.key AS graph_version_id, v.status AS status, v.contract AS contract_version,
-                   v.serving_scope AS serving_scope, count(r) AS relation_count,
+                   v.serving_scope AS serving_scope, v.source_projection AS source_projection, count(r) AS relation_count,
                    null AS corpus_id, null AS index_version_id,
                    toString(v.published_at) AS published_at ORDER BY v.key''')
         versions = [dict(row) for row in [*rows, *source]]
@@ -90,7 +91,8 @@ class GraphViewerReader:
             RETURN v.id AS graph_version_id, v.status AS status, v.corpus_id AS corpus_id,
                    v.index_version_id AS index_version_id''', id=graph_version_id)
         if not rows:
-            rows = self._run('''MATCH (v:SourcePersonGraphVersion {key:$id, contract:'person-source-claims-v1', serving_scope:'SOURCE_DOCUMENT_ASSERTIONS'})
+            rows = self._run('''MATCH (v:SourcePersonGraphVersion {key:$id, serving_scope:'SOURCE_DOCUMENT_ASSERTIONS'})
+                WHERE v.contract IN ['person-source-claims-v1','official-person-source-claims-v1']
                 RETURN v.key AS graph_version_id, v.status AS status, v.serving_scope AS serving_scope,
                        v.contract AS contract_version, null AS corpus_id, null AS index_version_id''', id=graph_version_id)
             if not rows:
@@ -107,7 +109,7 @@ class GraphViewerReader:
                   AND ($type IS NULL OR ($type='Company' AND e:SourcePersonCompany) OR ($type='Person' AND e:SourcePersonOccurrence))
                   AND (e.key=$q OR toLower(e.name) CONTAINS toLower($q) OR toLower(coalesce(e.symbol,'')) CONTAINS toLower($q))
                 OPTIONAL MATCH (e)-[r:SOURCE_PERSON_CLAIM {graph_version_id:$v}]-()
-                WHERE r.source_review_status='APPROVED_IN_SOURCE_REPORT'
+                WHERE r.source_review_status IN ['APPROVED_IN_SOURCE_REPORT','VERIFIED_EXACT_OFFICIAL_SOURCE']
                 RETURN properties(e) AS props, labels(e) AS labels, count(r) AS relation_count
                 ORDER BY relation_count DESC, props.key LIMIT $limit''', v=graph_version_id, q=q, type=entity_type, limit=limit+1)
             return [dict(_source_node(r), relation_count=r['relation_count']) for r in rows[:limit]], len(rows)>limit
@@ -149,7 +151,7 @@ class GraphViewerReader:
                 WHERE s:SourcePersonCompany OR s:SourcePersonOccurrence
                 MATCH p=(s)-[rs:SOURCE_PERSON_CLAIM*1..%d]-()
                 WHERE all(n IN nodes(p) WHERE n.graph_version_id=$v AND (n:SourcePersonCompany OR n:SourcePersonOccurrence))
-                  AND all(r IN rs WHERE r.graph_version_id=$v AND r.source_review_status='APPROVED_IN_SOURCE_REPORT'
+                  AND all(r IN rs WHERE r.graph_version_id=$v AND r.source_review_status IN ['APPROVED_IN_SOURCE_REPORT','VERIFIED_EXACT_OFFICIAL_SOURCE']
                     AND r.identity_scope='SOURCE_OCCURRENCE' AND r.time_scope='SOURCE_DOCUMENT_NOT_CURRENT_OFFICE'
                     AND r.relation_type IN $allowed AND ($types IS NULL OR r.relation_type IN $types))
                 RETURN [r IN rs | {subject_id:startNode(r).key, object_id:endNode(r).key, relation:properties(r)}] AS path
@@ -175,7 +177,7 @@ class GraphViewerReader:
         if self.ready_version(graph_version_id).get('serving_scope') == SOURCE_SCOPE:
             rows = self._run('''MATCH (s)-[r:SOURCE_PERSON_CLAIM {graph_version_id:$v, key:$id}]->(o)
                 WHERE s.graph_version_id=$v AND o.graph_version_id=$v
-                  AND r.source_review_status='APPROVED_IN_SOURCE_REPORT' AND r.relation_type IN $allowed
+                  AND r.source_review_status IN ['APPROVED_IN_SOURCE_REPORT','VERIFIED_EXACT_OFFICIAL_SOURCE'] AND r.relation_type IN $allowed
                   AND r.identity_scope='SOURCE_OCCURRENCE' AND r.time_scope='SOURCE_DOCUMENT_NOT_CURRENT_OFFICE'
                 RETURN s.key AS subject_id, o.key AS object_id, properties(r) AS relation''',
                 v=graph_version_id, id=relation_id, allowed=sorted(SOURCE_TYPES))

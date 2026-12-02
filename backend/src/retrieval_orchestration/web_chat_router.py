@@ -62,6 +62,14 @@ RELATION_LABELS = {'HAS_SUBSIDIARY': 'có công ty con', 'HAS_ASSOCIATE': 'có c
 MAX_EXTRACT_LINES = 30
 
 
+def citation_source_type(doc_type, locator):
+    # Permanent storage does not change the original verified source contract.
+    if doc_type == 'REFERENCE_SOURCE':
+        doc_type = locator.get('doc_type')
+    return {'ANNUAL_REPORT': 'BCTN', 'NEWS': 'NEWS',
+            'FINANCIAL_STATEMENT': 'BCTC'}.get(doc_type, doc_type)
+
+
 def graph_relations_extract(facts, pack, relation_types):
     """Answer from the verified graph relations themselves when the model's wording could not be verified.
 
@@ -158,6 +166,13 @@ class Neo4jChatRetriever:
                     and (v.get('serving_scope') == SOURCE_SCOPE
                          or (v.get('corpus_id') == corpus_id and v.get('index_version_id') == index_id)
                          or (v.get('corpus_id') in earlier_corpora and v.get('corpus_id') != corpus_id))]
+        concrete_period=any(re.fullmatch(r'\d{4}(?:-Q[1-4])?',p) for p in scope.periods)
+        consolidated=[v for v in versions if v.get('source_projection')=='CONSOLIDATED_LATEST_SOURCES']
+        if concrete_period:
+            versions=[v for v in versions if v.get('source_projection')!='CONSOLIDATED_LATEST_SOURCES']
+        elif consolidated:
+            newest=max(consolidated,key=lambda v:(v.get('published_at') or '',v['graph_version_id']))
+            versions=[v for v in versions if v.get('serving_scope')!=SOURCE_SCOPE or v is newest]
         if len(versions) > 8:
             raise GraphChatError('GRAPH_VERSION_SCOPE_AMBIGUOUS')
         tickers = (self.ticker_map_factory() if self.ticker_map_factory
@@ -212,8 +227,14 @@ class Neo4jChatRetriever:
                     if source_scoped and concrete and str(attrs.get('source_report_year')) not in concrete:
                         continue
                     if source_scoped:
-                        if (edge.get('review_status') != 'SOURCE_REVIEWED'
-                                or attrs.get('source_review_status') != 'APPROVED_IN_SOURCE_REPORT'
+                        report_reviewed=(edge.get('review_status')=='SOURCE_REVIEWED'
+                            and attrs.get('source_review_status')=='APPROVED_IN_SOURCE_REPORT')
+                        official_verified=(version.get('contract_version')=='official-person-source-claims-v1'
+                            and edge.get('review_status')=='SOURCE_VERIFIED'
+                            and attrs.get('source_review_status')=='VERIFIED_EXACT_OFFICIAL_SOURCE'
+                            and attrs.get('verification_method') in {'EXACT_OFFICIAL_HTML_CARD_V1','EXACT_OFFICIAL_REPORT_SPAN_V1'}
+                            and attrs.get('observed_at'))
+                        if ((not report_reviewed and not official_verified)
                                 or attrs.get('identity_scope') != 'SOURCE_OCCURRENCE'
                                 or attrs.get('time_scope') != 'SOURCE_DOCUMENT_NOT_CURRENT_OFFICE'):
                             raise GraphChatError('GRAPH_UNREVIEWED_RELATION')
@@ -232,12 +253,23 @@ class Neo4jChatRetriever:
                         relation_type=edge['relation_type'], subject=subject['label'], object=object_['label'],
                         position=attrs.get('position'), source_report_year=attrs.get('source_report_year'),
                         position_code=attrs.get('position_code'),
+                        official_observed_at=attrs.get('observed_at') if source_scoped and version.get('contract_version')=='official-person-source-claims-v1' and attrs.get('verification_method')=='EXACT_OFFICIAL_HTML_CARD_V1' else None,
                         source_scoped=source_scoped, companies=[s for s in symbols if s],
                         evidence=edge.get('evidence') or []))
         unique = {(f['graph_version_id'], f['relation_id']): f for f in facts}
         if truncated or len(unique) > 100:
             raise GraphChatError('GRAPH_RESULT_TRUNCATED')
         selected = list(unique.values())
+        # A complete official leadership snapshot supersedes earlier source-role
+        # listings for latest questions; historical report-year queries remain separate.
+        if not any(re.fullmatch(r'\d{4}(?:-Q[1-4])?',p) for p in scope.periods):
+            snapshots={}
+            for fact in selected:
+                if fact.get('official_observed_at'):
+                    for company in fact['companies']:
+                        snapshots[company]=max(snapshots.get(company,''),fact['official_observed_at'])
+            selected=[f for f in selected if f['relation_type']!='HOLDS_ROLE' or all(
+                company not in snapshots or f.get('official_observed_at')==snapshots[company] for company in f['companies'])]
         if (scope.position_code and scope.relation_types == ['HOLDS_ROLE']
                 and any(p in ('LATEST_AVAILABLE_PERIOD', 'LATEST_PUBLISHED_PERIOD') for p in scope.periods)):
             # Resolve latest before filtering the requested role. Otherwise an
@@ -293,11 +325,12 @@ class Neo4jChatRetriever:
             JOIN index_versions i ON i.index_version_id=t.index_version_id
             WHERE cv.corpus_version_id=$1::uuid AND t.index_version_id=$2::uuid
               AND cv.status='FROZEN' AND i.status='ACTIVE' AND t.superseded_at IS NULL
-              AND t.content_hash=$3 AND t.locator_json->>'source_table'=$4
-              AND t.locator_json->>'source_id'=$5
-              AND t.locator_json->'reconstruction'->>'document_id'=$6
+              AND t.content_hash=$3 AND t.locator_json=$4::jsonb
+              AND t.locator_json->>'source_table'=$5
+              AND t.locator_json->>'source_id'=$6
+              AND t.locator_json->'reconstruction'->>'document_id'=$7
                 LIMIT 2''', uuid.UUID(cid), uuid.UUID(iid), original.content_hash,
-                loc['source_table'], loc['source_id'], source_doc)
+                json.dumps(loc), loc['source_table'], loc['source_id'], source_doc)
             if len(matches) != 1:
                 raise GraphChatError('GRAPH_SOURCE_NOT_IN_ACTIVE_CORPUS')
             chunk_id = matches[0]['chunk_id']
@@ -314,7 +347,7 @@ class Neo4jChatRetriever:
         """Other frozen corpora a graph may have been built for. Failing to list them only disables the carry-over."""
         try:
             rows = await self.retriever.pool.fetch(
-                "SELECT corpus_version_id::text AS id FROM corpus_versions WHERE status='FROZEN' AND corpus_version_id<>$1::uuid", cid)
+                "SELECT corpus_version_id::text AS id FROM corpus_versions WHERE status IN ('FROZEN','ARCHIVED') AND corpus_version_id<>$1::uuid", cid)
         except Exception:
             return frozenset()
         return frozenset(r['id'] for r in rows)
@@ -366,9 +399,7 @@ class Neo4jChatRetriever:
                         loc = row['locator_json']
                         loc = json.loads(loc) if isinstance(loc, str) else copy.deepcopy(loc)
                         item = dict(evidence_id=source.chunk_id, chunk_id=source.chunk_id,
-                            source_id=source.document_id, source_type={
-                                'ANNUAL_REPORT': 'BCTN', 'NEWS': 'NEWS', 'FINANCIAL_STATEMENT': 'BCTC'
-                            }.get(row['doc_type'], row['doc_type']), title=row['title'],
+                            source_id=source.document_id, source_type=citation_source_type(row['doc_type'], loc), title=row['title'],
                             passage=source.text, source_sha256=source.source_sha256,
                             content_sha256=source.content_hash, source_verified=True, locator=loc,
                             source_url=row['source_url'], score=dict(type='RRF', value=1.0))

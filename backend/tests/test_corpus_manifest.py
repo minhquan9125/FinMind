@@ -85,3 +85,26 @@ def test_rejects_tampered_payload_before_writing():
     conn = Conn()
     with pytest.raises(ValueError): asyncio.run(register_manifest(conn, manifest, 'v1'))
     assert not conn.writes
+
+
+def test_retains_unvectorized_report_in_manifest_membership():
+    source_rows=rows()
+    report={'document_id':str(uuid.uuid4()),'document_hash':'c'*64,
+            'doc_type':'FINANCIAL_STATEMENT','title':'Unverified PDF',
+            'external_id':'unverified-pdf','source_url':'https://example.test/report.pdf'}
+    manifest=build_manifest(INDEX,source_rows,[report])
+    payload=manifest['manifest']
+    assert payload['document_count']==3
+    assert payload['chunk_count']==2
+    retained=next(d for d in payload['documents'] if d['document_id']==report['document_id'])
+    assert retained['chunks']==[]
+    assert retained['document_hash']==report['document_hash']
+    conn=Conn()
+    assert asyncio.run(register_manifest(conn,manifest,'keep-unverified'))
+
+
+def test_retained_catalog_does_not_replace_existing_document_chunks():
+    source_rows=rows()
+    manifest=build_manifest(INDEX,source_rows,[source_rows[0]])
+    assert manifest['manifest']['document_count']==2
+    assert manifest['manifest']['chunk_count']==2

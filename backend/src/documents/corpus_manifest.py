@@ -18,7 +18,7 @@ def sha256(value: Any) -> str:
     return hashlib.sha256(canonical(value)).hexdigest()
 
 
-def build_manifest(index: dict, rows: list[dict]) -> dict:
+def build_manifest(index: dict, rows: list[dict], retained_documents=()) -> dict:
     if not rows:
         raise ValueError('Cannot freeze an empty corpus')
     documents = {}
@@ -48,6 +48,12 @@ def build_manifest(index: dict, rows: list[dict]) -> dict:
                               'content_hash': text_hash, 'text': row['chunk_text'], 'locator': locator})
     for doc in documents.values():
         doc['chunks'].sort(key=lambda c: c['chunk_index'])
+    for row in retained_documents:
+        ident=str(row['document_id'])
+        if ident not in documents:
+            documents[ident]={'document_id':ident,'document_hash':row['document_hash'].strip(),
+                'doc_type':row['doc_type'],'title':row['title'],'source_id':row['external_id'],
+                'source_url':row['source_url'],'chunks':[]}
     payload = {'schema_version': 'finmind-corpus-v1', 'index': index,
                'document_count': len(documents), 'chunk_count': len(rows),
                'documents': [documents[k] for k in sorted(documents)]}
@@ -73,10 +79,20 @@ async def read_manifest(conn, index_id: str, *, source_index_id=None) -> dict:
     lookup = [dict(row, chunker_version=index['chunker_version']) for row in materialized]
     if source_index_id:
         for row in lookup: row['index_version_id'] = str(source_index_id)
-    rebuilt = await resolve_result_rows(conn, lookup, prefetch_sources=True)
+    import inspect
+    options={'prefetch_sources':True} if 'prefetch_sources' in inspect.signature(resolve_result_rows).parameters else {}
+    rebuilt = await resolve_result_rows(conn, lookup, **options)
     for row, resolved in zip(materialized, rebuilt):
         row['chunk_text'] = resolved['text']
-    return build_manifest(dict(index), materialized)
+    # Registered membership also retains parsed documents not yet vectorized.
+    # A new release carries every non-News document, regardless of verification.
+    registered=await conn.fetchval('SELECT EXISTS(SELECT 1 FROM public.corpus_versions WHERE index_version_id=$1)',uuid.UUID(index_id))
+    retained=await conn.fetch('''SELECT d.document_id::text,d.sha256 AS document_hash,
+        d.doc_type,d.title,d.external_id,d.source_url FROM public.documents d
+        WHERE d.doc_type<>'NEWS' AND (NOT $2::boolean OR EXISTS(
+          SELECT 1 FROM public.corpus_documents cd JOIN public.corpus_versions cv USING(corpus_version_id)
+          WHERE cv.index_version_id=$1 AND cd.document_id=d.document_id))''',uuid.UUID(index_id),registered)
+    return build_manifest(dict(index), materialized, retained)
 
 
 async def register_manifest(conn, manifest: dict, label: str) -> bool:

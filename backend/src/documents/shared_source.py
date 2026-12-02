@@ -116,6 +116,18 @@ async def _resolve_member(conn,index_id,root,locator,expected_hash,cache):
     members=[m for m in root['sources'] if m['source_table']==locator['source_table'] and m['source_id']==locator['source_id']]
     if len(members)!=1:raise ReconstructionError('SHARED_SOURCE_MISSING','Source not in pinned release')
     member=members[0]
+    if member.get('mode')=='consolidated-source-alternatives-v1':
+        failures=[]
+        for alternative in member['alternatives']:
+            try:
+                return await _resolve_member(conn,index_id,dict(root,sources=[alternative]),locator,expected_hash,cache)
+            except ReconstructionError as exc:
+                failures.append(exc)
+        if failures:raise failures[0]
+        raise ReconstructionError('SHARED_SOURCE_MISSING','No retained immutable source variant')
+    # A consolidated release may carry immutable sources from several imports.
+    # The origin binds the source payload, not the currently served index.
+    index_id=str(uuid.UUID(member.get('source_index_version_id',index_id)))
     if member.get('mode')=='profile-version-metadata':
         from .reused_source import render_profile
         from .chunk_reconstruction import reconstruct_document_chunk
@@ -153,6 +165,8 @@ async def shared_price_rows(conn,scope,symbol,start_date=None,end_date=None):
     root=await read_release_root(conn,scope.index_version_id,{})
     members=[m for m in root['sources'] if m['source_table']=='price_bars' and m['source_id']==symbol.upper()]
     if not members:return []
+    if len(members)==1 and members[0].get('mode')=='consolidated-source-alternatives-v1':
+        members=[m for m in members[0]['alternatives'] if m.get('mode')=='existing-bars-payload'][:1]
     if len(members)!=1 or members[0]['mode']!='existing-bars-payload':
         raise ReconstructionError('SHARED_SOURCE_CORRUPTED','Historical price recipe ambiguous')
     recipe=members[0]['recipe'];payload=await read_pinned_payload(conn,recipe['binding'])

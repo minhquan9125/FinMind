@@ -16,6 +16,9 @@ async def merge_shared(conn, target, base_corpus, settings, *, extra_indices=())
         raise ValueError('SHARED_BASE_NOT_COMPATIBLE')
     origin = str(base['index_version_id'])
     root = dict(await read_release_root(conn,origin,{}))
+    # This writer derives shared-copy IDs. A compaction identity belongs only
+    # to the compacted parent and must not be inherited by the new release.
+    root.pop('compaction',None)
     target_id = uuid.UUID(target)
     # Source rows remain immutable. New version has its own IDs; copying is on
     # the DB server, without recomputing existing embeddings or transferring them.
