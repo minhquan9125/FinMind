@@ -376,7 +376,8 @@ async def _stored_stocks(conn, symbols) -> dict:
 
 async def _write(conn, plans: list, index_plans: dict) -> None:
     await conn.execute("SET LOCAL lock_timeout = '5s'")
-    await conn.execute("LOCK TABLE public.price_bars, public.market_index_bars IN SHARE ROW EXCLUSIVE MODE")
+    tables='public.price_bars, public.market_index_bars' if index_plans else 'public.price_bars'
+    await conn.execute('LOCK TABLE '+tables+' IN SHARE ROW EXCLUSIVE MODE')
     for plan in plans:
         if not plan["missing"]:
             continue
@@ -412,7 +413,7 @@ async def _write(conn, plans: list, index_plans: dict) -> None:
 
 
 async def run(apply: bool, *, now: datetime | None = None, fetch=_fetch_entrade, index_history=None, symbols=None,
-              on_report=None) -> int:
+              on_report=None, include_indexes=True) -> int:
     import asyncpg
     now = now or datetime.now(VN)
     through = closed_through(now)
@@ -422,10 +423,10 @@ async def run(apply: bool, *, now: datetime | None = None, fetch=_fetch_entrade,
     folder = ROOT / "outputs/market-refresh" / now.strftime("%Y%m%d-%H%M%S")
     folder.mkdir(parents=True)
     report = {"started_at": now.isoformat(), "apply": apply, "closed_through": through.isoformat(),
-              "committed": False, "stocks": {}, "indexes": {}}
+              "committed": False, "stocks": {}, "indexes": {}, "indexes_enabled": include_indexes}
     lock, client, conn = CollectorLock(ROOT / ".agent-state/market-live/collector.lock"), None, None
     try:
-        if index_history is None:
+        if include_indexes and index_history is None:
             try:
                 lock.acquire()
             except RuntimeError:
@@ -435,7 +436,7 @@ async def run(apply: bool, *, now: datetime | None = None, fetch=_fetch_entrade,
         conn = await asyncpg.connect(get_settings().database_url, timeout=10, command_timeout=60, statement_cache_size=0)
         async with conn.transaction(readonly=True, isolation="repeatable_read"):
             stocks = await _stored_stocks(conn, symbols)
-            index_stored = {index: await _stored_index_series(conn, index) for index in DAILY_INDEXES}
+            index_stored = {index: await _stored_index_series(conn, index) for index in DAILY_INDEXES} if include_indexes else {}
 
         plans = []
         for symbol in symbols:
@@ -476,7 +477,7 @@ async def run(apply: bool, *, now: datetime | None = None, fetch=_fetch_entrade,
             await asyncio.sleep(1)  # stay polite to the public endpoint
 
         index_plans = {}
-        for index in DAILY_INDEXES:
+        for index in DAILY_INDEXES if include_indexes else ():
             index_new, info = await plan_daily_index(index_history, index, index_stored[index], through, folder)
             raw, path = info.pop("_raw", None), info.pop("_path", None)
             if index_new:
@@ -535,10 +536,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--apply", action="store_true", help="append the planned sessions (default: dry run)")
     parser.add_argument("--backfill-index", action="store_true",
                         help="prepend older VNINDEX/HNXINDEX/UPCOMINDEX sessions instead of the daily refresh")
+    parser.add_argument('--stocks-only',action='store_true',help='refresh project stock bars without an index SDK connection')
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(errors="replace")  # a legacy Windows console must not crash the report
     args = parser.parse_args(argv)
-    return asyncio.run(run_index_backfill(args.apply) if args.backfill_index else run(args.apply))
+    return asyncio.run(run_index_backfill(args.apply) if args.backfill_index else run(args.apply,include_indexes=not args.stocks_only))
 
 
 if __name__ == "__main__":
