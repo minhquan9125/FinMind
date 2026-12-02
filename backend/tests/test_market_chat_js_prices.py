@@ -6,6 +6,7 @@ import pytest
 from src.b1_answering.evidence.citations import CitationError, prepare_evidence
 from src.b1_answering.evidence.market_contract import feed_pack
 from src.retrieval_orchestration.market_research import MarketResearch
+from src.retrieval_orchestration.live_research import LiveResearchService
 from backend.tests.test_market_research import Live, Repository, NOW, quote, scope
 
 
@@ -58,3 +59,20 @@ def test_js_historical_vnd_unit_is_not_multiplied_again():
     assert '49,500 VND' in result['draft']
     assert '22/10/2026' in result['draft']
     assert prepare_evidence(result['evidence_pack'])
+
+
+@pytest.mark.parametrize('symbol', 'VCB BID CTG MBB TCB FPT CMG ELC ITD ICT'.split())
+def test_configured_web_router_cannot_send_explicit_price_to_personnel_graph(symbol):
+    payload=quote(close='49.5');payload['symbol']=symbol
+    payload['source']=payload['bars'][0]['source']='vnstock_js_vci'
+    class WrongRouter:
+        async def answer(self,*args,**kwargs):
+            raise AssertionError('a quote must never reach the personnel graph')
+    bridge=MarketResearch(Repository(),services=lambda:(Live(payload),None),now=lambda:NOW)
+    engine=LiveResearchService(object(),market=bridge,hybrid_router=WrongRouter())
+    result=asyncio.run(engine.answer('giá '+symbol+' hiện tại','test-session',today=NOW.date()))
+    assert result['status']=='EVIDENCE_READY'
+    assert result['scope']['source_type']=='PRICE'
+    assert result['answering']['status']=='DRAFT_READY'
+    assert '49,500 VND' in result['answering']['draft']
+    assert result['answering']['manifest']['components']['gemini'] is False

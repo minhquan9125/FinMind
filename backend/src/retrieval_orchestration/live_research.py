@@ -1738,6 +1738,10 @@ class LiveResearchService:
             if bare_company:
                 interpreted = 'Thông tin công ty ' + norm.upper()
         text_decision=analyze_live(interpreted,context,today=today)
+        # Explicit quotes belong to the source-bound market service, even when
+        # the generic graph router finds relationships for the same ticker.
+        market_price = (text_decision['decision'] == 'MARKET_LOOKUP'
+                        and text_decision['scope'].get('source_type') == 'PRICE')
         from .context_policy import DETAIL_FOLLOWUP
         # "chi tiết hơn về FPT" right after an analysis: go straight to that analysis, not content/graph/news search.
         analysis_followup = (text_decision['scope'].get('source_type') == 'MARKET_ANALYSIS'
@@ -1754,7 +1758,7 @@ class LiveResearchService:
                     reason_code=getattr(exc,'code','FINANCIAL_OPERATION_TIMEOUT' if isinstance(exc,TimeoutError) else 'FINANCIAL_OPERATION_UNAVAILABLE'),
                     message='Chưa đọc hoặc xác minh đủ các dòng nguồn để đối chiếu; vui lòng thử lại.',
                     scope=operation['scope'],evidence_pack=None,errors=[{'type':type(exc).__name__}])
-        content_scope=None if analysis_followup else content_fallback_scope(interpreted,text_decision)
+        content_scope=None if analysis_followup or market_price else content_fallback_scope(interpreted,text_decision)
         if content_scope is not None:
             return await self._answer_content_question(interpreted,content_scope)
         content_companies=text_decision['scope'].get('companies') or []
@@ -1767,7 +1771,7 @@ class LiveResearchService:
                     reason_code='AMBIGUOUS_CONTENT_COMPANY',scope=text_decision['scope'],
                     message='Bạn muốn tìm nội dung này cho công ty nào: '+', '.join(content_companies)+'?',
                     clarification_options=[],evidence_pack=None,errors=[])
-        if self.hybrid_router is not None and not analysis_followup and not structured_financial:
+        if self.hybrid_router is not None and not analysis_followup and not structured_financial and not market_price:
             routed = await self.hybrid_router.answer(interpreted, context, provider=self.provider,
                 limits=self.limits, budget=self.budget)
             if routed is not None:
@@ -1777,7 +1781,7 @@ class LiveResearchService:
             return dict(status='SYSTEM_UNAVAILABLE', reason_code='CHAT_ROUTER_UNAVAILABLE',
                         message='Dịch vụ tra cứu quan hệ tạm thời chưa khả dụng. Vui lòng thử lại.',
                         scope=news_decision['scope'], evidence_pack=None, errors=[])
-        indexed_news_allowed = (self.admin_news is not None and not analysis_followup
+        indexed_news_allowed = (self.admin_news is not None and not analysis_followup and not market_price
             and not annual_requested(_fold(interpreted), context) and not (explicit_profile or bare_company))
         if indexed_news_allowed and self.route_runner is None:
             indexed = await self.admin_news.answer(interpreted, session_id, provider=self.provider,
