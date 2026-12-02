@@ -8,19 +8,19 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from src.api.routers import admin_jobs
-from src.auth import authorization
+from src.auth import application as auth_application, authorization, repository as auth_repository
 from src.documents.news_batch_runner import digest, run
 
 
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     monkeypatch.setattr(admin_jobs, 'get_settings', lambda: SimpleNamespace(admin_jobs_directory=tmp_path))
-    monkeypatch.setattr(authorization, 'read_access_token', lambda token, settings: UUID(int=1))
+    monkeypatch.setattr(auth_application, 'read_access_token', lambda token, settings: UUID(int=1))
     monkeypatch.setattr(authorization, 'get_pool', lambda: object())
     async def user(pool, user_id): return {'is_active': True}
     async def roles(pool, user_id): return ['ADMINISTRATOR']
-    monkeypatch.setattr(authorization.repository, 'find_user_by_id', user)
-    monkeypatch.setattr(authorization.repository, 'get_user_roles', roles)
+    monkeypatch.setattr(auth_repository, 'find_user_by_id', user)
+    monkeypatch.setattr(auth_repository, 'get_user_roles', roles)
     app = FastAPI(); app.include_router(admin_jobs.router)
     with TestClient(app) as test_client:
         yield test_client
@@ -39,7 +39,7 @@ def create_job(root, name='fixture-job'):
 def test_requires_actual_server_grant_before_reading_reports(client, monkeypatch):
     assert client.get('/api/v1/admin/jobs').status_code == 401
     async def roles(pool, user_id): return ['RESEARCHER']
-    monkeypatch.setattr(authorization.repository, 'get_user_roles', roles)
+    monkeypatch.setattr(auth_repository, 'get_user_roles', roles)
     assert client.get('/api/v1/admin/jobs', headers=HEADERS).status_code == 403
     assert client.get('/api/v1/admin/jobs/fixture-job', headers=HEADERS).status_code == 403
 
@@ -98,5 +98,5 @@ def test_malformed_job_id_and_outside_path_are_not_read(client, tmp_path):
 
 def test_inactive_admin_is_denied(client, monkeypatch):
     async def inactive(pool, user_id): return {'is_active': False}
-    monkeypatch.setattr(authorization.repository, 'find_user_by_id', inactive)
+    monkeypatch.setattr(auth_repository, 'find_user_by_id', inactive)
     assert client.get('/api/v1/admin/jobs', headers=HEADERS).status_code == 401

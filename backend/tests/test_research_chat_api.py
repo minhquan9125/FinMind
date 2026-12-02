@@ -16,7 +16,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from backend.src.api.routers import research_chat as api
 from backend.src.retrieval_orchestration.web_sessions import SessionStore, ChatError
-from backend.src.auth import authorization
+from backend.src.auth import authorization, repository as auth_repository
 
 
 class ResearchChatAPI(unittest.TestCase):
@@ -35,7 +35,7 @@ class ResearchChatAPI(unittest.TestCase):
         ]:
             override=patch.object(authorization,target,replacement);override.start();self.addCleanup(override.stop)
         for target, result in [('find_user_by_id',{'is_active':True}),('get_user_roles',['RESEARCHER'])]:
-            override=patch.object(authorization.repository,target,AsyncMock(return_value=result))
+            override=patch.object(auth_repository,target,AsyncMock(return_value=result))
             override.start();self.addCleanup(override.stop)
         self.app = FastAPI()
         self.app.include_router(api.router)

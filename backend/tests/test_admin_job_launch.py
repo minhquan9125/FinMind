@@ -9,7 +9,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from src.api.routers import admin_jobs
-from src.auth import authorization
+from src.auth import application as auth_application, authorization, repository as auth_repository
 from src.documents.news_batch_runner import digest
 
 HEADERS = {'Authorization': 'Bearer fixture-token'}
@@ -18,13 +18,13 @@ HEADERS = {'Authorization': 'Bearer fixture-token'}
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     monkeypatch.setattr(admin_jobs, 'get_settings', lambda: SimpleNamespace(admin_jobs_directory=tmp_path))
-    monkeypatch.setattr(authorization, 'read_access_token', lambda token, settings: UUID(int=1))
+    monkeypatch.setattr(auth_application, 'read_access_token', lambda token, settings: UUID(int=1))
     monkeypatch.setattr(authorization, 'get_pool', lambda: object())
 
     async def user(pool, user_id): return {'is_active': True}
     async def roles(pool, user_id): return ['ADMINISTRATOR']
-    monkeypatch.setattr(authorization.repository, 'find_user_by_id', user)
-    monkeypatch.setattr(authorization.repository, 'get_user_roles', roles)
+    monkeypatch.setattr(auth_repository, 'find_user_by_id', user)
+    monkeypatch.setattr(auth_repository, 'get_user_roles', roles)
     app = FastAPI(); app.include_router(admin_jobs.router)
     with TestClient(app) as test_client:
         yield test_client
@@ -40,7 +40,7 @@ def inputs(article_id='a1'):
 def test_launch_requires_an_administrator(client, monkeypatch):
     assert client.post('/api/v1/admin/jobs/runs', json=inputs()).status_code == 401
     async def roles(pool, user_id): return ['RESEARCHER']
-    monkeypatch.setattr(authorization.repository, 'get_user_roles', roles)
+    monkeypatch.setattr(auth_repository, 'get_user_roles', roles)
     assert client.post('/api/v1/admin/jobs/runs', json=inputs(), headers=HEADERS).status_code == 403
 
 

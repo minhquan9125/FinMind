@@ -355,7 +355,7 @@ def test_google_login_tolerates_small_clock_skew(monkeypatch):
     async def fake_record_login(pool, requested_id):
         return None
 
-    monkeypatch.setattr("src.api.routers.auth.id_token.verify_oauth2_token", fake_verify_token)
+    monkeypatch.setattr("src.auth.application.id_token.verify_oauth2_token", fake_verify_token)
     monkeypatch.setattr("src.auth.repository.get_or_create_google_user", fake_get_or_create_user)
     monkeypatch.setattr("src.auth.repository.get_user_roles", fake_get_user_roles)
     monkeypatch.setattr("src.auth.repository.create_session", fake_create_session)

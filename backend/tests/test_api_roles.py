@@ -108,6 +108,15 @@ def test_server_roles_override_stale_jwt_claims(role_client):
     assert request("POST", "/api/documents/import-symbol/NOTFOUND", token()) == 404
 
 
+def test_revoking_a_role_applies_to_an_existing_token(role_client):
+    role_client[:] = ["DATA_ENGINEER"]
+    bearer = token(("DATA_ENGINEER",))
+    assert request("POST", "/api/documents/import-symbol/NOTFOUND", bearer) == 404
+
+    role_client[:] = ["RESEARCHER"]
+    assert request("POST", "/api/documents/import-symbol/NOTFOUND", bearer) == 403
+
+
 def test_inactive_and_reset_token_denied(role_client, monkeypatch):
     async def inactive(pool, user_id):
         return {"user_id": user_id, "is_active": False}
