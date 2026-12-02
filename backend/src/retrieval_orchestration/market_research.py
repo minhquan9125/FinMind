@@ -9,7 +9,7 @@ from decimal import Decimal, InvalidOperation
 import re
 import time
 
-from ..b1_answering.evidence.market_contract import feed_item, feed_pack
+from ..b1_answering.evidence.market_contract import PRICE_PROVIDERS, feed_item, feed_pack
 from ..b1_answering.evidence.citations import prepare_evidence
 from ..core.usage_tracking import stage
 from ..market_data.live import BusyError
@@ -254,15 +254,15 @@ class MarketResearch:
         observed = publication_time(payload.get('fetched_at'))
         if trading > now.date() or observed is None or observed > now:
             return unavailable('INVALID_PRICE_TIME')
-        # Only normalize_quote's valid RAM overlay has the documented /1000 scale.
+        # Valid RAM overlays from normalize_quote share its documented /1000 scale.
         overlay = payload.get('live') or {}
-        known_scale = (not historical and live is not None and payload.get('source') == 'vnstock_kbs'
-                       and bar.get('source') == 'vnstock_kbs' and overlay.get('last_success_at')
+        provider = bar.get('source')
+        matching_source = provider in PRICE_PROVIDERS and payload.get('source') == provider
+        known_scale = (not historical and live is not None and matching_source
+                       and overlay.get('last_success_at')
                        and overlay['last_success_at'] == payload.get('fetched_at'))
-        # Saved bars declare their own unit; trust it for history and for the stale fallback after a
-        # failed live fetch (the answer then names the trading day and is flagged stale).
-        historical_unit = (bar.get('price_unit') if (historical or failed) and bar.get('source') == 'vnstock_kbs'
-                           and payload.get('source') == 'vnstock_kbs' else None)
+        # Saved bars must declare their own unit and match the actual payload source.
+        historical_unit = bar.get('price_unit') if matching_source else None
         if not known_scale and historical_unit not in ('thousand_vnd', 'VND'):
             return dict(status='NO_DATA', reason_code='PRICE_UNIT_UNVERIFIED',
                         message='Chưa xác minh được đơn vị giá trong dữ liệu lưu; chưa thể báo giá VND chính xác.')
@@ -271,7 +271,7 @@ class MarketResearch:
             if not value.is_finite() or value <= 0 or value != value.to_integral_value(): raise ValueError()
         except (KeyError, InvalidOperation, ValueError):
             return unavailable('INVALID_PRICE')
-        pack = feed_pack([dict(kind='PRICE', provider='vnstock_kbs', symbol=symbol,
+        pack = feed_pack([dict(kind='PRICE', provider=provider, symbol=symbol,
                                observed_at=observed.isoformat(), trading_day=trading.isoformat(), price_vnd=str(value))])
         old_day = requested is not None and trading.isoformat() != requested
         draft = f"Giá{' đóng cửa' if historical else ''} {symbol} ngày {trading:%d/%m/%Y}: {value:,.0f} VND."
@@ -279,7 +279,7 @@ class MarketResearch:
             draft = f'Chưa có giá giao dịch ngày {requested} từ nguồn này. '+draft
         stale = bool(failed or overlay.get('stale') or (now-observed).total_seconds() > 60)
         return dict(status='PRICE_READY', reason_code='STALE_PRICE' if old_day else 'PRICE_READY',
-                    message='Giá từ nguồn vnstock/KBS, kèm ngày giao dịch và thời điểm lấy dữ liệu.',
+                    message=f'Giá từ nguồn {PRICE_PROVIDERS[provider]}, kèm ngày giao dịch và thời điểm lấy dữ liệu.',
                     draft=draft, evidence_pack=pack, freshness={'stale': stale, 'observed_at': observed.isoformat()})
 
     def _price_range(self, symbol, scope, live):
@@ -306,7 +306,7 @@ class MarketResearch:
 
         def close_vnd(bar):
             unit = bar.get('price_unit')
-            if bar.get('source') != 'vnstock_kbs' or unit not in ('thousand_vnd', 'VND'):
+            if bar.get('source') not in PRICE_PROVIDERS or unit not in ('thousand_vnd', 'VND'):
                 raise ValueError()
             amount = Decimal(str(bar['close'])) * (1000 if unit == 'thousand_vnd' else 1)
             if not amount.is_finite() or amount <= 0:
@@ -323,7 +323,7 @@ class MarketResearch:
         if bars[-1]['date'] != bars[0]['date']:
             endpoints.append((bars[-1], last_value))
         snapshots = [
-            dict(kind='PRICE', provider='vnstock_kbs', symbol=symbol,
+            dict(kind='PRICE', provider=bar['source'], symbol=symbol,
                  observed_at=observed.isoformat(), trading_day=bar['date'], price_vnd=str(amount))
             for bar, amount in endpoints
         ]

@@ -179,7 +179,7 @@ class Deployer:
                  'test_market_data_live', 'test_market_data_live_wait', 'test_market_dual_cadence',
                  'test_market_data_auth_lifespan', 'test_market_data_live_api', 'test_market_session_status',
                  'test_market_dual_runtime', 'test_verified_hybrid_graph', 'test_shared_source_integrity',
-                 'test_compacted_annual_identity']
+                 'test_compacted_annual_identity', 'test_market_chat_js_prices', 'test_market_research']
         run(['docker', 'run', '--rm', '--network', 'none', '--memory', '1200m', '--cpus', '1',
              '-e', 'FINMIND_LIVE_ENABLED=0', backend, 'python', '-m', 'pytest',
              *['/app/backend/tests/' + test + '.py' for test in tests], '-q'])

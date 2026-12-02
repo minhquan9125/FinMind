@@ -13,6 +13,13 @@ import uuid
 
 from .citations import CitationError
 
+PRICE_PROVIDERS = {
+    'vnstock_kbs': 'vnstock/KBS',
+    'vnstock_js_vci': 'vnstock-js/Vietcap',
+    'vnstock_fhsc': 'vnstock/FHSC',
+    'vnstock_tcbs': 'vnstock/TCBS',
+}
+
 
 def digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False,
@@ -52,7 +59,7 @@ def feed_item(snapshot):
         passage = f"{title}\n{content or description}\nNgày đăng: {published}"
         locator.update(url=snapshot['url'], published_at=published,
                        section=f'FireAnt · {symbol} · Đăng {published}')
-    elif kind == 'PRICE' and provider == 'vnstock_kbs':
+    elif kind == 'PRICE' and provider in PRICE_PROVIDERS:
         from decimal import Decimal, InvalidOperation
         try:
             price = Decimal(snapshot['price_vnd'])
@@ -60,12 +67,12 @@ def feed_item(snapshot):
             datetime.strptime(snapshot['trading_day'], '%Y-%m-%d')
         except (KeyError, TypeError, ValueError, InvalidOperation):
             raise CitationError('INVALID_EVIDENCE') from None
-        title = f'Giá cổ phiếu {symbol} · vnstock/KBS'
+        title = f'Giá cổ phiếu {symbol} · {PRICE_PROVIDERS[provider]}'
         passage = (f"Giá gần nhất của {symbol}: {price:,.0f} VND. "
                    f"Ngày giao dịch: {snapshot['trading_day']}. "
                    f"Lấy dữ liệu lúc {snapshot['observed_at']}.")
         locator.update(trading_day=snapshot['trading_day'],
-                       section=f"vnstock/KBS · {symbol} · {snapshot['trading_day']}")
+                       section=f"{PRICE_PROVIDERS[provider]} · {symbol} · {snapshot['trading_day']}")
     elif kind == 'PRICE_TREND' and provider == 'finmind_db':
         # The passage is generated from the stored-price trend, so the model cites exactly the computed labels.
         from ...market_data.trend import trend_passage
