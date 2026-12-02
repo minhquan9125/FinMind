@@ -275,7 +275,7 @@ def _registry_tickers() -> dict[str, str]:
     return {t: ids.pop() for t, ids in owners.items() if len(ids) == 1}
 
 
-def _build_live_graph_adapter() -> LiveGraphAdapter | None:
+def _build_live_graph_adapter(event_loop=None) -> LiveGraphAdapter | None:
     """Build a LiveGraphAdapter connecting to Neo4j."""
     try:
         from ...graph.graph_store import GraphStore
@@ -283,10 +283,22 @@ def _build_live_graph_adapter() -> LiveGraphAdapter | None:
         # WBS09: comma-separated READY graph versions to answer relationship questions.
         versions = [v.strip() for v in get_settings().sprint4_graph_versions.split(",") if v.strip()]
         if not versions:
-            return LiveGraphAdapter(store)
+            from ...graph.viewer import GraphViewerReader
+            import uuid
+            for version in GraphViewerReader(store.driver,database=store.database).versions():
+                if version.get('serving_scope') or version.get('status')!='READY':continue
+                try:uuid.UUID(str(version.get('corpus_id')))
+                except (ValueError,TypeError):continue
+                versions.append(version['graph_version_id'])
         from ...graph.relation_retrieval import RelationRetrieval
-        return LiveGraphAdapter(store, RelationRetrieval(store.driver, database=store.database),
+        adapter=LiveGraphAdapter(store, RelationRetrieval(store.driver, database=store.database),
                                 versions, _registry_tickers())
+        if event_loop is None:return adapter
+        from ...retrieval_orchestration.hybrid_router.verified_graph import VerifiedPersonnelAdapter
+        async def personnel(scope):
+            from .research_chat import get_store
+            return await get_store().engine.hybrid_router.graph_retriever.retrieve(scope)
+        return VerifiedPersonnelAdapter(adapter,personnel,event_loop)
     except Exception as exc:
         logger.warning("LiveGraphAdapter init failed (Neo4j may be unavailable): %s", exc)
         return None
@@ -298,7 +310,7 @@ def _get_live_engine(event_loop, corpus_id=None) -> DecisionEngine:
     engine = DecisionEngine(predictor, threshold=predictor.threshold)
 
     content = _build_live_content_adapter(event_loop, corpus_id)
-    graph = _build_live_graph_adapter()
+    graph = _build_live_graph_adapter(event_loop)
 
     if content is not None:
         engine.content_adapter = content
