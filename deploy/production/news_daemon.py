@@ -1,7 +1,8 @@
 """Shared admin queue worker; deployment checks queue idleness before replacing it."""
 import asyncio
 import json
-import time
+import signal
+import threading
 from pathlib import Path
 
 from src.core.config import get_settings
@@ -13,6 +14,9 @@ from src.documents.shared_serving import shared_pointer
 
 settings = get_settings()
 queue = Queue(settings.admin_ingestion_directory)
+stop = threading.Event()
+signal.signal(signal.SIGTERM, lambda *_: stop.set())
+signal.signal(signal.SIGINT, lambda *_: stop.set())
 
 
 async def refresh():
@@ -23,7 +27,7 @@ async def refresh():
         await connection.close()
 
 
-while True:
+while not stop.is_set():
     try:
         asyncio.run(refresh())
         recover_stopped_jobs(queue)
@@ -35,4 +39,4 @@ while True:
         Path('/state/heartbeat').touch()
     except Exception as exc:
         print(json.dumps({'event': 'scheduler_error', 'code': type(exc).__name__}), flush=True)
-    time.sleep(30)
+    stop.wait(30)

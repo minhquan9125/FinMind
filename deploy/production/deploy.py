@@ -128,7 +128,7 @@ class Deployer:
         after = replace_images(before, backend, frontend)
         backup = release / 'compose.before.yml'
         atomic(backup, before)
-        scheduler_backup = 'finmind-auto-scheduler-' + revision[:12]
+        scheduler_backup = 'finmind-auto-scheduler-' + revision[:12] + '-' + str(time.time_ns())
         previous_state = json.loads(self.state.read_text()) if self.state.exists() else None
         pending = dict(revision=revision, scheduler_backup=scheduler_backup, compose_backup=str(backup),
                        previous_state=previous_state)
@@ -220,7 +220,37 @@ class Deployer:
             return
         self.promote(revision, backend, frontend, release)
         error_file.unlink(missing_ok=True)
+        try:
+            self.cleanup()
+        except Exception as exc:
+            # Cleanup cannot turn an otherwise successful promotion into a failure.
+            print('ARTIFACT_CLEANUP_DEFERRED ' + type(exc).__name__, flush=True)
         print('DEPLOYED ' + revision, flush=True)
+
+    def cleanup(self):
+        """Retain the current and previous automatic build artifacts; never touch data volumes."""
+        state = json.loads(self.state.read_text())
+        previous = state.get('previous') or {}
+        keep_revisions = {state.get('revision'), previous.get('revision')}
+        keep_images = {state.get('backend'), state.get('frontend'), previous.get('backend'),
+                       previous.get('frontend'), self.config['runtime_base']}
+        release_root = (self.home / 'releases').resolve()
+        for release in release_root.iterdir():
+            if re.fullmatch('[0-9a-f]{40}', release.name) and release.name not in keep_revisions:
+                context = release / 'context'
+                if context.is_dir() and not context.is_symlink() and context.resolve().is_relative_to(release_root):
+                    shutil.rmtree(context)
+        names = output(['docker','ps','-a','--filter','status=exited','--format','{{.Names}}']).splitlines()
+        backups = sorted(n for n in names if re.fullmatch(r'finmind-auto-scheduler-[0-9a-f]{12}(?:-[0-9]+)?',n))
+        newest = max(backups, key=lambda n:int(n.rsplit('-',1)[-1]) if n.rsplit('-',1)[-1].isdigit() else 0, default=None)
+        for name in backups:
+            if name != newest:
+                subprocess.run(['docker','rm',name], stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        images = output(['docker','images','--filter','label=finmind.managed-by=branch-deployer',
+                         '--format','{{.Repository}}:{{.Tag}}']).splitlines()
+        for image in images:
+            if image not in keep_images and re.fullmatch(r'finmind-(backend|frontend):auto-[0-9a-f]{12}',image):
+                subprocess.run(['docker','image','rm',image], stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
 
 
 def main():

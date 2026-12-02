@@ -39,15 +39,16 @@ def test_failed_warmup_restores_images_scheduler_and_release_marker(tmp_path, mo
     previous = {'revision':'before','backend':'finmind-backend:before','frontend':'finmind-frontend:before'}
     d.state.write_text(json.dumps(previous))
     commands = []
+    monkeypatch.setattr(deploy.time, 'time_ns', lambda: 1)
     monkeypatch.setattr(deploy, 'run', lambda args, **kw: commands.append(args))
-    monkeypatch.setattr(deploy, 'output', lambda args: 'finmind-news-scheduler\nfinmind-auto-scheduler-aaaaaaaaaaaa')
+    monkeypatch.setattr(deploy, 'output', lambda args: 'finmind-news-scheduler\nfinmind-auto-scheduler-aaaaaaaaaaaa-1')
     d.web_up = Mock(side_effect=[RuntimeError('new warmup failed'), None])
     with pytest.raises(RuntimeError, match='new warmup failed'):
         d.promote('a'*40,'finmind-backend:auto-a','finmind-frontend:auto-a',tmp_path)
     assert d.compose.read_text() == COMPOSE
     assert json.loads(d.state.read_text()) == previous
     assert not d.pending.exists()
-    assert ['docker','rename','finmind-auto-scheduler-aaaaaaaaaaaa','finmind-news-scheduler'] in commands
+    assert ['docker','rename','finmind-auto-scheduler-aaaaaaaaaaaa-1','finmind-news-scheduler'] in commands
     assert d.web_up.call_count == 2
 
 
@@ -62,3 +63,27 @@ def test_pending_deployment_recovers_prior_release_marker(tmp_path, monkeypatch)
     d.rollback({'scheduler_backup':'missing-backup','compose_backup':str(backup),'previous_state':None})
     assert d.compose.read_text()==COMPOSE
     assert not d.state.exists()
+
+
+def test_artifact_retention_cannot_remove_persistent_data_or_foreign_images(tmp_path, monkeypatch):
+    home=tmp_path/'auto';app=tmp_path/'app';home.mkdir();app.mkdir()
+    d=deploy.Deployer({'home':str(home),'app':str(app),'runtime_base':'finmind-backend:pinned'})
+    old,current,previous='a'*40,'b'*40,'c'*40
+    for sha in (old,current,previous):
+        (home/'releases'/sha/'context').mkdir(parents=True)
+    persistent=app/'state';persistent.mkdir();(persistent/'keep').write_text('data')
+    d.state.write_text(json.dumps({'revision':current,'backend':'finmind-backend:auto-'+current[:12],
+        'frontend':'finmind-frontend:auto-'+current[:12], 'previous':{'revision':previous,
+        'backend':'finmind-backend:auto-'+previous[:12],'frontend':'finmind-frontend:auto-'+previous[:12]}}))
+    def output(args):
+        if args[1]=='ps':return ''
+        return 'postgres:17\nfinmind-backend:auto-aaaaaaaaaaaa\nfinmind-backend:auto-bbbbbbbbbbbb'
+    monkeypatch.setattr(deploy,'output',output)
+    calls=[]
+    monkeypatch.setattr(deploy.subprocess,'run',lambda args,**kw:calls.append(args))
+    d.cleanup()
+    assert not (home/'releases'/old/'context').exists()
+    assert (home/'releases'/current/'context').exists()
+    assert (home/'releases'/previous/'context').exists()
+    assert (persistent/'keep').read_text()=='data'
+    assert calls==[['docker','image','rm','finmind-backend:auto-aaaaaaaaaaaa']]

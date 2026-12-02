@@ -21,6 +21,9 @@ build leaves production running. Failed backend warmup, frontend revision check
 or scheduler readiness restores the prior images and scheduler. A failed commit
 has a 15-minute retry cooldown; a different commit is attempted immediately on
 the next check. A pending promotion is rolled back when the controller restarts.
+Automatic build artifacts retain the current and previous releases; older build
+contexts, stopped automatic worker backups and unused automatic image tags are
+removed after success. Persistent data volumes are never part of cleanup.
 
 Private environment files, PostgreSQL, Neo4j, corpora, sources, uploads, TLS
 certificates and persistent state stay on the VPS. This process never runs SQL
