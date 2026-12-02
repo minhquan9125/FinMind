@@ -76,7 +76,8 @@ def get_store() -> PostgresSessionStore:
                                    corpus_resolver=lambda: Queue(settings.admin_ingestion_directory).serving_corpus(settings.research_corpus_version_id))
         from ...retrieval_orchestration.web_chat_router import WebChatRouter, Neo4jChatRetriever
         from .hybrid_router import get_router_engine
-        from .graph_viewer import get_graph_reader, get_ticker_map
+        from ..dependencies import get_graph_reader
+        from ...graph.registry import get_ticker_map
         routed = WebChatRouter(get_router_engine, Neo4jChatRetriever(retriever, get_graph_reader, get_ticker_map),
                                retriever, timeout=min(settings.research_retrieval_timeout_seconds, 30))
         from ...documents.limit_overrides import BackgroundLimits as CachedLimits

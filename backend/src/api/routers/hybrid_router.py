@@ -13,6 +13,7 @@ from dataclasses import replace
 import re
 
 from fastapi import APIRouter, HTTPException, Depends
+from ...graph.registry import registry_tickers as _registry_tickers
 from ...auth.authorization import bearer, current_principal, READ_ROLES
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -262,17 +263,6 @@ def _build_live_content_adapter(event_loop, corpus_id=None) -> LiveContentAdapte
     except Exception as exc:
         logger.warning("LiveContentAdapter init failed: %s", exc)
         return None
-
-
-def _registry_tickers() -> dict[str, str]:
-    """Ticker -> company entity ID; a ticker claimed by two entities is left out."""
-    default = Path(__file__).resolve().parents[2] / "sprint4_runtime" / "company.registry.json"
-    rows = json.loads(Path(os.environ.get("SPRINT4_COMPANY_REGISTRY", default)).read_text("utf-8"))
-    owners: dict[str, set[str]] = {}
-    for row in rows:
-        for ticker in row.get("ticker_aliases") or []:
-            owners.setdefault(ticker.upper(), set()).add(row["entity_id"])
-    return {t: ids.pop() for t, ids in owners.items() if len(ids) == 1}
 
 
 def _build_live_graph_adapter(event_loop=None) -> LiveGraphAdapter | None:

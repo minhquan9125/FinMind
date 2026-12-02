@@ -9,8 +9,22 @@ from fastapi.testclient import TestClient
 from neo4j.exceptions import Neo4jError, ServiceUnavailable
 
 from backend.src.api.routers import graph_viewer
+from backend.src.api import dependencies
 from backend.src.auth.authorization import Principal, current_principal
 from backend.src.graph.viewer import GraphViewerReader, SOURCE_SCOPE, SOURCE_TYPES, _source_edge, VersionNotFound, VersionNotReady
+from fastapi import HTTPException
+import pytest
+
+
+def test_reader_initialization_failure_returns_graph_unavailable(monkeypatch):
+    def unavailable():
+        raise RuntimeError('reader unavailable')
+
+    monkeypatch.setattr(dependencies, '_reader', unavailable)
+    with pytest.raises(HTTPException) as failure:
+        graph_viewer.get_graph_reader()
+    assert failure.value.status_code == 503
+    assert failure.value.detail['code'] == 'GRAPH_UNAVAILABLE'
 
 V = 'ae47d046-fb4f-579c-8d78-2287770bf8ea'
 TCB, TCBS = 'CMP-00e0481af8b436b4645f', 'CMP-322902610d1a878d95d3'

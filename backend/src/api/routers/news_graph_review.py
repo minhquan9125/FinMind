@@ -75,7 +75,7 @@ async def state(payload: PublishNews, actor: Principal = Depends(access)):
 
 
 def graph_store():
-    from .graph_viewer import get_graph_reader
+    from ..dependencies import get_graph_reader
     from ...graph.sprint4_store import Sprint4GraphStore
     reader = get_graph_reader()
     return Sprint4GraphStore(reader.driver,database=reader.database)
