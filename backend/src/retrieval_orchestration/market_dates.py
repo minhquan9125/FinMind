@@ -49,7 +49,7 @@ def price_date_request(norm, prior, *, explicit_price=False):
                     '_calendar_message': 'Bạn muốn xem giá vào ngày cụ thể nào? Ví dụ: ngày 15/10/2026.'}
         return None
     request = {key: copy.deepcopy(value) for key, value in prior.items()
-               if key not in ('day', '_pending_date', '_calendar_issue', '_calendar_message')}
+               if key not in ('day', 'current', '_pending_date', '_calendar_issue', '_calendar_message')}
     request.update(kind='QUOTE', action='LIST', day=None)
     parts = copy.deepcopy(prior.get('_pending_date') or {})
     if day:

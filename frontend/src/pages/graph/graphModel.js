@@ -51,10 +51,17 @@ export function canExpand(graph, visibleGraph, nodeId) {
 export const SOURCE_RELATION_TYPES = ["HOLDS_ROLE", "APPOINTS", "DISMISSES", "FORMER_ROLE", "RESIGNS", "REQUESTS_RESIGNATION"];
 export const RELATION_TYPES = ["OWNS_SHARES", "HAS_SUBSIDIARY", "HAS_ASSOCIATE", "COOPERATES_WITH", "HOLDS_ROLE", "APPOINTS", "DISMISSES", "INVOLVES", "FORMER_ROLE", "RESIGNS", "REQUESTS_RESIGNATION"];
 function reviewed(meta, edge) {
-  if (meta.serving_scope === "SOURCE_DOCUMENT_ASSERTIONS") return edge.review?.status === "SOURCE_REVIEWED" &&
-    SOURCE_RELATION_TYPES.includes(edge.type) && edge.attributes?.identity_scope === "SOURCE_OCCURRENCE" &&
-    edge.attributes?.time_scope === "SOURCE_DOCUMENT_NOT_CURRENT_OFFICE" &&
-    edge.attributes?.source_review_status === "APPROVED_IN_SOURCE_REPORT";
+  if (meta.serving_scope === "SOURCE_DOCUMENT_ASSERTIONS") {
+    const attrs = edge.attributes || {};
+    const reportReviewed = edge.review?.status === "SOURCE_REVIEWED" &&
+      attrs.source_review_status === "APPROVED_IN_SOURCE_REPORT";
+    const officialVerified = meta.contract_version === "official-person-source-claims-v1" &&
+      edge.review?.status === "SOURCE_VERIFIED" && attrs.source_review_status === "VERIFIED_EXACT_OFFICIAL_SOURCE" &&
+      ["EXACT_OFFICIAL_HTML_CARD_V1", "EXACT_OFFICIAL_REPORT_SPAN_V1"].includes(attrs.verification_method) &&
+      typeof attrs.observed_at === "string" && Number.isFinite(Date.parse(attrs.observed_at));
+    return (reportReviewed || officialVerified) && SOURCE_RELATION_TYPES.includes(edge.type) &&
+      attrs.identity_scope === "SOURCE_OCCURRENCE" && attrs.time_scope === "SOURCE_DOCUMENT_NOT_CURRENT_OFFICE";
+  }
   return edge.review?.status === "APPROVED" && !["FORMER_ROLE", "RESIGNS", "REQUESTS_RESIGNATION"].includes(edge.type);
 }
 

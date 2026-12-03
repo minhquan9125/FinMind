@@ -145,7 +145,7 @@ def _market_intent(norm, context, today):
         if prior.get('kind') in ('QUOTE', 'NEWS'):
             # A daily follow-up continues the subject, never a selected old article.
             return {'kind': prior['kind'], 'day': calendar_day(norm, today) or today.isoformat(),
-                    'action': 'LIST'}
+                    'action': 'LIST', 'current': True}
     article_request = article_content_request(norm, today)
     if article_request:
         return article_request
@@ -224,20 +224,28 @@ def _market_intent(norm, context, today):
             and (price or (prior and prior.get('kind') == 'QUOTE'))):
         return {'kind': 'QUOTE', 'day': None, 'action': 'LIST', 'invalid_date': True}
     if day and prior and re.fullmatch(r'(?:con\s+)?(?:(?:hom|ngay)\s+)?(?:hom nay|hom qua|hom kia|\d{1,2}/\d{1,2}/\d{4}|\d{4}-\d{2}-\d{2})(?:\s+thi sao)?', norm.rstrip(' .?!')):
-        return {**copy.deepcopy(prior), 'day': day}
+        request = {**copy.deepcopy(prior), 'day': day}
+        request.pop('current', None)
+        if prior.get('kind') == 'QUOTE' and day == today.isoformat() and current:
+            request['current'] = True
+        return request
     market_day = day and (price or re.search(r'\bhom (?:nay|qua|kia)\b', norm) or day == today.isoformat())
     if (news or price) and (not dated or market_day):
         if price or news:
             if price and causal:
                 return {'kind': 'ANALYSIS', 'day': day, 'action': 'ANALYSIS'}
-            return {'kind': 'QUOTE' if price else 'NEWS', 'day': day, 'action': action}
+            request = {'kind': 'QUOTE' if price else 'NEWS', 'day': day, 'action': action}
+            if price and current and (day is None or day == today.isoformat()):
+                request['current'] = True
+            return request
     financial = metric_group(norm) or any(_fold(a) in norm for aliases in METRIC_ALIASES.values() for a in aliases)
     followup = (_company_reply(norm,list(set(TICKERS)|set(registered_symbols())))
                 or (prior and prior.get('kind')=='NEWS' and norm in ('fireant','cafef'))
                 or (bool((context or {}).get('_clarification_state')) and bool(re.fullmatch(r'[1-9]',norm))))
     if prior and not news and not price and not dated and not financial:
         if norm in ('hom nay', 'hien tai', 'moi nhat'):
-            return {**copy.deepcopy(prior), 'day': today.isoformat() if norm == 'hom nay' else None}
+            return {**copy.deepcopy(prior), 'day': today.isoformat() if norm == 'hom nay' else None,
+                    'current': prior.get('kind') == 'QUOTE'}
         if prior['kind'] == 'NEWS' and re.fullmatch(r'(?:tom tat|tong hop)(?: lai| di| giup toi)?', norm):
             return {**copy.deepcopy(prior), 'action': 'SUMMARY'}
         if followup:
@@ -2007,7 +2015,8 @@ class LiveResearchService:
         request=result['scope'].get('_market_request')or{}
         companies=result['scope'].get('companies')or[]
         if (self.prices is not None and result['scope'].get('source_type')=='PRICE'
-                and request.get('kind')=='QUOTE' and request.get('day') and len(companies)==1):
+                and request.get('kind')=='QUOTE' and request.get('day') and not request.get('current')
+                and len(companies)==1):
             # A dated quote has one authoritative source, even when the user's
             # wording missed the analytics parser. Never switch price bases to
             # a cached/vendor quote for the same issuer and trading day.
