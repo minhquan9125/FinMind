@@ -1,4 +1,4 @@
-"""B1 retrieval-to-draft composition; no B3 verifier or hidden retries."""
+"""B1 retrieval-to-draft composition with an opt-in B3 verification wrapper."""
 import asyncio
 import copy
 import time
@@ -12,7 +12,7 @@ from .presentation import present_answer
 
 
 @stage('answer')
-async def complete_retrieval(question, result, *, provider, limits=None, budget=None):
+async def _complete_b1(question, result, *, provider, limits=None, budget=None):
     limits = limits or (budget.limits if budget is not None else Limits.load())
     budget = budget if budget is not None else Budget(limits)
     if budget.limits != limits or getattr(provider, 'limits', limits) != limits:
@@ -202,6 +202,15 @@ async def complete_retrieval(question, result, *, provider, limits=None, budget=
     return finish('DRAFT_READY', 'SUCCESS',
                   'Bản nháp diễn đạt từ bằng chứng có trích dẫn.' if natural
                   else 'Bản nháp trích nguyên văn từ nguồn ứng viên.', draft)
+
+
+async def complete_retrieval(question, result, *, provider, limits=None, budget=None, b3_enabled=None):
+    """Opt-in verification around every draft/fallback from the answering pipeline."""
+    from ...b3_verification.service import complete_verified, enabled
+    if enabled(b3_enabled):
+        return await complete_verified(question, result, provider=provider, limits=limits,
+                                       budget=budget, answerer=_complete_b1)
+    return await _complete_b1(question, result, provider=provider, limits=limits, budget=budget)
 
 
 async def answer_question(question, session_id, *, context=None, provider, limits=None, budget=None, retriever=None):

@@ -663,6 +663,10 @@ class WebChatRouter:
                       evidence_pack=pack, retrieval_backend=pack['retrieval_backend'])
         answer = await complete_retrieval(question, result, provider=provider, limits=limits, budget=budget)
         answering = answer.get('answering') or {}
+        if answering.get('verification'):
+            # B3 verified the final presented draft. Do not append facts afterwards
+            # or replace a rejected draft with an unverified graph fallback.
+            return answer
         if (plan.route == 'BOTH' and answering.get('status') == 'DRAFT_READY'
                 and answering.get('reason_code') in ('SOURCE_EXTRACT_FALLBACK', 'PARTIAL_CLAIMS')):
             append_graph_extract(answering, facts, pack, scope.get('relation_types'))
