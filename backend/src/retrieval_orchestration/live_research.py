@@ -126,7 +126,26 @@ def _live_period(norm, metric, scope):
     return _period(norm, 'TOTAL_ASSETS' if metric in POINT_METRICS else metric)
 
 
+def _company_current_symbols(text):
+    """Recognize company + current-time alone, without inventing a subject."""
+    from .hybrid_router.decision_engine import DEFAULT_COMPANIES
+    names = {s.lower(): (s,) for s in set(TICKERS) | set(registered_symbols())}
+    names.update(DEFAULT_COMPANIES)
+    norm = _fold(text).strip(' .?!')
+    for name in sorted(names, key=len, reverse=True):
+        if re.fullmatch(r'(?:con\s+)?(?:' + re.escape(name) +
+                        r')\s+(?:hom nay|hien tai|moi nhat|hn|hnay)(?:\s+thi sao)?', norm):
+            return list(names[name])
+    return []
+
+
 def _market_intent(norm, context, today):
+    if _company_current_symbols(norm):
+        prior = (context or {}).get('_market_request') or {}
+        if prior.get('kind') in ('QUOTE', 'NEWS'):
+            # A daily follow-up continues the subject, never a selected old article.
+            return {'kind': prior['kind'], 'day': calendar_day(norm, today) or today.isoformat(),
+                    'action': 'LIST', 'current': True}
     article_request = article_content_request(norm, today)
     if article_request:
         return article_request
@@ -205,20 +224,28 @@ def _market_intent(norm, context, today):
             and (price or (prior and prior.get('kind') == 'QUOTE'))):
         return {'kind': 'QUOTE', 'day': None, 'action': 'LIST', 'invalid_date': True}
     if day and prior and re.fullmatch(r'(?:con\s+)?(?:(?:hom|ngay)\s+)?(?:hom nay|hom qua|hom kia|\d{1,2}/\d{1,2}/\d{4}|\d{4}-\d{2}-\d{2})(?:\s+thi sao)?', norm.rstrip(' .?!')):
-        return {**copy.deepcopy(prior), 'day': day}
+        request = {**copy.deepcopy(prior), 'day': day}
+        request.pop('current', None)
+        if prior.get('kind') == 'QUOTE' and day == today.isoformat() and current:
+            request['current'] = True
+        return request
     market_day = day and (price or re.search(r'\bhom (?:nay|qua|kia)\b', norm) or day == today.isoformat())
     if (news or price) and (not dated or market_day):
         if price or news:
             if price and causal:
                 return {'kind': 'ANALYSIS', 'day': day, 'action': 'ANALYSIS'}
-            return {'kind': 'QUOTE' if price else 'NEWS', 'day': day, 'action': action}
+            request = {'kind': 'QUOTE' if price else 'NEWS', 'day': day, 'action': action}
+            if price and current and (day is None or day == today.isoformat()):
+                request['current'] = True
+            return request
     financial = metric_group(norm) or any(_fold(a) in norm for aliases in METRIC_ALIASES.values() for a in aliases)
     followup = (_company_reply(norm,list(set(TICKERS)|set(registered_symbols())))
                 or (prior and prior.get('kind')=='NEWS' and norm in ('fireant','cafef'))
                 or (bool((context or {}).get('_clarification_state')) and bool(re.fullmatch(r'[1-9]',norm))))
     if prior and not news and not price and not dated and not financial:
         if norm in ('hom nay', 'hien tai', 'moi nhat'):
-            return {**copy.deepcopy(prior), 'day': today.isoformat() if norm == 'hom nay' else None}
+            return {**copy.deepcopy(prior), 'day': today.isoformat() if norm == 'hom nay' else None,
+                    'current': prior.get('kind') == 'QUOTE'}
         if prior['kind'] == 'NEWS' and re.fullmatch(r'(?:tom tat|tong hop)(?: lai| di| giup toi)?', norm):
             return {**copy.deepcopy(prior), 'action': 'SUMMARY'}
         if followup:
@@ -350,6 +377,20 @@ def content_fallback_scope(question, decision):
 def analyze_live(text, context=None, *, today=None):
     """Resolve explicit slots and follow-ups without generating values or SQL."""
     today = today or datetime.now(timezone(timedelta(hours=7))).date()
+    current_companies = _company_current_symbols(text)
+    if current_companies:
+        prior = (context or {}).get('_market_request') or {}
+        if prior.get('kind') not in ('QUOTE', 'NEWS'):
+            label = ', '.join(current_companies)
+            return dict(decision='ASK_CLARIFICATION', reason_code='AMBIGUOUS_MARKET_SUBJECT',
+                        message=f'Bạn muốn xem giá cổ phiếu {label} hay tin tức {label} hôm nay?',
+                        scope={'companies': current_companies, 'periods': [today.isoformat()]},
+                        clarification_options=[
+                            {'id': '1', 'label': 'Giá cổ phiếu',
+                             'reply': f'Giá {label} hôm nay', 'description': ''},
+                            {'id': '2', 'label': 'Tin tức',
+                             'reply': f'Tin tức {label} hôm nay', 'description': ''}])
+        context = {'companies': current_companies, '_market_request': copy.deepcopy(prior)}
     context = question_context(text, context, today)
     raw_market_request = _market_intent(_fold(text), context, today)
     text = normalize_user_text(text, context)
@@ -1693,6 +1734,14 @@ class LiveResearchService:
                 limits=self.limits,budget=self.budget)
             if indexed is not None:return indexed
         news_decision = news_reference(interpreted, context, previous_result) or analyze_live(interpreted, context, today=today)
+        if news_decision['reason_code'] == 'AMBIGUOUS_MARKET_SUBJECT':
+            # Clarify before any model, content, graph or admin-news fallback.
+            return dict(request_id=str(uuid.uuid4()), query_id=None, execution_mode='LIVE',
+                        b1_decision='ASK_CLARIFICATION', status='ASK_CLARIFICATION',
+                        reason_code=news_decision['reason_code'], message=news_decision['message'],
+                        clarification=news_decision['message'],
+                        clarification_options=news_decision['clarification_options'],
+                        scope=news_decision['scope'], evidence_pack=None, errors=[])
         unavailable_report=await self._annual_report_precheck(news_decision)
         if unavailable_report is not None:return unavailable_report
         from .hybrid_router.intent_policy import contains, GRAPH_TERMS
@@ -1966,7 +2015,8 @@ class LiveResearchService:
         request=result['scope'].get('_market_request')or{}
         companies=result['scope'].get('companies')or[]
         if (self.prices is not None and result['scope'].get('source_type')=='PRICE'
-                and request.get('kind')=='QUOTE' and request.get('day') and len(companies)==1):
+                and request.get('kind')=='QUOTE' and request.get('day') and not request.get('current')
+                and len(companies)==1):
             # A dated quote has one authoritative source, even when the user's
             # wording missed the analytics parser. Never switch price bases to
             # a cached/vendor quote for the same issuer and trading day.

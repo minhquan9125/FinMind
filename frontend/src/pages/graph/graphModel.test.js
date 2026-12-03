@@ -149,6 +149,28 @@ test("source claims preserve six predicates and cannot masquerade as global fact
   }
 });
 
+test("verified official source claims match backend contract and retain source-only safeguards", async () => {
+  const graph = structuredClone(await fake().graph(query));
+  graph.meta.serving_scope = "SOURCE_DOCUMENT_ASSERTIONS";
+  graph.meta.contract_version = "official-person-source-claims-v1";
+  graph.edges.forEach(edge => {
+    edge.type = "HOLDS_ROLE";
+    edge.review = {status: "SOURCE_VERIFIED", reviewer: null, reviewed_at: null};
+    edge.attributes = {identity_scope: "SOURCE_OCCURRENCE", time_scope: "SOURCE_DOCUMENT_NOT_CURRENT_OFFICE",
+      source_review_status: "VERIFIED_EXACT_OFFICIAL_SOURCE", verification_method: "EXACT_OFFICIAL_HTML_CARD_V1",
+      observed_at: "2026-12-02T06:56:59.428148+00:00"};
+  });
+  assert.equal(validateGraph(graph, query), graph);
+  for (const mutate of [g => delete g.meta.serving_scope, g => delete g.meta.contract_version,
+    g => g.edges[0].review.status = "REJECTED", g => delete g.edges[0].attributes.observed_at,
+    g => g.edges[0].attributes.verification_method = "UNVERIFIED",
+    g => g.edges[0].attributes.time_scope = "CURRENT_OFFICE",
+    g => g.edges[0].evidence_count = 0]) {
+    const invalid = structuredClone(graph); mutate(invalid);
+    assert.throws(() => validateGraph(invalid, query));
+  }
+});
+
 test("ELCOM initial layout keeps the Datanova–Smartek edge clear of the root and other spokes", () => {
   const peers = ["VFT", "ElcomPrime", "Datanova", "HaNoi", "BacKan", "Smartek", "ELCOMSoftware"];
   const nodes = ["ELCOM", ...peers].map(id => ({ id }));

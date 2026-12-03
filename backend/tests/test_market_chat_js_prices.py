@@ -76,3 +76,30 @@ def test_configured_web_router_cannot_send_explicit_price_to_personnel_graph(sym
     assert result['answering']['status']=='DRAFT_READY'
     assert '49,500 VND' in result['answering']['draft']
     assert result['answering']['manifest']['components']['gemini'] is False
+
+
+@pytest.mark.parametrize('symbol', 'VCB BID CTG MBB TCB FPT CMG ELC ITD ICT'.split())
+def test_today_quote_uses_live_feed_even_when_historical_table_is_stale(symbol):
+    from src.retrieval_orchestration.price_analytics import PriceAnalytics
+
+    class StaleHistory:
+        async def symbols(self): return {symbol}
+        async def bars(self, *args):
+            raise AssertionError('today quote must not become a historical closing-price query')
+
+    payload = quote(close='49.5'); payload['symbol'] = symbol
+    payload['source'] = payload['bars'][0]['source'] = 'vnstock_js_vci'
+    bridge = MarketResearch(Repository(), services=lambda: (Live(payload), None), now=lambda: NOW)
+    service = LiveResearchService(object(), market=bridge, prices=PriceAnalytics(StaleHistory()))
+    result = asyncio.run(service.answer('giá '+symbol+' hôm nay', 'test-session', today=NOW.date()))
+    assert result['scope']['source_type'] == 'PRICE'
+    assert result['answering']['status'] == 'DRAFT_READY'
+    assert '49,500 VND' in result['answering']['draft']
+
+
+@pytest.mark.parametrize('followup', ['hôm qua', 'ngày 22/10/2026'])
+def test_yesterday_after_current_quote_is_a_historical_request(followup):
+    from src.retrieval_orchestration.live_research import analyze_live
+    first = analyze_live('giá FPT hôm nay', today=NOW.date())
+    second = analyze_live(followup, first['scope'], today=NOW.date())
+    assert not second['scope']['_market_request'].get('current')

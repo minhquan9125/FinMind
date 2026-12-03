@@ -399,11 +399,11 @@ class PriceAnalytics:
             if day.weekday() >= 5:
                 why = 'là cuối tuần'
             elif later:
-                why = 'là ngày nghỉ, không có phiên'
+                why = 'chưa có bản ghi trong dữ liệu giá đã lưu'
             else:
                 why = 'nằm ngoài khoảng dữ liệu giá hiện có'
             hint = f' Phiên gần nhất trước đó là {_day(earlier[0]["date"])}.' if earlier else ''
-            notes.append(f'{symbol} không có phiên giao dịch ngày {_day(day)}: ngày này {why}.{hint}')
+            notes.append(f'Chưa có dữ liệu giá của {symbol} ngày {_day(day)}: ngày này {why}.{hint}')
         if not found:
             return '!' + ' '.join(notes)
         wanted = set(spec['fields'])
