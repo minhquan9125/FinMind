@@ -3,7 +3,8 @@
 Only NEWS documents and their derived rows are removed. Other document types,
 financial observations, prices, users and chat records are never deleted.
 Expired corpus/graph metadata is retired rather than silently rewriting a
-previously frozen manifest. Queue digests remain as content-free tombstones.
+previously frozen manifest. Queue digests remain as content-free tombstones
+until a later source crawl supplies the original content again.
 """
 from __future__ import annotations
 

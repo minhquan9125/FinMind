@@ -10,6 +10,7 @@ logger = logging.getLogger(__name__)
 
 def redact(value, limit=800, *, multiline=False):
     text = str(value)
+    text = re.sub(r'\bPRIVATE_[A-Z0-9_]+\b', '[redacted]', text)
     text = re.sub(r'(?i)\b(?:postgres(?:ql)?|redis|mongodb(?:\+srv)?)://[^\s\'"<>]+',
                   '[connection redacted]', text)
     def safe_url(match):
@@ -27,7 +28,7 @@ def redact(value, limit=800, *, multiline=False):
 
 def describe_error(exc, phase, *, provider=None):
     message = redact(exc) or 'The operation failed without an exception message.'
-    code = str(exc) if re.fullmatch(r'[A-Z][A-Z0-9_]{2,100}', str(exc)) else type(exc).__name__
+    code = message if re.fullmatch(r'[A-Z][A-Z0-9_]{2,100}', message) else type(exc).__name__
     result = dict(code=code, error_type=type(exc).__name__, message=message, phase=phase,
                   occurred_at=datetime.now(timezone.utc).isoformat())
     if provider:

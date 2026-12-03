@@ -335,8 +335,18 @@ class Queue:
         with self.connect() as c:
             if c.execute('SELECT status FROM jobs WHERE id=?', (job_id,)).fetchone()[0] != 'RUNNING':
                 raise ValueError('JOB_NOT_RUNNING')
-            created = c.execute('INSERT OR IGNORE INTO articles VALUES(?,?,?,?,?,?)',
+            created = c.execute('INSERT OR IGNORE INTO articles(id,job_id,digest,payload,status,created_at) VALUES(?,?,?,?,?,?)',
                 (ident, job_id, checksum, canonical(payload), 'PENDING' if valid else 'QUARANTINED', now())).rowcount
+            stored = c.execute('SELECT id,status FROM articles WHERE digest=?', (checksum,)).fetchone()
+            if stored is None:
+                raise ValueError('ARTICLE_SAVE_CONFLICT')
+            ident = stored['id']
+            if stored['status'] == 'DELETED':
+                # A real re-crawl starts a new retention cycle. Never inherit
+                # an old approval or restore content from the erased payload.
+                c.execute('UPDATE articles SET job_id=?,payload=?,status=?,created_at=? WHERE id=?',
+                          (job_id, canonical(payload), 'PENDING' if valid else 'QUARANTINED', now(), ident))
+                created = 1
             c.execute('INSERT OR IGNORE INTO job_articles VALUES(?,?)', (job_id, ident))
         return ident, bool(created)
 
@@ -573,10 +583,12 @@ def crawl_job(queue, ident, collector=None, extractor=None):
         extraction_ids = set()
         for article in articles:
             aid, fresh = queue.save_article(ident, article); created += fresh
-            if fresh: new_ids.add(aid)
+            # Resume pending rows saved before a failed crawl as well. The
+            # review operation itself only accepts PENDING rows in this set.
+            new_ids.add(aid)
             if {'OCR_REQUIRED','ATTACHMENT_TEXT_REQUIRED'} & set(auto_review_reasons(article)):
                 record = queue.article(aid)
-                if fresh:
+                if fresh or record['status'] == 'PENDING':
                     # Hold immediately: an unread PDF/image is not a review-ready article.
                     queue.review(aid,'QUARANTINED','source-preprocess-v1: Đang đọc PDF/OCR trước khi duyệt.',
                                  'auto:crawl:' + ident)
