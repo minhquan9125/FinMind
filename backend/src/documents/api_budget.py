@@ -49,7 +49,7 @@ class ApiBudget:
             for call in json.loads(row[0]):
                 usage=call.get('usage');rate=rates.get(call['model'])
                 if usage is None:unknown+=1;continue
-                if cfg['mode']=='free':cost=Decimal(0)
+                if cfg['mode']=='free' and str(call['model']).startswith('gemini-'):cost=Decimal(0)
                 elif cfg['mode']=='paid' and rate:
                     # Non-prompt total includes visible output and reasoning.
                     cost=(Decimal(usage['input_tokens'])*Decimal(rate['input_per_million'])+

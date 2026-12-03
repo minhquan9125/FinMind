@@ -76,7 +76,7 @@ const KEY_ERRORS = {
   KEY_FORMAT_INVALID: "Khóa không đúng định dạng.",
   KEY_LABEL_INVALID: "Tên gợi nhớ không hợp lệ.",
   KEY_DUPLICATE: "Khóa này đã có (trên trang này hoặc trong .env).",
-  KEY_REJECTED: "Google từ chối khóa này. Kiểm tra lại khóa, chưa lưu.",
+  KEY_REJECTED: "Nhà cung cấp từ chối khóa này. Kiểm tra lại khóa, chưa lưu.",
   KEY_LIMIT_REACHED: "Đã đạt số khóa tối đa. Xóa bớt khóa không dùng.",
   KEY_NOT_FOUND: "Không tìm thấy khóa này.",
   KEY_STORE_DISABLED: "Chưa bật kho khóa: cần đặt GEMINI_KEYS_SECRET (ít nhất 16 ký tự) trong backend/.env rồi khởi động lại backend.",

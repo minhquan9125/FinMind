@@ -130,7 +130,10 @@ class AdminNewsChat:
                       message='Đã tìm thấy nguồn đã duyệt trong dữ liệu tìm kiếm chung.')
         retrieved = time.perf_counter()
         result['timings'] = {'retrieval_seconds':round(retrieved-started,3)}
-        bounded = TimedProvider(provider,limits,self.settings.admin_news_generation_timeout_seconds) if provider else None
+        from ..b1_answering.providers.failover import FailoverProvider
+        # The failover provider already enforces one total deadline across both APIs.
+        bounded = provider if isinstance(provider, FailoverProvider) else (
+            TimedProvider(provider, limits, self.settings.admin_news_generation_timeout_seconds) if provider else None)
         result = await complete_retrieval(question,result,provider=bounded,limits=limits,budget=budget)
         result['timings'].update(answer_seconds=round(time.perf_counter()-retrieved,3),
                                  total_seconds=round(time.perf_counter()-started,3))

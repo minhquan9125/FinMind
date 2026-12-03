@@ -1410,7 +1410,8 @@ class LiveResearchService:
             return self.limits
         provider = self.provider
         from ..b1_answering.providers.gemini import GeminiProvider
-        if isinstance(provider, GeminiProvider):
+        from ..b1_answering.providers.failover import FailoverProvider
+        if isinstance(provider, (GeminiProvider, FailoverProvider)):
             provider.limits = limits           # keeps the HTTP timeout in step with the limits
         return limits
 

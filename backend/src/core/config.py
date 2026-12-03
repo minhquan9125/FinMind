@@ -69,6 +69,8 @@ class Settings(BaseSettings):
     # S5 05.1/07.2: Nhân's v2 intent classifier plus the Gemini fallback; false keeps the rules-only chat.
     intent_router_v2: bool = True
     research_warmup_timeout_seconds: float = Field(default=180.0, gt=0, le=600, allow_inf_nan=False)
+    openai_model: str = 'gpt-6.1-terra'
+    gemini_failover_timeout_seconds: int = Field(default=30, ge=1, le=120)
     gemini_api_key: SecretStr = SecretStr('')
     # Extra keys of this team, comma or newline separated (GEMINI_API_KEYS). Used for failover
     # rotation together with gemini_api_key; see b1_answering/providers/key_pool.py.

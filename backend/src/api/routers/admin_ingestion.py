@@ -459,6 +459,78 @@ async def delete_gemini_key(key_id: uuid.UUID, principal=Depends(access)):
     return {'deleted': True}
 
 
+def _openai_store():
+    from ...b1_answering.providers.key_store import KeyStore
+    settings = get_settings()
+    return KeyStore(settings.admin_ingestion_directory, settings.gemini_keys_secret.get_secret_value(), provider='openai')
+
+
+@router.get('/openai-keys')
+async def openai_keys():
+    settings = get_settings()
+    def view():
+        store = _openai_store()
+        return {'managed': store.list() if store.usable else [], 'store': {'usable': store.usable, 'limit': 20},
+                'model': settings.openai_model, 'primary_timeout_seconds': settings.gemini_failover_timeout_seconds}
+    return await run_in_threadpool(view)
+
+
+@router.post('/openai-keys', status_code=201)
+async def add_openai_key(request: Request, principal=Depends(access)):
+    from ...b1_answering.providers.key_store import validate_key, LABEL_FORMAT
+    from ...b1_answering.providers.openai import probe_key
+    data = await _json_body(request)
+    label, key = data.get('label'), data.get('key')
+    store = _openai_store()
+    try:
+        if not store.usable: raise ValueError('KEY_STORE_DISABLED')
+        key = validate_key(key, 'openai')
+        if not isinstance(label, str) or not LABEL_FORMAT.fullmatch(label.strip()): raise ValueError('KEY_LABEL_INVALID')
+    except ValueError as exc:
+        _key_error(exc)
+    outcome = await probe_key(key, get_settings().openai_model)
+    if outcome == 'INVALID': raise HTTPException(409, detail='KEY_REJECTED')
+    try:
+        item = await run_in_threadpool(lambda: store.add(label, key, str(principal.user_id), verified=outcome == 'OK'))
+    except ValueError as exc:
+        _key_error(exc)
+    queue().audit(str(principal.user_id), 'OPENAI_KEY_ADD', item['id'])
+    return {'item': item, 'result': outcome}
+
+
+@router.post('/openai-keys/{key_id}/test')
+async def test_openai_key(key_id: uuid.UUID, principal=Depends(access)):
+    from ...b1_answering.providers.openai import probe_key
+    store = _openai_store()
+    key = await run_in_threadpool(lambda: store.secret(str(key_id)))
+    if key is None: raise HTTPException(404, detail='KEY_NOT_FOUND')
+    outcome = await probe_key(key, get_settings().openai_model)
+    await run_in_threadpool(lambda: store.mark_verified(str(key_id), outcome == 'OK'))
+    return {'result': outcome}
+
+
+@router.patch('/openai-keys/{key_id}')
+async def toggle_openai_key(key_id: uuid.UUID, request: Request, principal=Depends(access)):
+    data = await _json_body(request)
+    if type(data.get('enabled')) is not bool: raise HTTPException(422, detail='KEY_BODY_INVALID')
+    try:
+        item = await run_in_threadpool(lambda: _openai_store().set_enabled(str(key_id), data['enabled']))
+    except ValueError as exc:
+        _key_error(exc)
+    queue().audit(str(principal.user_id), 'OPENAI_KEY_TOGGLE', item['id'])
+    return {'item': item}
+
+
+@router.delete('/openai-keys/{key_id}')
+async def delete_openai_key(key_id: uuid.UUID, principal=Depends(access)):
+    try:
+        await run_in_threadpool(lambda: _openai_store().delete(str(key_id)))
+    except ValueError as exc:
+        _key_error(exc)
+    queue().audit(str(principal.user_id), 'OPENAI_KEY_DELETE', str(key_id))
+    return {'deleted': True}
+
+
 class LimitsUpdate(BaseModel):
     model_config = ConfigDict(extra='forbid')
     values: dict[str, int] = Field(default_factory=dict, max_length=10)

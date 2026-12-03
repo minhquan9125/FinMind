@@ -26,6 +26,7 @@ MIN_SECRET_LENGTH = 16
 MAX_KEYS = 20
 # Google issues two shapes: the classic "AIza..." and the newer "AQ.xxxx" keys (note the dot).
 KEY_FORMAT = re.compile(r'^(?:AIza[0-9A-Za-z_\-]{30,60}|AQ\.[0-9A-Za-z_.\-]{30,100})$')
+OPENAI_KEY_FORMAT = re.compile(r'^sk-[0-9A-Za-z_\-]{20,250}$')
 LABEL_FORMAT = re.compile(r'^[^\x00-\x1f\x7f]{1,60}$')
 
 
@@ -39,40 +40,43 @@ def env_key_id(key: str) -> str:
     return fingerprint(key)[:16]
 
 
-def _cipher(secret: str) -> Fernet:
-    material = HKDF(algorithm=hashes.SHA256(), length=32, salt=b'finmind-gemini-keys-v1', info=b'fernet').derive(secret.encode('utf-8'))
+def _cipher(secret: str, provider='gemini') -> Fernet:
+    material = HKDF(algorithm=hashes.SHA256(), length=32, salt=f'finmind-{provider}-keys-v1'.encode('ascii'), info=b'fernet').derive(secret.encode('utf-8'))
     return Fernet(base64.urlsafe_b64encode(material))
 
 
-def validate_key(key) -> str:
-    if not isinstance(key, str) or not KEY_FORMAT.fullmatch(key.strip()):
+def validate_key(key, provider='gemini') -> str:
+    if not isinstance(key, str) or not (OPENAI_KEY_FORMAT if provider == 'openai' else KEY_FORMAT).fullmatch(key.strip()):
         raise ValueError('KEY_FORMAT_INVALID')
     return key.strip()
 
 
 class KeyStore:
-    def __init__(self, root, secret: Optional[str]):
+    def __init__(self, root, secret: Optional[str], *, provider='gemini'):
+        if provider not in ('gemini', 'openai'): raise ValueError('INVALID_PROVIDER')
+        self.provider = provider
+        self.key_table, self.env_table = f'{provider}_keys', f'{provider}_env_keys'
         self.metrics = ResearchMetrics(root)
-        self._cipher = _cipher(secret) if isinstance(secret, str) and len(secret) >= MIN_SECRET_LENGTH else None
+        self._cipher = _cipher(secret, provider) if isinstance(secret, str) and len(secret) >= MIN_SECRET_LENGTH else None
         if self.metrics.postgres: return
         with self.metrics.connect() as conn:
-            conn.execute('''CREATE TABLE IF NOT EXISTS gemini_keys(
+            conn.execute(f'''CREATE TABLE IF NOT EXISTS {self.key_table}(
                 id TEXT PRIMARY KEY,label TEXT NOT NULL,secret_enc TEXT NOT NULL,fingerprint TEXT NOT NULL UNIQUE,
                 last4 TEXT NOT NULL,enabled INTEGER NOT NULL DEFAULT 1,verified INTEGER NOT NULL DEFAULT 0,
                 created_at TEXT NOT NULL,actor TEXT NOT NULL)''')
             # Keys set in .env cannot be edited from the page, but they can be switched off: only the state
             # is kept here, identified by the key's fingerprint, never the key.
-            conn.execute('''CREATE TABLE IF NOT EXISTS gemini_env_keys(
+            conn.execute(f'''CREATE TABLE IF NOT EXISTS {self.env_table}(
                 fingerprint TEXT PRIMARY KEY,enabled INTEGER NOT NULL,updated_at TEXT NOT NULL,actor TEXT NOT NULL)''')
 
     def disabled_env(self):
         """Fingerprints of .env keys an administrator switched off."""
         with self.metrics.connect() as conn:
-            return {r[0] for r in conn.execute('SELECT fingerprint FROM gemini_env_keys WHERE enabled=0')}
+            return {r[0] for r in conn.execute(f'SELECT fingerprint FROM {self.env_table} WHERE enabled=0')}
 
     def set_env_enabled(self, digest, enabled, actor):
         with self.metrics.connect() as conn:
-            conn.execute('INSERT INTO gemini_env_keys(fingerprint,enabled,updated_at,actor) VALUES(?,?,?,?) '
+            conn.execute(f'INSERT INTO {self.env_table}(fingerprint,enabled,updated_at,actor) VALUES(?,?,?,?) '
                          'ON CONFLICT(fingerprint) DO UPDATE SET enabled=excluded.enabled,updated_at=excluded.updated_at,actor=excluded.actor',
                          (digest, int(bool(enabled)), utc_now(), str(actor)))
 
@@ -87,7 +91,7 @@ class KeyStore:
 
     def add(self, label, key, actor, *, verified=False, extra_fingerprints=()):
         self._need_cipher()
-        key = validate_key(key)
+        key = validate_key(key, self.provider)
         if not isinstance(label, str) or not LABEL_FORMAT.fullmatch(label.strip()):
             raise ValueError('KEY_LABEL_INVALID')
         digest = fingerprint(key)
@@ -95,11 +99,11 @@ class KeyStore:
             raise ValueError('KEY_DUPLICATE')
         ident = str(uuid.uuid4())
         with self.metrics.connect() as conn:
-            if conn.execute('SELECT count(*) FROM gemini_keys').fetchone()[0] >= MAX_KEYS:
+            if conn.execute(f'SELECT count(*) FROM {self.key_table}').fetchone()[0] >= MAX_KEYS:
                 raise ValueError('KEY_LIMIT_REACHED')
-            if conn.execute('SELECT 1 FROM gemini_keys WHERE fingerprint=?', (digest,)).fetchone():
+            if conn.execute(f'SELECT 1 FROM {self.key_table} WHERE fingerprint=?', (digest,)).fetchone():
                 raise ValueError('KEY_DUPLICATE')
-            conn.execute('INSERT INTO gemini_keys(id,label,secret_enc,fingerprint,last4,enabled,verified,created_at,actor) VALUES(?,?,?,?,?,?,?,?,?)',
+            conn.execute(f'INSERT INTO {self.key_table}(id,label,secret_enc,fingerprint,last4,enabled,verified,created_at,actor) VALUES(?,?,?,?,?,?,?,?,?)',
                          (ident, label.strip(), self._cipher.encrypt(key.encode('utf-8')).decode('ascii'), digest,
                           key[-4:], 1, int(bool(verified)), utc_now(), str(actor)))
         return self._item(ident)
@@ -110,7 +114,7 @@ class KeyStore:
     def list(self) -> List[dict]:
         """What the admin page may see. `readable` is False when the secret changed and the key can no longer be decrypted."""
         with self.metrics.connect() as conn:
-            rows = conn.execute('SELECT * FROM gemini_keys ORDER BY created_at,id').fetchall()
+            rows = conn.execute(f'SELECT * FROM {self.key_table} ORDER BY created_at,id').fetchall()
         return [{'id': r['id'], 'label': r['label'], 'last4': r['last4'], 'enabled': bool(r['enabled']),
                  'verified': bool(r['verified']), 'created_at': r['created_at'], 'actor': r['actor'],
                  'readable': self._decrypt(r['secret_enc']) is not None} for r in rows]
@@ -126,38 +130,38 @@ class KeyStore:
     def secret(self, ident) -> Optional[str]:
         """The clear key, only for a connectivity test inside the backend. Never send it anywhere else."""
         with self.metrics.connect() as conn:
-            row = conn.execute('SELECT secret_enc FROM gemini_keys WHERE id=?', (ident,)).fetchone()
+            row = conn.execute(f'SELECT secret_enc FROM {self.key_table} WHERE id=?', (ident,)).fetchone()
         return self._decrypt(row['secret_enc']) if row else None
 
     def set_enabled(self, ident, enabled):
         with self.metrics.connect() as conn:
-            done = conn.execute('UPDATE gemini_keys SET enabled=? WHERE id=?', (int(bool(enabled)), ident)).rowcount
+            done = conn.execute(f'UPDATE {self.key_table} SET enabled=? WHERE id=?', (int(bool(enabled)), ident)).rowcount
         if not done:
             raise ValueError('KEY_NOT_FOUND')
         return self._item(ident)
 
     def mark_verified(self, ident, verified=True):
         with self.metrics.connect() as conn:
-            conn.execute('UPDATE gemini_keys SET verified=? WHERE id=?', (int(bool(verified)), ident))
+            conn.execute(f'UPDATE {self.key_table} SET verified=? WHERE id=?', (int(bool(verified)), ident))
 
     def delete(self, ident):
         with self.metrics.connect() as conn:
-            row = conn.execute('SELECT label FROM gemini_keys WHERE id=?', (ident,)).fetchone()
+            row = conn.execute(f'SELECT label FROM {self.key_table} WHERE id=?', (ident,)).fetchone()
             if not row:
                 raise ValueError('KEY_NOT_FOUND')
-            conn.execute('DELETE FROM gemini_keys WHERE id=?', (ident,))
+            conn.execute(f'DELETE FROM {self.key_table} WHERE id=?', (ident,))
         return row['label']
 
     def fingerprints(self):
         with self.metrics.connect() as conn:
-            return {r[0] for r in conn.execute('SELECT fingerprint FROM gemini_keys')}
+            return {r[0] for r in conn.execute(f'SELECT fingerprint FROM {self.key_table}')}
 
     def active_keys(self) -> Tuple[List[str], List[dict]]:
         """Decrypted enabled keys with their metadata, for the key pool only."""
         if self._cipher is None:
             return [], []
         with self.metrics.connect() as conn:
-            rows = conn.execute('SELECT * FROM gemini_keys WHERE enabled=1 ORDER BY created_at,id').fetchall()
+            rows = conn.execute(f'SELECT * FROM {self.key_table} WHERE enabled=1 ORDER BY created_at,id').fetchall()
         keys, meta = [], []
         for row in rows:
             key = self._decrypt(row['secret_enc'])
@@ -180,7 +184,7 @@ class CachedKeys:
             store_keys, store_meta = self.store.active_keys() if self.store else ([], [])
             switched_off = self.store.disabled_env() if hasattr(self.store, 'disabled_env') else set()
             env = [k for k in self.env_keys if fingerprint(k) not in switched_off]
-            if not env and not store_keys:
+            if not env and not store_keys and getattr(self.store, 'provider', 'gemini') == 'gemini':
                 env = list(self.env_keys)            # never leave the chat without a key, whatever was switched off
             keys = env + [k for k in store_keys if k not in env]
             meta = [{'label': None, 'source': 'env', 'id': env_key_id(k)} for k in env] + \

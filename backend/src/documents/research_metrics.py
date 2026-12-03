@@ -181,7 +181,7 @@ class ResearchMetrics:
         return {'status':'available','date':at.date().isoformat(),'timezone':'Asia/Ho_Chi_Minh',
                 'tracking_started_at':tracking,'total':sum(counts.values()),'outcomes':counts,
                 'input_tokens':usage[0],'output_tokens':usage[1],'total_tokens':usage[2],
-                'unknown_calls':usage[3], 'models':models, 'scope':'LIVE_WEB_CHAT_GEMINI_GENERATION',
+                'unknown_calls':usage[3], 'models':models, 'scope':'LIVE_WEB_CHAT_PROVIDER_GENERATION',
                 'recent':self.list(limit=5)['items'], 'pipeline':self.rollup(start,end)}
 
     def rollup(self, start, end):

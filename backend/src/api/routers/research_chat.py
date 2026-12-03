@@ -69,6 +69,12 @@ def get_store() -> PostgresSessionStore:
             provider = GeminiProvider(limits, api_keys=start_keys, key_source=key_source, free_tier_confirmed=True)
             set_active(provider.pool)
             set_key_source(key_source)
+        from ...b1_answering.providers.openai import OpenAIProvider
+        from ...b1_answering.providers.failover import FailoverProvider
+        fallback_source = CachedKeys([], KeyStore(settings.admin_ingestion_directory,
+                                      settings.gemini_keys_secret.get_secret_value(), provider='openai'))
+        fallback = OpenAIProvider(limits, key_source=fallback_source, model=settings.openai_model)
+        provider = FailoverProvider(provider, fallback, primary_timeout=settings.gemini_failover_timeout_seconds)
         retriever = DenseEvidenceRetriever(get_pool(), get_embedding_service(),
                                    corpus_version_id=settings.research_corpus_version_id,
                                    model_ref=settings.embedding_model_ref,
