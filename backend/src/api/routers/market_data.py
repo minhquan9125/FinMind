@@ -2,7 +2,6 @@
 
 import hashlib
 import json
-import logging
 import re
 from datetime import date
 from typing import Any
@@ -14,7 +13,7 @@ from pydantic import BaseModel, Field
 
 from ...auth.authorization import READ_ROLES, require_roles, WRITE_ROLES
 from ...core.db import get_pool
-from ...market_data import price_application
+from ...market_data import news_application, price_application
 from ...market_data.analysis_queries import get_price_analysis, get_price_trend
 from ...market_data.repository import FileMarketDataRepository
 from ...market_data.live import BusyError, stock_symbol
@@ -193,30 +192,19 @@ def get_index_history(symbol: str, request: Request, cached: bool=False,
 
 
 def get_db_news():
-    from ...market_data.db_news import recent_db_news
-    return lambda limit: recent_db_news(get_pool(), limit)
+    return lambda limit: news_application.read_database_news(get_pool(), limit)
 
 
 @router.get("/news")
 async def get_market_news(request: Request, limit: int = Query(10, ge=1, le=50),
                           repository: FileMarketDataRepository = Depends(get_market_data_repository),
                           db_news=Depends(get_db_news)) -> dict:
-    from starlette.concurrency import run_in_threadpool
     try:
-        result=await run_in_threadpool(repository.get_news, None, limit)
-        root=getattr(request.app.state,'admin_news_queue_root',None)
-        if not result.get('articles') and root:
-            from ...market_data.admin_news import published_admin_news
-            result={**result,'articles':await run_in_threadpool(published_admin_news, root, limit)}
-    except (OSError, ValueError, TypeError) as exc:
-        raise HTTPException(status_code=503, detail="Không đọc được tin thị trường đã lưu.") from exc
-    if not result.get('articles'):
-        # A machine without a local news feed still shows the news already ingested into the database.
-        try:
-            result={**result,'articles':await db_news(limit)}
-        except (RuntimeError, OSError, TimeoutError, asyncpg.PostgresError):
-            pass  # no database: keep the honest empty list rather than failing the whole panel
-    return result
+        return await news_application.read_market_news(
+            repository, getattr(request.app.state, 'admin_news_queue_root', None), db_news, limit
+        )
+    except news_application.SavedNewsUnavailable as exc:
+        raise HTTPException(status_code=503, detail="Không đọc được tin thị trường đã lưu.") from exc.__cause__
 
 
 @router.get("/companies/{symbol}/news")
@@ -228,16 +216,8 @@ def get_news(
 ) -> dict:
     code = normalize_symbol(symbol)
     try:
-        result = repository.get_news(code, limit)
-    except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
-        raise HTTPException(status_code=503, detail="Không đọc được tin FireAnt đã lưu.") from exc
-    root = getattr(request.app.state, 'admin_news_queue_root', None)
-    if not root:
-        return result
-    from ...market_data.admin_news import merge_by_date, published_admin_news
-    try:
-        indexed = published_admin_news(root, limit, code)
-    except Exception:  # the locally saved news stays available without the admin store
-        logging.getLogger('uvicorn.error').warning('company_admin_news_unavailable')
-        return result
-    return {**result, 'articles': merge_by_date(result.get('articles', []), indexed)[:limit]}
+        return news_application.read_company_news(
+            repository, getattr(request.app.state, 'admin_news_queue_root', None), code, limit
+        )
+    except news_application.SavedNewsUnavailable as exc:
+        raise HTTPException(status_code=503, detail="Không đọc được tin FireAnt đã lưu.") from exc.__cause__

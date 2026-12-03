@@ -14,6 +14,8 @@ import re
 
 from fastapi import APIRouter, HTTPException, Depends
 from ...graph.registry import registry_tickers as _registry_tickers
+from ...retrieval_orchestration.hybrid_router import routing_application
+from ...retrieval_orchestration.hybrid_router.routing_application import serving_corpus as _serving_corpus
 from ...auth.authorization import bearer, current_principal, READ_ROLES
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -99,61 +101,10 @@ def get_router_engine() -> DecisionEngine:
     return DecisionEngine(predictor, threshold=predictor.threshold)
 
 
-def _serving_corpus(settings):
-    """Use the same published corpus pointer as the authenticated chat."""
-    configured = getattr(settings, 'research_corpus_version_id', None)
-    if not configured:
-        return None
-    directory = getattr(settings, 'admin_ingestion_directory', None)
-    if not directory:
-        return configured
-    from ...documents.admin_ingestion import Queue
-    return Queue(directory).serving_corpus(configured)
-
-
 async def _coverage_periods(task):
-    """Read real indexed reporting periods from the configured frozen corpus."""
     from ...core.db import get_pool
-    settings = get_settings()
-    index_id = getattr(settings, "hybrid_router_index_id", None) or None
-    corpus_id = _serving_corpus(settings)
-    if corpus_id:
-        index_id = None  # the serving corpus identifies its own active index
-    if not corpus_id or not task.params.get("companies"):
-        return []
-    async with get_pool().acquire() as conn:
-        async with conn.transaction(readonly=True, isolation="repeatable_read"):
-            rows = await conn.fetch("""
-                SELECT DISTINCT CASE WHEN d.doc_type='ANNUAL_REPORT'
-                  THEN coalesce(p.period_code,t.locator_json->>'period_code',substring(d.title from '((19|20)[0-9]{2})$'))
-                  ELSE coalesce(p.period_code,t.locator_json->>'period_code') END AS period
-                FROM public.text_chunks t
-                JOIN public.documents d USING(document_id)
-                JOIN public.index_versions i USING(index_version_id)
-                JOIN public.corpus_versions cv ON cv.index_version_id=i.index_version_id
-                JOIN public.corpus_documents cd ON cd.corpus_version_id=cv.corpus_version_id
-                  AND cd.document_id=d.document_id AND cd.document_hash=d.sha256
-                LEFT JOIN public.companies c USING(company_id)
-                LEFT JOIN public.reporting_periods p USING(period_id)
-                WHERE ($1::uuid IS NULL OR i.index_version_id=$1::uuid) AND cv.corpus_version_id=$2::uuid
-                  AND i.status='ACTIVE' AND cv.status='FROZEN' AND t.superseded_at IS NULL
-                  AND coalesce(c.symbol,t.locator_json->>'symbol')=ANY($3::text[])
-                  AND d.doc_type=ANY($4::text[])
-            """, index_id, corpus_id, task.params["companies"],
-                [task.params.get("doc_type") or ("ANNUAL_REPORT" if task.adapter == "GRAPH" else "FINANCIAL_STATEMENT")])
-    periods = set()
-    requested = (task.params.get("periods") or [""])[0]
-    for row in rows:
-        raw = row["period"] or ""
-        raw = re.sub(r"-YEAR$", "", raw)
-        if not re.fullmatch(r"\d{4}(?:-Q[1-4])?", raw):
-            continue
-        if requested.startswith("LATEST_YEAR-Q") and not raw.endswith(requested[-3:]):
-            continue
-        if requested not in {"LATEST_AVAILABLE_PERIOD", "LATEST_PUBLISHED_PERIOD"} and not requested.startswith("LATEST_YEAR-Q"):
-            continue
-        periods.add(raw)
-    return [max(periods, key=lambda p: (int(p[:4]), int(p[-1]) if "-Q" in p else 4, "-Q" not in p))] if periods else []
+
+    return await routing_application.coverage_periods(task, get_settings(), get_pool)
 
 
 def _with_coverage(engine, event_loop):
@@ -184,13 +135,9 @@ def _build_live_content_adapter(event_loop, corpus_id=None) -> LiveContentAdapte
         index_id = None if corpus_version_id else settings.hybrid_router_index_id
         if not index_id and corpus_version_id:
             from ...core.db import get_pool
-            async def corpus_index():
-                async with get_pool().acquire() as conn:
-                    return await conn.fetchval("""SELECT cv.index_version_id::text
-                        FROM corpus_versions cv JOIN index_versions i USING(index_version_id)
-                        WHERE cv.corpus_version_id=$1::uuid AND cv.status='FROZEN' AND i.status='ACTIVE'""",
-                        corpus_version_id)
-            future = asyncio.run_coroutine_threadsafe(corpus_index(), event_loop)
+            future = asyncio.run_coroutine_threadsafe(
+                routing_application.resolve_corpus_index(corpus_version_id, get_pool), event_loop
+            )
             try:
                 index_id = future.result(timeout=15)
             except Exception:

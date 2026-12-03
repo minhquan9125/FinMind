@@ -14,6 +14,7 @@ from ...auth.authorization import require_roles
 from ...core.config import get_settings
 from ..dependencies import create_ingestion_queue
 from ...documents import admin_application as workflows
+from ...documents import admin_key_application as key_workflows
 
 access = require_roles('ADMINISTRATOR')
 router = APIRouter(prefix='/api/v1/admin/ingestion', tags=['admin-ingestion'], dependencies=[Depends(access)])
@@ -112,20 +113,12 @@ class BudgetConfig(BaseModel):
 
 @router.get('/budget')
 async def budget():
-    from ...documents.api_budget import ApiBudget
-    return await run_in_threadpool(lambda:ApiBudget(get_settings().admin_ingestion_directory).snapshot())
+    return await _execute_workflow(workflows.budget, get_settings)
 
 
 @router.put('/budget')
 async def configure_budget(payload: BudgetConfig,principal=Depends(access)):
-    from ...documents.api_budget import ApiBudget
-    def save():
-        cfg=payload.model_dump(mode='json',exclude={'reason','expected_version'})
-        store=ApiBudget(get_settings().admin_ingestion_directory)
-        version=operation(lambda:store.save(cfg,str(principal.user_id),payload.reason.strip(),str(payload.expected_version) if payload.expected_version else None))
-        workflows.audit_operator_action(queue, str(principal.user_id),'BUDGET_CONFIG',version)
-        return store.snapshot()
-    return await run_in_threadpool(save)
+    return await _execute_workflow(workflows.configure_budget, payload, principal.user_id, queue, get_settings)
 
 
 @router.get('/traces')
@@ -133,18 +126,12 @@ async def traces(offset: int=Query(0,ge=0),limit: int=Query(30,ge=1,le=100),
     outcome: Literal['SUCCESS','ERROR','INSUFFICIENT_EVIDENCE','CLARIFICATION','OTHER'] | None=None,
     company: str | None=Query(None,pattern=r'^[A-Z0-9]{1,15}$'),day: date | None=None,
     user_id: uuid.UUID | None=None,conversation_id: uuid.UUID | None=None):
-    from ...documents.research_metrics import ResearchMetrics
-    return await run_in_threadpool(lambda:ResearchMetrics(get_settings().admin_ingestion_directory).list(
-        offset,limit,outcome_filter=outcome,company=company,day=day.isoformat() if day else None,
-        user_id=user_id,conversation_id=conversation_id))
+    return await _execute_workflow(workflows.traces, get_settings, offset, limit, outcome, company, day, user_id, conversation_id)
 
 
 @router.get('/traces/{trace_id}')
 async def trace_detail(trace_id: uuid.UUID):
-    from ...documents.research_metrics import ResearchMetrics
-    item=await run_in_threadpool(lambda:ResearchMetrics(get_settings().admin_ingestion_directory).detail(str(trace_id)))
-    if not item:raise HTTPException(404,detail='TRACE_NOT_FOUND')
-    return item
+    return await _execute_workflow(workflows.trace_detail, get_settings, trace_id)
 
 
 class Review(BaseModel):
@@ -186,114 +173,29 @@ async def crawl(tasks: BackgroundTasks, principal=Depends(access),
 @router.get('/corpus')
 async def corpus_versions():
     """Read-only list of corpus versions in the shared DB and which one chat is serving."""
-    from ...core.db import get_pool
-    from ...documents.admin_corpus import list_versions
-    settings = get_settings()
-    serving = await run_in_threadpool(workflows.serving_corpus_id, queue, settings.research_corpus_version_id)
-    try:
-        async with get_pool().acquire() as conn:
-            return await list_versions(conn, serving)
-    except Exception:
-        raise HTTPException(503, detail='CORPUS_UNAVAILABLE') from None
+    return await _execute_workflow(workflows.corpus_versions, get_settings, queue)
 
 
 @router.get('/corpus/{corpus_id}/documents')
 async def corpus_documents(corpus_id: uuid.UUID, offset: int = Query(0, ge=0), limit: int = Query(30, ge=1, le=100),
                            doc_type: str | None = Query(None, pattern='^[A-Z_]{1,40}$')):
-    from ...core.db import get_pool
-    from ...documents.admin_corpus import list_documents
-    try:
-        async with get_pool().acquire() as conn:
-            page = await list_documents(conn, corpus_id, offset=offset, limit=limit, doc_type=doc_type)
-    except Exception:
-        raise HTTPException(503, detail='CORPUS_UNAVAILABLE') from None
-    if page is None:
-        raise HTTPException(404, detail='CORPUS_NOT_FOUND')
-    return page
-
-
-def _corpus_action_error(exc):
-    code = str(exc)
-    raise HTTPException(404 if code == 'CORPUS_NOT_FOUND' else 409, detail=code) from None
+    return await _execute_workflow(workflows.corpus_documents, corpus_id, offset, limit, doc_type)
 
 
 @router.post('/corpus/{corpus_id}/serve')
 async def serve_corpus(corpus_id: uuid.UUID, principal=Depends(access)):
     """Switch Chat to an existing frozen corpus. Only moves the serving pointer; nothing is rewritten."""
-    from ...core.db import get_pool
-    from ...documents.admin_corpus import CorpusActionError, switch_serving
-    settings = get_settings()
-    async def publish(cid, index_id, actor):
-        # Share the choice with the other machines; the local switch has already happened.
-        from ...documents.admin_news_index import connect_writer
-        from ...documents.shared_serving import best_effort_publish
-        if not settings.admin_ingest_database_url: return False
-        try:
-            writer = await connect_writer(settings)
-        except Exception:
-            return False
-        try:
-            return await best_effort_publish(writer, cid, index_id, actor)
-        finally:
-            await writer.close()
-    try:
-        async with get_pool().acquire() as conn:
-            return await switch_serving(conn, queue(), corpus_id, settings.research_corpus_version_id, str(principal.user_id), publish)
-    except CorpusActionError as exc:
-        _corpus_action_error(exc)
-    except Exception:
-        raise HTTPException(503, detail='CORPUS_UNAVAILABLE') from None
-
-
-async def _archive(corpus_id, principal, archived):
-    from ...documents.admin_corpus import CorpusActionError, set_archived
-    from ...documents.admin_news_index import connect_writer
-    settings = get_settings()
-    if not settings.admin_ingest_database_url:
-        raise HTTPException(503, detail='ADMIN_INGEST_DATABASE_URL_REQUIRED')
-    try:
-        writer = await connect_writer(settings)
-        try:
-            return await set_archived(writer, queue(), corpus_id, archived, settings.research_corpus_version_id, str(principal.user_id))
-        finally:
-            await writer.close()
-    except CorpusActionError as exc:
-        _corpus_action_error(exc)
-    except Exception:
-        raise HTTPException(503, detail='CORPUS_UNAVAILABLE') from None
+    return await _execute_workflow(workflows.serve_corpus, corpus_id, principal.user_id, get_settings, queue)
 
 
 @router.post('/corpus/{corpus_id}/archive')
 async def archive_corpus(corpus_id: uuid.UUID, principal=Depends(access)):
-    return await _archive(corpus_id, principal, True)
+    return await _execute_workflow(workflows.set_corpus_archive, corpus_id, principal.user_id, True, get_settings, queue)
 
 
 @router.post('/corpus/{corpus_id}/restore')
 async def restore_corpus(corpus_id: uuid.UUID, principal=Depends(access)):
-    return await _archive(corpus_id, principal, False)
-
-
-def _key_store():
-    from ...b1_answering.providers.key_store import KeyStore
-    settings = get_settings()
-    return KeyStore(settings.admin_ingestion_directory, settings.gemini_keys_secret.get_secret_value())
-
-
-def _env_keys():
-    from ...b1_answering.providers.key_pool import parse_keys
-    settings = get_settings()
-    return parse_keys(settings.gemini_api_key.get_secret_value(), settings.gemini_api_keys.get_secret_value())
-
-
-def _env_key_fingerprints():
-    from ...b1_answering.providers.key_store import fingerprint
-    return {fingerprint(k) for k in _env_keys()}
-
-
-def _key_error(exc):
-    code = str(exc)
-    status = {'KEY_NOT_FOUND': 404, 'KEY_STORE_DISABLED': 503}.get(code, 422 if code in ('KEY_FORMAT_INVALID', 'KEY_LABEL_INVALID') else 409)
-    raise HTTPException(status, detail=code) from None
+    return await _execute_workflow(workflows.set_corpus_archive, corpus_id, principal.user_id, False, get_settings, queue)
 
 
 async def _json_body(request: Request):
@@ -307,120 +209,38 @@ async def _json_body(request: Request):
     return data
 
 
-def _key_view():
-    from ...b1_answering.providers.key_pool import active_status
-    from ...b1_answering.providers.key_store import MAX_KEYS, env_key_id, fingerprint
-    store = _key_store()
-    switched_off = store.disabled_env()
-    # Keys in .env, including the ones switched off (those are no longer in the rotation list).
-    env = [{'id': env_key_id(k), 'position': number, 'last4': k[-4:], 'enabled': fingerprint(k) not in switched_off}
-           for number, k in enumerate(_env_keys(), 1)]
-    return {**active_status(), 'env': env, 'managed': store.list() if store.usable else [],
-            'store': {'usable': store.usable, 'limit': MAX_KEYS}}
-
-
 @router.get('/gemini-keys')
 async def gemini_keys():
     """Key rotation state and the keys managed on the admin page. Never returns a key."""
-    return await run_in_threadpool(_key_view)
+    return await _execute_workflow(key_workflows.gemini_keys, get_settings)
 
 
 @router.post('/gemini-keys', status_code=201)
 async def add_gemini_key(request: Request, principal=Depends(access)):
     """Add a key. It is checked with Google first (no content is generated), then stored encrypted."""
-    from ...b1_answering.providers.gemini import probe_key
-    from ...b1_answering.providers.key_pool import active_status
-    from ...b1_answering.providers.key_store import LABEL_FORMAT, refresh_active_source, validate_key
-    data = await _json_body(request)
-    label, key = data.get('label'), data.get('key')
-    store = _key_store()
-    try:
-        if not store.usable: raise ValueError('KEY_STORE_DISABLED')
-        validate_key(key)
-        if not isinstance(label, str) or not LABEL_FORMAT.fullmatch(label.strip()): raise ValueError('KEY_LABEL_INVALID')
-    except ValueError as exc:
-        _key_error(exc)
-    outcome = await probe_key(key.strip())
-    if outcome == 'INVALID':
-        raise HTTPException(409, detail='KEY_REJECTED')
-    try:
-        item = await run_in_threadpool(lambda: store.add(label, key, str(principal.user_id),
-                                                        verified=outcome in ('OK', 'QUOTA'), extra_fingerprints=_env_key_fingerprints()))
-    except ValueError as exc:
-        _key_error(exc)
-    workflows.audit_operator_action(queue, str(principal.user_id), 'GEMINI_KEY_ADD', item['label'])
-    refresh_active_source()
-    return {'item': item, 'verification': outcome, 'restart_needed': not active_status()['configured']}
+    return await _execute_workflow(key_workflows.add_gemini_key, await _json_body(request), principal.user_id, get_settings, queue)
 
 
 @router.post('/gemini-keys/{key_id}/test')
 async def test_gemini_key(key_id: uuid.UUID):
     """Ask Google whether a stored key still works. Reads the key inside the backend only."""
-    from ...b1_answering.providers.gemini import probe_key
-    store = _key_store()
-    secret = await run_in_threadpool(lambda: store.secret(str(key_id)))
-    if secret is None:
-        raise HTTPException(404, detail='KEY_NOT_FOUND')
-    outcome = await probe_key(secret)
-    await run_in_threadpool(lambda: store.mark_verified(str(key_id), outcome in ('OK', 'QUOTA')))
-    return {'result': outcome}
+    return await _execute_workflow(key_workflows.test_gemini_key, key_id, get_settings)
 
 
 @router.patch('/gemini-keys/env/{env_id}')
 async def toggle_env_gemini_key(env_id: str, request: Request, principal=Depends(access)):
     """Switch a key from backend/.env off or on without editing the file. The last working key cannot be switched off."""
-    from ...b1_answering.providers.key_store import env_key_id, fingerprint, refresh_active_source
-    data = await _json_body(request)
-    if not isinstance(data.get('enabled'), bool):
-        raise HTTPException(422, detail='KEY_BODY_INVALID')
-    keys = _env_keys()
-    target = next((k for k in keys if env_key_id(k) == env_id), None)
-    if target is None:
-        raise HTTPException(404, detail='KEY_NOT_FOUND')
-    store = _key_store()
-
-    def change():
-        if not data['enabled']:
-            switched_off = store.disabled_env()
-            others = [k for k in keys if k != target and fingerprint(k) not in switched_off]
-            if not others and not (store.active_keys()[0] if store.usable else []):
-                raise ValueError('KEY_LAST_ACTIVE')
-        store.set_env_enabled(fingerprint(target), data['enabled'], str(principal.user_id))
-    try:
-        await run_in_threadpool(change)
-    except ValueError as exc:
-        _key_error(exc)
-    workflows.audit_operator_action(queue, str(principal.user_id), 'GEMINI_ENV_KEY_ENABLE' if data['enabled'] else 'GEMINI_ENV_KEY_DISABLE',
-                  f'.env …{target[-4:]}')
-    refresh_active_source()
-    return {'item': {'id': env_id, 'enabled': data['enabled']}}
+    return await _execute_workflow(key_workflows.toggle_env_gemini_key, env_id, await _json_body(request), principal.user_id, get_settings, queue)
 
 
 @router.patch('/gemini-keys/{key_id}')
 async def toggle_gemini_key(key_id: uuid.UUID, request: Request, principal=Depends(access)):
-    from ...b1_answering.providers.key_store import refresh_active_source
-    data = await _json_body(request)
-    if not isinstance(data.get('enabled'), bool):
-        raise HTTPException(422, detail='KEY_BODY_INVALID')
-    try:
-        item = await run_in_threadpool(lambda: _key_store().set_enabled(str(key_id), data['enabled']))
-    except ValueError as exc:
-        _key_error(exc)
-    workflows.audit_operator_action(queue, str(principal.user_id), 'GEMINI_KEY_ENABLE' if data['enabled'] else 'GEMINI_KEY_DISABLE', item['label'])
-    refresh_active_source()
-    return {'item': item}
+    return await _execute_workflow(key_workflows.toggle_gemini_key, key_id, await _json_body(request), principal.user_id, get_settings, queue)
 
 
 @router.delete('/gemini-keys/{key_id}')
 async def delete_gemini_key(key_id: uuid.UUID, principal=Depends(access)):
-    from ...b1_answering.providers.key_store import refresh_active_source
-    try:
-        label = await run_in_threadpool(lambda: _key_store().delete(str(key_id)))
-    except ValueError as exc:
-        _key_error(exc)
-    workflows.audit_operator_action(queue, str(principal.user_id), 'GEMINI_KEY_DELETE', label)
-    refresh_active_source()
-    return {'deleted': True}
+    return await _execute_workflow(key_workflows.delete_gemini_key, key_id, principal.user_id, get_settings, queue)
 
 
 class LimitsUpdate(BaseModel):

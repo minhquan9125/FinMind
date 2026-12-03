@@ -66,3 +66,21 @@ def test_admin_users_and_market_price_controllers_delegate_storage():
         assert not any(isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)
                        and isinstance(call.func.value, ast.Name) and call.func.value.id == 'repository'
                        for call in ast.walk(node)), node.name
+
+
+def test_hybrid_router_delegates_corpus_reads():
+    path = SRC / 'api/routers/hybrid_router.py'
+    tree = ast.parse(path.read_text(encoding='utf-8'))
+    assert 'Queue' not in set(_imports('api/routers/hybrid_router.py'))
+    assert not any(isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                   and node.func.attr in {'fetch', 'fetchval'} for node in ast.walk(tree))
+
+
+def test_admin_and_market_routes_leave_source_policy_in_use_cases():
+    admin_imports = set(_imports('api/routers/admin_ingestion.py'))
+    assert not admin_imports & {'KeyStore', 'ApiBudget', 'list_versions', 'list_documents', 'switch_serving'}
+    market = ast.parse((SRC / 'api/routers/market_data.py').read_text(encoding='utf-8'))
+    for node in market.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name in {'get_market_news', 'get_news'}:
+            assert not any(isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)
+                           and call.func.attr == 'get_news' for call in ast.walk(node)), node.name

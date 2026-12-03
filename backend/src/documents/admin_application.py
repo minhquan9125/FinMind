@@ -229,3 +229,109 @@ def read_article(queue, article_id):
 
 def audit_operator_action(queue, actor, action, resource):
     queue().audit(actor, action, resource)
+
+
+async def budget(get_settings):
+    from .api_budget import ApiBudget
+    return await asyncio.to_thread(lambda:ApiBudget(get_settings().admin_ingestion_directory).snapshot())
+
+
+async def configure_budget(payload, actor, queue, get_settings):
+    from .api_budget import ApiBudget
+    def save():
+        cfg=payload.model_dump(mode='json',exclude={'reason','expected_version'})
+        store=ApiBudget(get_settings().admin_ingestion_directory)
+        version=_operation(lambda:store.save(cfg,str(actor),payload.reason.strip(),str(payload.expected_version) if payload.expected_version else None))
+        audit_operator_action(queue, str(actor),'BUDGET_CONFIG',version)
+        return store.snapshot()
+    return await asyncio.to_thread(save)
+
+
+async def traces(get_settings, offset, limit, outcome, company, day, user_id, conversation_id):
+    from .research_metrics import ResearchMetrics
+    return await asyncio.to_thread(lambda:ResearchMetrics(get_settings().admin_ingestion_directory).list(
+        offset,limit,outcome_filter=outcome,company=company,day=day.isoformat() if day else None,
+        user_id=user_id,conversation_id=conversation_id))
+
+
+async def trace_detail(get_settings, trace_id):
+    from .research_metrics import ResearchMetrics
+    item=await asyncio.to_thread(lambda:ResearchMetrics(get_settings().admin_ingestion_directory).detail(str(trace_id)))
+    if not item:raise AdminFailure(404,detail='TRACE_NOT_FOUND')
+    return item
+
+
+async def corpus_versions(get_settings, queue):
+    """Read-only list of corpus versions in the shared DB and which one chat is serving."""
+    from ..core.db import get_pool
+    from .admin_corpus import list_versions
+    settings = get_settings()
+    serving = await asyncio.to_thread(serving_corpus_id, queue, settings.research_corpus_version_id)
+    try:
+        async with get_pool().acquire() as conn:
+            return await list_versions(conn, serving)
+    except Exception:
+        raise AdminFailure(503, detail='CORPUS_UNAVAILABLE') from None
+
+
+async def corpus_documents(corpus_id, offset, limit, doc_type):
+    from ..core.db import get_pool
+    from .admin_corpus import list_documents
+    try:
+        async with get_pool().acquire() as conn:
+            page = await list_documents(conn, corpus_id, offset=offset, limit=limit, doc_type=doc_type)
+    except Exception:
+        raise AdminFailure(503, detail='CORPUS_UNAVAILABLE') from None
+    if page is None:
+        raise AdminFailure(404, detail='CORPUS_NOT_FOUND')
+    return page
+
+
+def _corpus_action_error(exc):
+    code = str(exc)
+    raise AdminFailure(404 if code == 'CORPUS_NOT_FOUND' else 409, detail=code) from None
+
+
+async def serve_corpus(corpus_id, actor, get_settings, queue):
+    """Switch Chat to an existing frozen corpus. Only moves the serving pointer; nothing is rewritten."""
+    from ..core.db import get_pool
+    from .admin_corpus import CorpusActionError, switch_serving
+    settings = get_settings()
+    async def publish(cid, index_id, actor):
+        # Share the choice with the other machines; the local switch has already happened.
+        from .admin_news_index import connect_writer
+        from .shared_serving import best_effort_publish
+        if not settings.admin_ingest_database_url: return False
+        try:
+            writer = await connect_writer(settings)
+        except Exception:
+            return False
+        try:
+            return await best_effort_publish(writer, cid, index_id, actor)
+        finally:
+            await writer.close()
+    try:
+        async with get_pool().acquire() as conn:
+            return await switch_serving(conn, queue(), corpus_id, settings.research_corpus_version_id, str(actor), publish)
+    except CorpusActionError as exc:
+        _corpus_action_error(exc)
+    except Exception:
+        raise AdminFailure(503, detail='CORPUS_UNAVAILABLE') from None
+
+
+async def set_corpus_archive(corpus_id, actor, archived, get_settings, queue):
+    from .admin_corpus import CorpusActionError, set_archived
+    from .admin_news_index import connect_writer
+    settings = get_settings()
+    if not settings.admin_ingest_database_url:
+        raise AdminFailure(503, detail='ADMIN_INGEST_DATABASE_URL_REQUIRED')
+    try:
+        writer = await connect_writer(settings)
+        try:
+            return await set_archived(writer, queue(), corpus_id, archived, settings.research_corpus_version_id, str(actor))
+        finally:
+            await writer.close()
+    except CorpusActionError as exc:
+        _corpus_action_error(exc)
+    except Exception:
+        raise AdminFailure(503, detail='CORPUS_UNAVAILABLE') from None
