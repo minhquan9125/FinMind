@@ -18,6 +18,7 @@ import asyncio
 from .admin_ingestion import auto_review_reasons, crawl_job
 from .admin_news_index import build, index_job
 from .job_recovery import job_worker
+from .job_errors import failure_fields
 
 OCR_HOLDS = {'OCR_REQUIRED', 'ATTACHMENT_TEXT_REQUIRED'}
 ACTOR = 'scheduler'
@@ -29,9 +30,9 @@ def build_only_job(queue, ident, settings):
     try:
         asyncio.run(build(queue, ident, settings, publish=False))
     except Exception as exc:
-        code = 'ADMIN_INGEST_DATABASE_URL_REQUIRED' if str(exc) == 'ADMIN_INGEST_DATABASE_URL_REQUIRED' else type(exc).__name__
         if queue.get_job(ident)['status'] != 'INTERRUPTED':
-            queue.update_job(ident, 'FAILED', error=code)
+            phase = queue.get_job(ident)['details'].get('phase') or 'INDEXING'
+            queue.update_job(ident, 'FAILED', **failure_fields(exc, phase, job_id=ident))
 
 
 def _indexable(queue, ids):
@@ -71,9 +72,11 @@ def follow_up(queue, crawl_ident, settings, *, index_fn=index_job, build_fn=buil
                 (index_fn if cfg['auto_activate'] else build_fn)(queue, ident, settings)
                 summary['index_status'] = queue.get_job(ident)['status']
     except ValueError as exc:  # e.g. ANOTHER_JOB_IS_RUNNING: leave everything as it was
-        summary['skipped'] = str(exc)
+        from .job_errors import redact
+        summary['skipped'] = redact(exc)
+        summary.update(failure_fields(exc, summary['stage'], job_id=crawl_ident))
     except Exception as exc:
-        summary['error'] = type(exc).__name__
+        summary.update(failure_fields(exc, summary['stage'], job_id=crawl_ident))
     _record(queue, crawl_ident, summary)
     return summary
 

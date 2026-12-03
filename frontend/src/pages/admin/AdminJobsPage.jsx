@@ -8,6 +8,7 @@ import { hasRunning, jobStatusView, launchErrorMessage, parseUpload } from "./jo
 import { canResume, KIND_LABELS } from "./ingestionPipeline.js";
 import { staleFirst } from "../../shared/api/responseCache.js";
 import { getOperations, localTime, STATE_LABELS } from "./operationsApi.js";
+import JobError from './JobError.jsx';
 
 const LABELS = { PENDING_REVIEW: "Chờ duyệt", QUARANTINED: "Cần kiểm tra", NO_CANDIDATE: "Chưa tìm thấy ứng viên",
   ERROR: "Lỗi xử lý", MISSING_SOURCE: "Thiếu nguồn", UNPROCESSED: "Chưa xử lý" };
@@ -82,7 +83,7 @@ function IngestionJobs() {
           <td className="p-4 font-mono text-xs"><Link className="text-blue-700 hover:underline" to={`${ADMIN_LINKS.ingestion}?workspace=runs`}>{job.id}</Link></td>
           <td className="p-4">{KIND_LABELS[job.kind] || job.kind}</td>
           <td className="p-4"><StatusBadge tone={job.status === "FAILED" ? "error" : ["QUEUED", "RUNNING", "PARTIAL"].includes(job.status) ? "warning" : "neutral"}>{STATE_LABELS[job.status] || job.status}</StatusBadge>
-            {job.details?.error && <span className="ml-2 text-xs text-red-700">{job.details.error}</span>}</td>
+            <JobError details={job.details}/></td>
           <td className="whitespace-nowrap p-4">{localTime(job.created_at)}</td><td className="whitespace-nowrap p-4">{localTime(job.updated_at)}</td>
           <td className="p-4">{canResume(job) && <Button variant="secondary" disabled={busy || active} onClick={() => resume(job)}>Chạy lại</Button>}</td>
         </tr>)}</tbody></table></div>

@@ -156,7 +156,8 @@ def ocr_job(queue, ident):
         queue.update_job(ident, 'COMPLETED', phase='OCR', article_id=revision, completed=count, total=count)
     except Exception as exc:
         if queue.get_job(ident)['status'] != 'INTERRUPTED':
-            queue.update_job(ident, 'FAILED', error=str(exc)[:500])
+            from .job_errors import failure_fields
+            queue.update_job(ident, 'FAILED', **failure_fields(exc, 'OCR', job_id=ident))
 
 
 @job_worker
@@ -183,10 +184,13 @@ def recheck_job(queue, ident):
                     results.append({'source_article_id': aid, 'status': queue.article(aid)['status']})
             except Exception as exc:
                 if queue.get_job(ident)['status'] == 'INTERRUPTED': return
-                errors.append({'article_id': aid, 'error': str(exc)[:500]})
+                from .job_errors import describe_error, redact
+                errors.append({'article_id': aid, 'error': redact(exc),
+                               'error_detail': describe_error(exc, 'SOURCE_EXTRACTION')})
             queue.update_job(ident, 'RUNNING', completed=i + 1, results=results, errors=errors, approved=approved,
                              extracted=sum(r['status'] == 'PENDING' for r in results))
         queue.update_job(ident, 'PARTIAL' if errors else 'COMPLETED', phase='WAITING_REVIEW')
     except Exception as exc:
         if queue.get_job(ident)['status'] != 'INTERRUPTED':
-            queue.update_job(ident, 'FAILED', error=str(exc)[:500])
+            from .job_errors import failure_fields
+            queue.update_job(ident, 'FAILED', **failure_fields(exc, 'OCR', job_id=ident))

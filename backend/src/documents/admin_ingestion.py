@@ -10,6 +10,7 @@ import uuid
 import re
 import unicodedata
 from .job_recovery import job_worker
+from .job_errors import describe_error, failure_fields
 from urllib.parse import urlparse
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
@@ -214,6 +215,7 @@ class Queue:
                 c.execute('INSERT INTO audit(actor,action,resource,at) VALUES(?,?,?,?)',(actor,'RETRY_INDEX',successor,now()))
                 return successor
             data.pop('error',None)
+            data.pop('error_detail',None)
             data.update(phase='PUBLISHING' if data.get('manifest_sha256') else 'CHUNKING',auto_publish=True)
             c.execute("UPDATE jobs SET status='QUEUED',updated_at=?,details=? WHERE id=?",(now(),canonical(data),ident))
             c.execute('INSERT INTO audit(actor,action,resource,at) VALUES(?,?,?,?)',(actor,'RETRY_INDEX',ident,now()))
@@ -228,6 +230,7 @@ class Queue:
                 raise ValueError('JOB_RETRY_NOT_AVAILABLE')
             if c.execute("SELECT 1 FROM jobs WHERE status IN ('QUEUED','RUNNING')").fetchone():raise ValueError('ANOTHER_JOB_IS_RUNNING')
             data=json.loads(row['details']);data.pop('error',None)
+            data.pop('error_detail',None)
             c.execute("UPDATE jobs SET status='QUEUED',updated_at=?,details=? WHERE id=?",(now(),canonical(data),ident))
             c.execute('INSERT INTO audit(actor,action,resource,at) VALUES(?,?,?,?)',(actor,'RETRY_JOB',ident,now()))
         return ident
@@ -272,7 +275,11 @@ class Queue:
             row = c.execute('SELECT details,status FROM jobs WHERE id=?', (ident,)).fetchone()
             if not row: raise ValueError('JOB_NOT_FOUND')
             if row['status'] == 'INTERRUPTED': raise ValueError('JOB_INTERRUPTED')
-            data = json.loads(row[0]); data.update(details)
+            data = json.loads(row[0])
+            if status == 'RUNNING' and row['status'] != 'RUNNING':
+                data.pop('error', None)
+                data.pop('error_detail', None)
+            data.update(details)
             c.execute('UPDATE jobs SET status=?,updated_at=?,details=? WHERE id=?',
                       (status, now(), canonical(data), ident))
 
@@ -527,7 +534,8 @@ def collect_fireant(limit, *, symbols=None, max_pages=5, include_market=True):
             try: candidate = next(stream)
             except StopIteration: continue
             except Exception as exc:
-                errors.append({'provider_id':None,'code':type(exc).__name__,'phase':'LISTING'})
+                errors.append({'provider_id':None,'code':type(exc).__name__,'phase':'LISTING',
+                               'error_detail': describe_error(exc, 'LISTING', provider='fireant')})
                 if len(errors) >= limit: return
                 continue
             streams.append(stream)
@@ -545,17 +553,21 @@ def collect_fireant(limit, *, symbols=None, max_pages=5, include_market=True):
             articles.append({**item, 'source': 'fireant', 'content': plain_text(raw.get('content') or raw.get('originalContent')),
                              'raw': raw, 'crawled_at': now()})
         except Exception as exc:
-            errors.append({'provider_id': candidate['provider_id'], 'code': type(exc).__name__})
+            errors.append({'provider_id': candidate['provider_id'], 'code': type(exc).__name__,
+                           'error_detail': describe_error(exc, 'FETCHING_ARTICLE', provider='fireant')})
     return articles, errors
 
 
 @job_worker
 def crawl_job(queue, ident, collector=None, extractor=None):
+    phase = 'COLLECTING'
     queue.update_job(ident, 'RUNNING', phase='COLLECTING')
     try:
         cfg = {**queue.config(), **queue.get_job(ident)['details'].get('crawl_scope', {})}
         articles, errors = (collector(cfg['limit']) if collector else collect_fireant(cfg['limit'],
             symbols=cfg['symbols'], max_pages=cfg['max_pages'], include_market=cfg['include_market']))
+        phase = 'SAVING_ARTICLES'
+        queue.update_job(ident, 'RUNNING', phase=phase, fetched=len(articles), errors=errors)
         created = 0
         new_ids = set()
         extraction_ids = set()
@@ -576,6 +588,7 @@ def crawl_job(queue, ident, collector=None, extractor=None):
         read_source = extractor or extract_revision
         results = []
         for position, aid in enumerate(sorted(extraction_ids), 1):
+            phase = 'OCR'
             queue.update_job(ident,'RUNNING',phase='OCR',current_article_id=aid,
                              completed=position-1,total=len(extraction_ids))
             new_ids.discard(aid)
@@ -586,13 +599,15 @@ def crawl_job(queue, ident, collector=None, extractor=None):
                 # originals are immutable and marked SUPERSEDED, never approved.
             except Exception as exc:
                 if queue.get_job(ident)['status']=='INTERRUPTED': return
-                errors.append({'article_id':aid,'phase':'SOURCE_EXTRACTION','code':type(exc).__name__})
+                errors.append({'article_id':aid,'phase':'SOURCE_EXTRACTION','code':type(exc).__name__,
+                               'error_detail': describe_error(exc, 'SOURCE_EXTRACTION', provider='fireant')})
                 current=queue.article(aid)
                 if (current['status']=='QUARANTINED' and current['reviews']
                         and current['reviews'][-1]['actor'].startswith('auto:')):
                     queue.review(aid,'QUARANTINED','source-preprocess-v1: Đọc nguồn thất bại: ' + type(exc).__name__,
                                  'auto:crawl:' + ident)
             queue.update_job(ident,'RUNNING',completed=position,total=len(extraction_ids),results=results,errors=errors)
+        phase = 'REVIEWING'
         auto = queue.auto_review('crawl:' + ident, new_ids) if cfg['auto_approve'] else None
         queue.update_job(ident, 'PARTIAL' if errors else 'COMPLETED', phase='WAITING_REVIEW',
                          fetched=len(articles), new_articles=created, duplicates=len(articles)-created, errors=errors,
@@ -600,4 +615,5 @@ def crawl_job(queue, ident, collector=None, extractor=None):
                          scope={k:cfg[k] for k in ('provider','symbols','max_pages','include_market','limit')})
     except Exception as exc:
         if queue.get_job(ident)['status'] != 'INTERRUPTED':
-            queue.update_job(ident, 'FAILED', phase='COLLECTING', error=type(exc).__name__)
+            queue.update_job(ident, 'FAILED', phase=phase,
+                             **failure_fields(exc, phase, job_id=ident, provider='fireant'))
