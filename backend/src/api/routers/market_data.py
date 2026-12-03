@@ -14,7 +14,8 @@ from pydantic import BaseModel, Field
 
 from ...auth.authorization import READ_ROLES, require_roles, WRITE_ROLES
 from ...core.db import get_pool
-from ...market_data.analysis_queries import get_price_analysis, get_price_trend, get_stored_bars
+from ...market_data import price_application
+from ...market_data.analysis_queries import get_price_analysis, get_price_trend
 from ...market_data.repository import FileMarketDataRepository
 from ...market_data.live import BusyError, stock_symbol
 
@@ -35,19 +36,7 @@ def normalize_symbol(symbol: str) -> str:
 
 async def get_stored_ohlcv(symbol: str) -> dict | None:
     """Stored bars the analysis also reads. None (no bars, no database) keeps the crawler file."""
-    try:
-        return await get_stored_bars(get_pool(), symbol.upper())
-    except (RuntimeError, OSError, TimeoutError, asyncpg.PostgresError, asyncpg.InterfaceError):
-        return None
-
-
-class _StoredBars:
-    """Lets the live overlay read stored bars through the repository interface."""
-    def __init__(self, data):
-        self.data = data
-
-    def get_ohlcv(self, symbol, limit):
-        return {**self.data, "bars": self.data["bars"][-limit:]}
+    return await price_application.read_stored_stock_bars(get_pool, symbol)
 
 
 @router.get("/stocks/{symbol}/ohlcv")
@@ -62,11 +51,10 @@ def get_ohlcv(
 ) -> Any:
     try:
         normalized = normalize_symbol(symbol)
-        if stored:
-            repository = _StoredBars(stored)
-        service = getattr(request.app.state, "live", None)
-        result = (service.read(normalized, limit, repository=repository) if service is not None
-                  else repository.get_ohlcv(normalized, limit))
+        result = price_application.read_stock_chart(
+            normalized, limit, stored=stored, repository=repository,
+            live=getattr(request.app.state, "live", None),
+        )
         # Both live quotes and requested limit participate in the HTTP validator.
         version = '"' + hashlib.sha256(json.dumps(result, sort_keys=True, ensure_ascii=False).encode()).hexdigest() + '"'
         if if_none_match == version:
@@ -190,12 +178,12 @@ def refresh_company_news(symbol: str, request: Request) -> dict:
 def get_index_history(symbol: str, request: Request, cached: bool=False,
                       repository: FileMarketDataRepository=Depends(get_market_data_repository)) -> dict:
     try:
-        service=getattr(request.app.state,'live',None)
-        if cached:
-            if service is not None:return service.saved_index_history(symbol.upper())
-            return {**repository.read_index_history(symbol.upper()),'refresh':{'needed':True,'stale':True}}
-        if service is None:raise HTTPException(503,detail='Tự cập nhật giá đang tắt; vẫn có thể xem bản đã lưu.')
-        return service.index_history(symbol.upper())
+        return price_application.read_index_chart(
+            symbol, cached=cached, repository=repository,
+            live=getattr(request.app.state, 'live', None),
+        )
+    except price_application.LivePriceDisabled:
+        raise HTTPException(503,detail='Tự cập nhật giá đang tắt; vẫn có thể xem bản đã lưu.') from None
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
     except BusyError as exc:

@@ -4,7 +4,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from fastapi.testclient import TestClient
 from uuid import uuid4
@@ -37,6 +37,28 @@ class MarketDataApiTests(unittest.TestCase):
         self.tempdir.cleanup()
         self.db_pool.stop()
         self.disabled_live.stop()
+
+    def test_ohlcv_prefers_database_bars_and_falls_back_when_database_is_unavailable(self):
+        write_json(self.root / 'data_pipeline/ScrapersOHLCV/data/stocks/FPT/data.json', {
+            'provenance': {'provider': 'vnstock_kbs'},
+            'bars': [{'symbol': 'FPT', 'trade_date': '2026-10-06', 'close': '60.1'}],
+        })
+        pool = object()
+        stored = {'symbol': 'FPT', 'source': 'database', 'bars': [
+            {'date': '2026-10-05', 'close': '60.3'}, {'date': '2026-10-06', 'close': '60.4'},
+        ]}
+        read = AsyncMock(side_effect=[stored, TimeoutError()])
+        url = '/api/market-data/stocks/fpt/ohlcv?limit=1'
+        with patch('backend.src.api.routers.market_data.get_pool', return_value=pool), \
+             patch('backend.src.market_data.price_application.get_stored_bars', read), TestClient(app) as client:
+            response = client.get(url)
+            assert response.status_code == 200
+            assert response.json() == {**stored, 'bars': stored['bars'][-1:]}
+            fallback = client.get(url)
+            assert fallback.status_code == 200
+            assert fallback.json()['source'] == 'vnstock_kbs'
+            assert fallback.json()['bars'][0]['close'] == '60.1'
+        assert all(call.args == (pool, 'FPT') for call in read.await_args_list)
 
     def test_ohlcv_reads_saved_bars_and_limits_response(self):
         path = self.root / "data_pipeline/ScrapersOHLCV/data/stocks/FPT/data.json"

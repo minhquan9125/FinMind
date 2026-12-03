@@ -53,3 +53,16 @@ def test_watchlist_and_admin_controllers_delegate_store_operations():
         and isinstance(node.value.func, ast.Name) and node.value.func.id == 'queue'
         for node in ast.walk(tree)
     )
+
+
+def test_admin_users_and_market_price_controllers_delegate_storage():
+    assert not {'repository', 'admin_users'} & set(_imports('api/routers/admin_users.py'))
+    market = ast.parse((SRC / 'api/routers/market_data.py').read_text(encoding='utf-8'))
+    for node in market.body:
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        if node.name not in {'get_stored_ohlcv', 'get_ohlcv', 'get_index_history'}:
+            continue
+        assert not any(isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)
+                       and isinstance(call.func.value, ast.Name) and call.func.value.id == 'repository'
+                       for call in ast.walk(node)), node.name

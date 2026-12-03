@@ -11,6 +11,7 @@ import jwt
 from google.auth.transport import requests as google_requests
 from google.oauth2 import id_token
 
+from . import admin_users as account_admin_store
 from . import repository
 from .rate_limiter import login_limiter
 from .schemas import (
@@ -44,6 +45,34 @@ class AuthFailure(Exception):
         self.status_code = status_code
         self.detail = detail
         self.headers = headers
+
+
+async def list_managed_accounts(pool, *, search, offset, limit):
+    return await account_admin_store.list_users(pool, search=search, offset=offset, limit=limit)
+
+
+async def get_managed_account(pool, user_id):
+    account = await account_admin_store.get_user(pool, user_id)
+    if account is None:
+        raise AuthFailure(404, 'USER_NOT_FOUND')
+    return account
+
+
+async def list_managed_account_conversations(pool, user_id, *, offset, limit):
+    await get_managed_account(pool, user_id)
+    return await account_admin_store.conversations(pool, user_id, offset=offset, limit=limit)
+
+
+async def change_managed_account_access(pool, user_id, actor, *, is_active, roles, expected_updated_at, reason):
+    try:
+        return await account_admin_store.update_access(
+            pool, user_id, actor, is_active=is_active, roles=roles,
+            expected_updated_at=expected_updated_at, reason=reason,
+        )
+    except account_admin_store.UserAccessError as exc:
+        code = str(exc)
+        status = {'USER_NOT_FOUND': 404, 'ACTOR_NOT_ADMINISTRATOR': 403}.get(code, 409)
+        raise AuthFailure(status, code) from None
 
 
 async def refresh(payload: RefreshRequest, get_pool, settings):
