@@ -80,3 +80,24 @@ def test_digest_conflict_uses_the_existing_id_not_a_missing_generated_id(tmp_pat
     actual, created = queue.save_article(ident, payload)
     assert actual == 'legacy-id' and not created
     assert queue.article(actual)['payload'] == payload
+
+
+def test_admin_retry_continues_configured_review_index_publish_pipeline(tmp_path, monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+    from uuid import UUID
+    from fastapi import BackgroundTasks
+    from src.api.routers import admin_ingestion as api
+    from src.documents.admin_pipeline import run_full
+    queue = Queue(tmp_path)
+    ident, _ = queue.create_job('CRAWL', 'operator')
+    queue.update_job(ident, 'FAILED', error='ARTICLE_NOT_FOUND')
+    monkeypatch.setattr(api, 'queue', lambda: queue)
+    settings = SimpleNamespace(admin_ingest_database_url='configured')
+    monkeypatch.setattr(api, 'get_settings', lambda: settings)
+    tasks = BackgroundTasks()
+    result = asyncio.run(api.resume_job(UUID(ident), tasks, SimpleNamespace(user_id='operator')))
+    assert result['status'] == 'QUEUED'
+    assert len(tasks.tasks) == 1
+    assert tasks.tasks[0].func is run_full
+    assert tasks.tasks[0].args == (queue, ident, settings)

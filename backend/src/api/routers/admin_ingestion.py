@@ -722,7 +722,10 @@ async def resume_job(job_id: uuid.UUID,tasks: BackgroundTasks,principal=Depends(
     q=queue();ident=operation(lambda:q.resume_job(str(job_id),str(principal.user_id)))
     kind=q.get_job(ident)['kind']
     if kind=='INDEX':tasks.add_task(index_job,q,ident,get_settings())
-    else:tasks.add_task({'CRAWL':crawl_job,'OCR':ocr_job,'RECHECK':recheck_job}[kind],q,ident)
+    elif kind=='CRAWL':
+        from ...documents.admin_pipeline import run_full
+        tasks.add_task(run_full,q,ident,get_settings())
+    else:tasks.add_task({'OCR':ocr_job,'RECHECK':recheck_job}[kind],q,ident)
     return {'job_id':ident,'status':q.get_job(ident)['status']}
 
 
