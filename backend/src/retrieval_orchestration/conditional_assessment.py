@@ -132,12 +132,18 @@ def attach_assessment(result,request):
         else:
             view=f'Chưa đủ cơ sở từ các dữ kiện đã xác minh để kết luận cần bán {symbol}; cần đối chiếu thêm mục tiêu và thời gian nắm giữ.'
     refs=''.join(f' [{citations[eid]}]' for eid in basis if citations[eid] is not None)
-    limitations='Định giá và mức rủi ro phù hợp với bạn chưa được xác định; đánh giá này không bảo đảm lợi nhuận.'
+    limitations=(
+        'Nội dung này chỉ là nhận định dữ kiện có điều kiện, không phải khuyến nghị mua/bán cá nhân hóa hay giá mục tiêu; '
+        'định giá và mức rủi ro phù hợp với bạn chưa được xác định, đánh giá này không bảo đảm lợi nhuận.'
+    )
     if trend and not reviewed:limitations+=' Nguồn dữ liệu xu hướng chưa được xác nhận đã duyệt.'
     followup='Bạn đang cân nhắc ngắn hạn hay dài hạn?' if request['horizon']=='UNSPECIFIED' else ''
     interpretation=dict(kind='CONDITIONAL',policy_version=VERSION,side=request['side'],horizon=request['horizon'],
         text=view,basis_evidence_ids=basis,limitations=[limitations])
     answer['conditional_assessment']=interpretation
+    cautions = answer.setdefault('cautions', [])
+    if 'Không phải khuyến nghị mua/bán cá nhân hóa.' not in cautions:
+        cautions.append('Không phải khuyến nghị mua/bán cá nhân hóa.')
     answer['draft']+='\n\nNhận định có điều kiện:\n'+view+refs+'\n\n'+limitations+(' '+followup if followup else '')
     answer.setdefault('trace',[]).append({'event':'conditional_assessment','policy_version':VERSION,'basis_evidence_ids':basis})
     answer.setdefault('manifest',{})['assessment_policy_version']=VERSION

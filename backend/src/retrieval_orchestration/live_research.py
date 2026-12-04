@@ -26,7 +26,12 @@ from ..b1_answering.evidence.live_contract import reporting_entity_matches
 from ..documents import repository
 from ..documents.chunk_reconstruction import ReconstructionError
 from .retrieval_flow.conversation import _resolve_relative_periods, STOP_WORDS
+from .retrieval_flow.history import VIETNAM
 from .retrieval_flow.intent import _fold, _period, TICKERS
+
+
+def _vn_today() -> date:
+    return datetime.now(VIETNAM).date()
 from .clarifications import apply_clarification, metric_group, resolve_reply
 from .market_dialogue import article_query, calendar_day, news_reference, article_content_request
 from .context_policy import question_context
@@ -429,7 +434,7 @@ def analyze_live(text, context=None, *, today=None):
                         'entity_mentions', 'operation', 'targets', 'route_hint'):
                 scope.pop(key, None)
         decision.update(decision=branch, reason_code=reason, message=message)
-        return apply_clarification(decision, context, today or date.today())
+        return apply_clarification(decision, context, today or _vn_today())
     if norm in ('/moi', '/new'):
         decision['scope'] = {}
         return finish('ASK_CLARIFICATION', 'NEW_CONVERSATION', 'Đã bắt đầu câu hỏi mới. Bạn muốn xem mã, chỉ tiêu hoặc tin tức nào?')
@@ -1368,7 +1373,7 @@ class LiveResearchService:
             choice = apply_clarification({'decision': 'ASK_CLARIFICATION', 'reason_code': 'NO_REFERENCED_EVIDENCE',
                                          'scope': result['scope'],
                                          'message': 'Chưa có câu trả lời có nguồn trong phạm vi hiện tại. Bạn muốn tra cứu chỉ tiêu hoặc tin tức nào?'},
-                                        previous_scope, date.today())
+                                        previous_scope, _vn_today())
             result.update(status=choice['decision'], reason_code=choice['reason_code'], message=choice['message'],
                           clarification_options=choice.get('clarification_options', []))
             result['clarification'] = result['message']
@@ -1480,6 +1485,7 @@ class LiveResearchService:
         # instance or reset it in place: concurrent users would share/reset it.
         # A shallow request worker keeps pooled retrievers/providers reusable,
         # while every route and fallback in this turn receives the same budget.
+        today = today or _vn_today()
         worker = copy.copy(self)
         worker.limits = self._current_limits()
         worker.budget = Budget(worker.limits, daily_budget_gate=self.daily_budget_gate)
@@ -1734,7 +1740,7 @@ class LiveResearchService:
                         )
                         parts_results.append((part, part_res))
                     return merge_compound(parts_results, render_live_response, self.budget.snapshot())
-        context = question_context(question, context, today or date.today())
+        context = question_context(question, context, today or _vn_today())
         interpreted = normalize_user_text(question, context)
         # CONTENT has a source-bound user question, not a metric/role slot.
         # Rebind that question for an explicit company-only continuation.

@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field, field_validator
 from ...auth.service import read_access_token
 from ...auth.authorization import current_principal, Principal
 from ...core.config import get_settings
+from ...retrieval_orchestration.chat_rate_limiter import ChatRateLimitError, chat_user_limiter
 from ...retrieval_orchestration.chat_types import ChatError
 from ...retrieval_orchestration.postgres_sessions import PostgresSessionStore
 
@@ -82,10 +83,17 @@ def get_store() -> PostgresSessionStore:
             set_key_source(key_source)
         from ...b1_answering.providers.openai import OpenAIProvider
         from ...b1_answering.providers.failover import FailoverProvider
+        from ...documents.api_budget import CachedBudgetGate
+        budget_gate = CachedBudgetGate(settings.admin_ingestion_directory)
         fallback_source = CachedKeys([], KeyStore(settings.admin_ingestion_directory,
                                       settings.gemini_keys_secret.get_secret_value(), provider='openai'))
         fallback = OpenAIProvider(limits, key_source=fallback_source, model=settings.openai_model)
-        provider = FailoverProvider(provider, fallback, primary_timeout=settings.gemini_failover_timeout_seconds)
+        provider = FailoverProvider(
+            provider,
+            fallback,
+            primary_timeout=settings.gemini_failover_timeout_seconds,
+            fallback_allowed=lambda: budget_gate.can_use_paid_model(settings.openai_model),
+        )
         retriever = DenseEvidenceRetriever(get_pool(), get_embedding_service(),
                                    corpus_version_id=settings.research_corpus_version_id,
                                    model_ref=settings.embedding_model_ref,
@@ -97,13 +105,12 @@ def get_store() -> PostgresSessionStore:
         routed = WebChatRouter(get_router_engine, Neo4jChatRetriever(retriever, get_graph_reader, get_ticker_map),
                                retriever, timeout=min(settings.research_retrieval_timeout_seconds, 30))
         from ...documents.limit_overrides import BackgroundLimits as CachedLimits
-        from ...documents.api_budget import CachedBudgetGate
         from ...retrieval_orchestration.price_analytics import PriceAnalytics, PriceStore
         from ...market_data.entrade_intraday import get_entrade_intraday_quote
         engine = LiveResearchService(
             retriever,
             provider=provider, limits=limits, limits_source=CachedLimits(settings.admin_ingestion_directory),
-            daily_budget_gate=CachedBudgetGate(settings.admin_ingestion_directory),
+            daily_budget_gate=budget_gate,
             retrieval_timeout=settings.research_retrieval_timeout_seconds,
             market=MarketResearch(FileMarketDataRepository(), services=lambda: (_market_services[0], None),
                                   trend_reader=lambda symbol: get_price_trend(get_pool(), symbol),
@@ -119,7 +126,11 @@ def get_store() -> PostgresSessionStore:
         )
         from ...documents.research_metrics import ObservedResearch, ResearchMetrics
         engine = ObservedResearch(engine, ResearchMetrics(settings.admin_ingestion_directory), background=True)
-    return PostgresSessionStore(get_pool(), engine=engine)
+    return PostgresSessionStore(
+        get_pool(),
+        engine=engine,
+        max_sessions=getattr(settings, "chat_max_sessions_per_user", 200),
+    )
 
 
 def get_owner(
@@ -167,8 +178,14 @@ async def create_session(
     store: PostgresSessionStore = Depends(get_store),
 ) -> dict:
     """Create a new chat session."""
+    settings = get_settings()
     try:
+        chat_user_limiter.check_session_create(
+            owner, max_per_hour=getattr(settings, "chat_session_creates_per_hour", 60)
+        )
         return await store.create(owner)
+    except ChatRateLimitError as e:
+        raise HTTPException(status_code=e.status, detail=e.message, headers={"Retry-After": str(e.retry_after)})
     except ChatError as e:
         raise HTTPException(status_code=e.status, detail=e.message)
     except Exception as exc:
@@ -217,9 +234,18 @@ async def send_message(
     store: PostgresSessionStore = Depends(get_store),
 ) -> dict:
     """Send a message to a chat session."""
+    settings = get_settings()
     try:
         from ..chat_cancellation import while_connected
-        return await while_connected(request, store.send(owner, session_id, body.text, body.revision))
+        with chat_user_limiter.turn_slot(
+            owner,
+            max_concurrent=getattr(settings, "chat_max_concurrent_turns", 3),
+            max_per_minute=getattr(settings, "chat_rate_limit_per_minute", 30),
+            max_per_day=getattr(settings, "chat_daily_quota_per_user", 300),
+        ):
+            return await while_connected(request, store.send(owner, session_id, body.text, body.revision))
+    except ChatRateLimitError as e:
+        raise HTTPException(status_code=e.status, detail=e.message, headers={"Retry-After": str(e.retry_after)})
     except ChatError as e:
         raise HTTPException(status_code=e.status, detail=e.message)
     except Exception as exc:
@@ -234,8 +260,14 @@ async def resume_session(
     store: PostgresSessionStore = Depends(get_store),
 ) -> dict:
     """Resume a chat session as a new child session."""
+    settings = get_settings()
     try:
+        chat_user_limiter.check_session_create(
+            owner, max_per_hour=getattr(settings, "chat_session_creates_per_hour", 60)
+        )
         return await store.resume(owner, session_id)
+    except ChatRateLimitError as e:
+        raise HTTPException(status_code=e.status, detail=e.message, headers={"Retry-After": str(e.retry_after)})
     except ChatError as e:
         raise HTTPException(status_code=e.status, detail=e.message)
     except Exception as exc:

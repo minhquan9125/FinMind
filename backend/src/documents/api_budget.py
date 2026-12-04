@@ -13,6 +13,11 @@ _BUDGET_LOCK = threading.Lock()
 _BUDGET_EPOCH = 0
 
 
+def _is_paid_only_model(model: str) -> bool:
+    """Models with no free tier (e.g. OpenAI fallback) must always be priced and capped."""
+    return str(model or '').lower().startswith(('gpt-', 'o1', 'o3', 'o4', 'chatgpt-'))
+
+
 def budget_changed() -> None:
     """Notify cached budget gates that configuration or spend changed."""
     global _BUDGET_EPOCH
@@ -63,7 +68,7 @@ class ApiBudget:
                 usage=call.get('usage');rate=rates.get(call['model'])
                 if usage is None:unknown+=1;continue
                 if cfg['mode']=='free' and str(call['model']).startswith('gemini-'):cost=Decimal(0)
-                elif cfg['mode']=='paid' and rate:
+                elif (cfg['mode']=='paid' or (cfg['mode']=='free' and _is_paid_only_model(call['model']))) and rate:
                     # Non-prompt total includes visible output and reasoning.
                     cost=(Decimal(usage['input_tokens'])*Decimal(rate['input_per_million'])+
                           Decimal(usage['total_tokens']-usage['input_tokens'])*Decimal(rate['output_per_million']))/Decimal(1000000)
@@ -85,17 +90,26 @@ class ApiBudget:
             'enforcement':'HARD_STOP','scope':'SHARED_LIVE_WEB_CHAT' if self.metrics.postgres else 'LOCAL_LIVE_WEB_CHAT'}}
 
     def check_allowed(self, at=None):
-        """Return (allowed, usage_snapshot). Enforces HARD_STOP when a paid budget is exceeded."""
+        """Return (allowed, usage_snapshot). Enforces HARD_STOP when an active budget is exceeded."""
         snap = self.snapshot(at)
         cfg = snap['config']
         usage = snap['usage']
-        if cfg.get('mode') == 'paid' and usage.get('exceeded'):
+        if cfg.get('mode') in ('paid', 'free') and usage.get('exceeded'):
             return False, usage
         return True, usage
 
+    def can_use_paid_model(self, model: str, at=None) -> bool:
+        """Allow paid-only fallback models only when a budget + rate entry exist and spend is under limit."""
+        snap = self.snapshot(at)
+        cfg = snap['config']
+        usage = snap['usage']
+        if cfg.get('mode') not in ('paid', 'free') or usage.get('exceeded'):
+            return False
+        return any(r.get('model') == model for r in cfg.get('rates', []))
+
 
 class CachedBudgetGate:
-    """Thread-safe pre-Gemini HARD_STOP gate with short TTL and write-triggered invalidation."""
+    """Thread-safe pre-Gemini HARD_STOP gate with short TTL, write-triggered invalidation, and fail-closed DB error handling."""
 
     def __init__(self, root, ttl_seconds: float = 5.0):
         self.root = root
@@ -112,7 +126,13 @@ class CachedBudgetGate:
         try:
             result = ApiBudget(self.root).check_allowed()
         except Exception:
-            return True, {'enforcement': 'HARD_STOP', 'status': 'unavailable'}
+            return False, {'enforcement': 'HARD_STOP', 'status': 'unavailable'}
         with self._lock:
             self._cached = (_BUDGET_EPOCH, time.monotonic() + self.ttl_seconds, result)
         return result
+
+    def can_use_paid_model(self, model: str) -> bool:
+        try:
+            return ApiBudget(self.root).can_use_paid_model(model)
+        except Exception:
+            return False

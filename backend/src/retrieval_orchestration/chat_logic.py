@@ -99,8 +99,9 @@ async def append_turn(doc, text, engine):
                     previous = candidate
                     break
             live_context.pop('_pending_conversation_action',None)
+            today_vn = datetime.now(VIETNAM).date()
             result = await asyncio.wait_for(engine.answer(text, doc['session_id'], live_context,
-                previous_result=previous), engine.retrieval_timeout+engine.limits.read_timeout_seconds+5)
+                today=today_vn, previous_result=previous), engine.retrieval_timeout+engine.limits.read_timeout_seconds+5)
             content = render_live_response(result)
         else:
             from .retrieval_flow.conversation import render_response

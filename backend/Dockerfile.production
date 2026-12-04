@@ -20,6 +20,7 @@ COPY data_pipeline/scrapers /app/data_pipeline/scrapers
 COPY data_pipeline/annual_reports/OCR_annuals.py /app/data_pipeline/annual_reports/OCR_annuals.py
 COPY outputs/s5_intent_v2_20261113/artifact-v2 /app/outputs/s5_intent_v2_20261113/artifact-v2
 
+ENV TZ=Asia/Ho_Chi_Minh
 EXPOSE 8000
 HEALTHCHECK --interval=20s --timeout=5s --start-period=30s --retries=5 \
     CMD curl -fsS http://127.0.0.1:8000/api/health || exit 1

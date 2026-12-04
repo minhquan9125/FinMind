@@ -221,23 +221,40 @@ async def login(payload: LoginRequest):
 @router.post("/google")
 async def login_with_google(payload: GoogleLoginRequest):
     settings = get_settings()
-    google_client_id = os.getenv("GOOGLE_CLIENT_ID", "")
+    google_client_id = (getattr(settings, "google_client_id", "") or os.getenv("GOOGLE_CLIENT_ID", "")).strip()
+    if not google_client_id:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Đăng nhập bằng Google chưa được cấu hình trên máy chủ.",
+        )
 
     try:
-        # google-auth tự động gọi server Google kiểm tra chữ ký điện tử của ID Token
+        # google-auth tự động gọi server Google kiểm tra chữ ký điện tử và audience của ID Token
         id_info = id_token.verify_oauth2_token(
             payload.credential,
             google_requests.Request(),
-            google_client_id if google_client_id else None,
+            google_client_id,
             clock_skew_in_seconds=5,  # Chấp nhận sai lệch đồng hồ nhỏ giữa Google và backend.
         )
-    except Exception as exc:
+    except Exception:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=f"Token Google không hợp lệ hoặc đã hết hạn: {str(exc)}",
+            detail="Token Google không hợp lệ hoặc đã hết hạn.",
         )
 
-    email = id_info.get("email")
+    if id_info.get("iss") not in ("accounts.google.com", "https://accounts.google.com"):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Nguồn phát hành token Google không hợp lệ.",
+        )
+
+    if id_info.get("email_verified") is not True:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Email của tài khoản Google chưa được xác minh.",
+        )
+
+    email = (id_info.get("email") or "").strip().lower()
     name = id_info.get("name", "")
 
     if not email:
@@ -248,7 +265,13 @@ async def login_with_google(payload: GoogleLoginRequest):
 
     pool = get_pool()
 
-    user = await repository.get_or_create_google_user(pool, email=email, full_name=name)
+    try:
+        user = await repository.get_or_create_google_user(pool, email=email, full_name=name)
+    except repository.PasswordAccountExistsError:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Tài khoản với email này đã thiết lập mật khẩu. Vui lòng đăng nhập bằng mật khẩu.",
+        )
 
     if not user.get("is_active", True):
         raise HTTPException(

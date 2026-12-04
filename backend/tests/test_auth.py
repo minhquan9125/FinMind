@@ -337,11 +337,18 @@ def test_reset_password_rejects_invalid_token():
 def test_google_login_tolerates_small_clock_skew(monkeypatch):
     observed = {}
     user_id = uuid4()
+    monkeypatch.setenv("GOOGLE_CLIENT_ID", "finmind-test-client.apps.googleusercontent.com")
 
     def fake_verify_token(credential, request, audience, clock_skew_in_seconds=0):
         observed["credential"] = credential
+        observed["audience"] = audience
         observed["skew"] = clock_skew_in_seconds
-        return {"email": "google.test@finmind.vn", "name": "Google Test"}
+        return {
+            "email": "google.test@finmind.vn",
+            "email_verified": True,
+            "iss": "https://accounts.google.com",
+            "name": "Google Test",
+        }
 
     async def fake_get_or_create_user(pool, email, full_name):
         return {"user_id": user_id, "email": email, "full_name": full_name, "is_active": True}
@@ -363,7 +370,11 @@ def test_google_login_tolerates_small_clock_skew(monkeypatch):
 
     response = client.post("/api/v1/auth/google", json={"credential": "test-google-token"})
     assert response.status_code == 200
-    assert observed == {"credential": "test-google-token", "skew": 5}
+    assert observed == {
+        "credential": "test-google-token",
+        "audience": "finmind-test-client.apps.googleusercontent.com",
+        "skew": 5,
+    }
 
 
 def test_refresh_rotates_token_and_rejects_replay(monkeypatch):

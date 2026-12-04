@@ -9,8 +9,9 @@ RETRYABLE = {'GEMINI_TIMEOUT', 'GEMINI_UNAVAILABLE', 'RATE_LIMITED', 'MISSING_AP
 
 
 class FailoverProvider:
-    def __init__(self, primary, fallback, *, primary_timeout=30):
+    def __init__(self, primary, fallback, *, primary_timeout=30, fallback_allowed=None):
         self.primary, self.fallback, self.primary_timeout = primary, fallback, primary_timeout
+        self.fallback_allowed = fallback_allowed
         self.delegate = primary
         self._limits = fallback.limits
 
@@ -65,8 +66,8 @@ async def generate_budgeted(provider, request, budget, trace):
 
     if not isinstance(provider, FailoverProvider):
         return await attempt(provider, deadline, 'gemini')
-    # Do not cut the primary short when fallback has no enabled key.
-    available = provider.fallback.available()
+    # Do not cut the primary short when fallback has no enabled key or is disallowed by budget policy.
+    available = provider.fallback.available() and (provider.fallback_allowed is None or provider.fallback_allowed())
     primary_deadline = min(deadline, time.monotonic() + provider.primary_timeout) if available else deadline
     try:
         result = await attempt(provider.primary, primary_deadline, 'gemini')

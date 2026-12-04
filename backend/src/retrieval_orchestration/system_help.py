@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 import json
 import logging
 import re
@@ -20,6 +20,7 @@ from ..b1_answering.core.policy import PolicyError
 from ..b1_answering.providers.gemini import GeminiError
 from .hybrid_router.decision_engine import DEFAULT_COMPANIES
 from .input_normalization import registered_symbols
+from .retrieval_flow.history import VIETNAM
 from .retrieval_flow.intent import TICKERS, _fold
 
 logger = logging.getLogger(__name__)
@@ -220,7 +221,7 @@ async def _collect_inventory(retriever, prices) -> dict:
         store = getattr(prices, 'store', None)
         if store is not None and price_symbols:
             try:
-                today = date.today()
+                today = datetime.now(VIETNAM).date()
                 sample_sym = 'VCB' if 'VCB' in price_symbols else price_symbols[0]
                 bars = await asyncio.wait_for(
                     store.bars(sample_sym, today - timedelta(days=30), today + timedelta(days=1)), 3
@@ -326,7 +327,8 @@ async def answer_system_question(info: dict, *, retriever, prices, budget, conte
             '3. **Báo cáo thường niên & lãnh đạo:** *"Ai là Chủ tịch FPT?"*, *"Công ty con của FPT theo BCTN"*.\n'
             '4. **Tin tức & phân tích tổng hợp:** *"Phân tích TCB"*, *"Tin mới nhất về FPT"*.\n'
             '5. **Lọc cổ phiếu & tổng hợp phiên chat:** *"Lọc mã có RSI thấp"*, *"Tóm tắt cuộc chat"*.\n\n'
-            'Lưu ý: FinMind chỉ cung cấp dữ liệu và phân tích có nguồn, không đưa khuyến nghị mua/bán hay giá mục tiêu.'
+            'Lưu ý: FinMind cung cấp dữ liệu và nhận định dữ kiện có điều kiện từ nguồn đã kiểm chứng; '
+            'không đưa khuyến nghị mua/bán cá nhân hóa, tỷ trọng vốn, giá mục tiêu hay cam kết lợi nhuận.'
         )
         reason = 'SYSTEM_CAPABILITIES'
 

@@ -125,8 +125,8 @@ _TEMPLATES: dict[str, tuple[str, ...]] = {
         'Mình xin lỗi! Bạn thử hỏi cụ thể hơn, ví dụ “Lợi nhuận sau thuế FPT năm 2024”, để mình trả lời chính xác hơn nhé.',
     ),
     'IDENTITY': (
-        'Mình là FinMind – trợ lý nghiên cứu tài chính, trả lời dựa trên dữ liệu có nguồn (báo cáo tài chính, giá, tin tức, đồ thị doanh nghiệp). Mình không đưa khuyến nghị mua bán.',
-        'Mình là trợ lý nghiên cứu cổ phiếu FinMind. Mọi số liệu đều lấy từ kho báo cáo, bảng giá và tin tức đã kiểm chứng, không tư vấn mua bán.',
+        'Mình là FinMind – trợ lý nghiên cứu tài chính, trả lời dựa trên dữ liệu và nhận định có điều kiện từ nguồn kiểm chứng (báo cáo tài chính, giá, tin tức, đồ thị doanh nghiệp); không đưa khuyến nghị mua/bán cá nhân hóa hay giá mục tiêu.',
+        'Mình là trợ lý nghiên cứu cổ phiếu FinMind. Mọi số liệu đều lấy từ kho báo cáo, bảng giá và tin tức đã kiểm chứng; không tư vấn mua/bán cá nhân hóa hay cam kết lợi nhuận.',
     ),
     'HOW_ARE_YOU': (
         'Mình vẫn ổn và sẵn sàng hỗ trợ! Hôm nay bạn muốn xem mã nào?',

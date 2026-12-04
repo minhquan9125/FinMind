@@ -13,16 +13,27 @@ logger = logging.getLogger(__name__)
 
 
 class PostgresSessionStore:
-    def __init__(self, pool=None, *, engine=None, repository=None):
+    def __init__(self, pool=None, *, engine=None, repository=None, max_sessions: int = 200):
         self.engine = engine
         self.repository = repository if repository is not None else ChatRepository(pool)
+        self.max_sessions = max_sessions
 
     @staticmethod
     def _identity(owner, sid=None):
         return validate_uuid(owner, 'Owner ID'), validate_uuid(sid, 'Session ID') if sid is not None else None
 
+    async def _enforce_session_cap(self, owner: str) -> None:
+        if self.max_sessions and hasattr(self.repository, 'list'):
+            existing = await self.repository.list(owner)
+            if len(existing) >= self.max_sessions:
+                raise ChatError(
+                    429,
+                    f'Bạn đã đạt giới hạn tối đa {self.max_sessions} phiên trò chuyện. Hãy xóa bớt phiên cũ trước khi tạo thêm.',
+                )
+
     async def create(self, owner):
         owner, _ = self._identity(owner)
+        await self._enforce_session_cap(owner)
         doc = new_document(owner, str(uuid.uuid4()))
         doc['metadata']['execution_mode'] = 'LIVE' if self.engine is not None else 'FIXTURE'
         await self.repository.create(owner, doc)
@@ -78,6 +89,7 @@ class PostgresSessionStore:
 
     async def resume(self, owner, session_id):
         owner, sid = self._identity(owner, session_id)
+        await self._enforce_session_cap(owner)
         source = await self.repository.get(owner, sid)
         doc = new_document(owner, str(uuid.uuid4()), source)
         await self.repository.create(owner, doc)

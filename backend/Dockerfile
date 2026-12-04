@@ -1,6 +1,7 @@
 # Match the documented runtime; archive link checks use Path.is_junction (3.12).
 FROM python:3.12-slim
 
+ENV TZ=Asia/Ho_Chi_Minh
 WORKDIR /app
 
 # Build deps for pypdf/sentence-transformers native wheels are not needed on

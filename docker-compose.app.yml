@@ -26,6 +26,7 @@ services:
       FINMIND_LIVE_ENABLED: ${FINMIND_LIVE_ENABLED:-0}
       TOKENIZERS_PARALLELISM: "false"
       OMP_NUM_THREADS: "2"
+      TZ: Asia/Ho_Chi_Minh
       TESSERACT_CMD: /usr/bin/tesseract
       PDFTOPPM_CMD: /usr/bin/pdftoppm
     ports:

@@ -12,10 +12,11 @@ import re
 import time
 import unicodedata
 import uuid
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 from .metric_vocabulary import find_metrics, without_metrics
+from .retrieval_flow.history import VIETNAM
 
 
 def fold(text):
@@ -328,7 +329,7 @@ class PriceAnalytics:
 
     async def latest_quote(self, symbol, *, today=None):
         """Latest stored trading bar as a transparent fallback when live quotes are disabled/unavailable."""
-        today = today or self._today or date.today()
+        today = today or self._today or datetime.now(VIETNAM).date()
         symbols = await self.symbols()
         if symbol not in symbols:
             return None
@@ -357,7 +358,7 @@ class PriceAnalytics:
 
     async def answer(self, question, today=None):
         """A chat result for a price question, or None when the question is not one of these."""
-        today = today or self._today or date.today()
+        today = today or self._today or datetime.now(VIETNAM).date()
         symbols = await self.symbols()
         try:
             spec = parse(question, symbols, today)
