@@ -279,7 +279,10 @@ async def login_with_google(payload: GoogleLoginRequest, request: Request):
     from uuid import uuid4
     _require_endpoint_rate("google", _client_ip(request), limit=60, window_seconds=900)
     settings = get_settings()
-    google_client_id = (getattr(settings, "google_client_id", "") or os.getenv("GOOGLE_CLIENT_ID", "")).strip()
+    env_client_id = os.environ.get("GOOGLE_CLIENT_ID")
+    google_client_id = (
+        env_client_id if env_client_id is not None else getattr(settings, "google_client_id", "")
+    ).strip()
     effective_audience = google_client_id or "__UNCONFIGURED_GOOGLE_CLIENT_ID__"
 
     try:
@@ -372,26 +375,36 @@ async def forgot_password(
     request: Request,
 ):
     _require_endpoint_rate("forgot_ip", _client_ip(request), limit=10, window_seconds=900)
-    message = "Nếu email đã đăng ký, bạn sẽ nhận được liên kết đặt lại mật khẩu."
+    user = await repository.find_user_by_email(get_pool(), payload.email)
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Email này chưa được đăng ký trong hệ thống.",
+        )
+    if not user["is_active"]:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Tài khoản của bạn đã bị khóa.",
+        )
+
+    message = "Đã gửi liên kết đặt lại mật khẩu đến hộp thư của bạn."
     email_allowed, _ = auth_endpoint_limiter.allow(
         f"forgot_email:{payload.email}", limit=3, window_seconds=900
     )
     if not email_allowed:
         return {"success": True, "message": message}
-    user = await repository.find_user_by_email(get_pool(), payload.email)
 
-    if user and user["is_active"]:
-        settings = get_settings()
-        token = create_password_reset_token(
-            user["user_id"],
-            user["password_hash"],
-            settings,
-        )
-        reset_url = (
-            f"{settings.frontend_url.rstrip('/')}/reset-password"
-            f"#token={quote(token)}"
-        )
-        background_tasks.add_task(send_reset_email, user["email"], reset_url)
+    settings = get_settings()
+    token = create_password_reset_token(
+        user["user_id"],
+        user["password_hash"],
+        settings,
+    )
+    reset_url = (
+        f"{settings.frontend_url.rstrip('/')}/reset-password"
+        f"#token={quote(token)}"
+    )
+    background_tasks.add_task(send_reset_email, user["email"], reset_url)
 
     return {"success": True, "message": message}
 

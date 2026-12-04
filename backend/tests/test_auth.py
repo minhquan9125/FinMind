@@ -322,6 +322,16 @@ def test_forgot_and_reset_password_flow(monkeypatch, has_existing_password):
     assert replay.status_code == 400
 
 
+def test_forgot_password_rejects_unregistered_email(monkeypatch):
+    async def fake_find_none(pool, requested_email):
+        return None
+
+    monkeypatch.setattr("src.auth.repository.find_user_by_email", fake_find_none)
+    res = client.post("/api/v1/auth/password/forgot", json={"email": "notfound@finmind.vn"})
+    assert res.status_code == 404
+    assert res.json()["detail"] == "Email này chưa được đăng ký trong hệ thống."
+
+
 def test_reset_password_rejects_invalid_token():
     response = client.post(
         "/api/v1/auth/password/reset",
