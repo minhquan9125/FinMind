@@ -167,7 +167,7 @@ function DataOperations({ data }) {
       </Card>
       <Card title="Kho dữ liệu AI đang dùng">
         <p className="text-sm font-medium text-emerald-700">{data.corpus_id ? "Đang phục vụ Chat" : "Chưa cấu hình"}</p>
-        {data.storage.status === "available" ? <p className="mt-3 text-sm">{data.storage.documents.toLocaleString("vi-VN")} tài liệu · {data.storage.chunks.toLocaleString("vi-VN")} chunk · {data.storage.index_status}</p>
+        {data.storage.status === "available" ? <p className="mt-3 text-sm">{data.storage.documents.toLocaleString("vi-VN")} tài liệu · {data.storage.chunks.toLocaleString("vi-VN")} chunk · {STATE_LABELS[data.storage.index_status] || data.storage.index_status}</p>
           : <p className="mt-3 text-sm text-amber-700">Chưa đọc được phiên dữ liệu. Kiểm tra kết nối DB và cấu hình.</p>}
         <p className="mt-3 text-xs text-slate-500">Số liệu kho chung từ PostgreSQL; số bài và lịch sử duyệt từ hàng đợi trong hệ thống.</p>
       </Card>
