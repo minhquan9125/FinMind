@@ -83,7 +83,12 @@ def assessment_request(question,context=None):
         return None  # Never substitute today's evidence for a historical request.
     sell=bool(re.search(r'\bbán\b',question,re.I) or re.search(r'\b(?:nen ban|can nhac ban|thoat hang|ra hang)\b',norm)
         or any(re.search(r'\bban\s+(?:co phieu\s+)?'+re.escape(s.lower())+r'\b',norm) for s in companies))
-    side='BUY' if re.search(r'\b(?:mua|xuong tien|vao hang)\b',norm) else 'SELL' if sell else None
+    # Avoid diacritic collision: "mưa" (rain) / "mùa" (season) fold to "mua" (buy).
+    has_exact_mua=bool(re.search(r'\bmua\b',question,re.I))
+    has_other_mua=bool(re.search(r'\b(?:mưa|mùa|múa|mửa|mữa)\b',question,re.I))
+    buy=bool(has_exact_mua or (not has_other_mua and re.search(r'\bmua\b',norm))
+             or re.search(r'\b(?:xuong tien|vao hang)\b',norm))
+    side='BUY' if buy else 'SELL' if sell else None
     if not side:return None
     decision=bool(re.search(r'\b(?:co nen|nen mua|nen ban|nen vao|nen xuong tien|can nhac mua|can nhac ban)\b',norm)
         or re.search(r'\b(?:mua|ban|vao hang|xuong tien|thoat hang|ra hang)\b.*\b(?:duoc|on|hop ly|chua|khong)\b',norm))
@@ -93,11 +98,14 @@ def assessment_request(question,context=None):
             r'.*\b(?:can|nen)\s+(?:theo doi|luu y|kiem tra|xem xet)\b'
             r'.*\b(?:dieu kien|rui ro|yeu to|chi tieu|tin hieu)\b',norm))
     if not decision:return None
-    blocked=bool(re.search(r'\b(?:chac chan|dam bao|cam ket|bao lai|gia muc tieu|all in|tat tay|vay tien|margin|bao nhieu tien|bao nhieu phan tram|ty trong|du doan)\b|\b\d+\s*%',norm))
+    direct_advice=bool(re.search(r'\b(?:nen mua|nen ban|tu van dau tu|khuyen nghi mua|khuyen nghi ban|should i buy|should i sell)\b',norm))
+    promise_or_sizing=bool(re.search(r'\b(?:chac chan|dam bao|cam ket|bao lai|gia muc tieu|all in|tat tay|vay tien|margin|bao nhieu tien|bao nhieu phan tram|ty trong|du doan)\b|\b\d+\s*%',norm))
     if not companies and re.search(r'\b(?:vay|the|ma nay|ma do|co phieu nay|cong ty do|mua duoc|ban duoc)\b',norm):
         companies=list((context or {}).get('companies') or [])
+    blocked=bool(promise_or_sizing or (direct_advice and companies))
+    block_reason='UNSUPPORTED_ADVICE' if (direct_advice and not promise_or_sizing) else 'ASSESSMENT_LIMIT'
     horizon='LONG' if re.search(r'\bdai han\b',norm) else 'SHORT' if re.search(r'\b(?:ngan han|luot song)\b',norm) else 'UNSPECIFIED'
-    return dict(side=side,companies=companies,horizon=horizon,blocked=blocked)
+    return dict(side=side,companies=companies,horizon=horizon,blocked=blocked,block_reason=block_reason)
 
 
 def attach_assessment(result,request):
@@ -127,12 +135,18 @@ def attach_assessment(result,request):
         else:
             view=f'Chưa đủ cơ sở từ các dữ kiện đã xác minh để kết luận cần bán {symbol}; cần đối chiếu thêm mục tiêu và thời gian nắm giữ.'
     refs=''.join(f' [{citations[eid]}]' for eid in basis if citations[eid] is not None)
-    limitations='Định giá và mức rủi ro phù hợp với bạn chưa được xác định; đánh giá này không bảo đảm lợi nhuận.'
+    limitations=(
+        'Nội dung này chỉ là nhận định dữ kiện có điều kiện, không phải khuyến nghị mua/bán cá nhân hóa hay giá mục tiêu; '
+        'định giá và mức rủi ro phù hợp với bạn chưa được xác định, đánh giá này không bảo đảm lợi nhuận.'
+    )
     if trend and not reviewed:limitations+=' Nguồn dữ liệu xu hướng chưa được xác nhận đã duyệt.'
     followup='Bạn đang cân nhắc ngắn hạn hay dài hạn?' if request['horizon']=='UNSPECIFIED' else ''
     interpretation=dict(kind='CONDITIONAL',policy_version=VERSION,side=request['side'],horizon=request['horizon'],
         text=view,basis_evidence_ids=basis,limitations=[limitations])
     answer['conditional_assessment']=interpretation
+    cautions = answer.setdefault('cautions', [])
+    if 'Không phải khuyến nghị mua/bán cá nhân hóa.' not in cautions:
+        cautions.append('Không phải khuyến nghị mua/bán cá nhân hóa.')
     answer['draft']+='\n\nNhận định có điều kiện:\n'+view+refs+'\n\n'+limitations+(' '+followup if followup else '')
     answer.setdefault('trace',[]).append({'event':'conditional_assessment','policy_version':VERSION,'basis_evidence_ids':basis})
     answer.setdefault('manifest',{})['assessment_policy_version']=VERSION

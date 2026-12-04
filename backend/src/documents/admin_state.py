@@ -98,12 +98,12 @@ def dialect(sql, args, *, version_order='_ordinal'):
     sql = sql.replace("json_each(j.details,'$.article_ids')", "jsonb_array_elements_text(j.details->'article_ids')")
     sql = re.sub(r"json_extract\((\w+(?:\.\w+)?),'\$\.([\w.]+)'\)",
                  lambda m: "("+m[1]+" #>> '{"+m[2].replace('.', ',')+"}')", sql)
-    if 'gemini_keys' in sql or 'gemini_env_keys' in sql:
+    if any(table in sql for table in ('gemini_keys', 'gemini_env_keys', 'openai_keys', 'openai_env_keys')):
         sql = re.sub(r'\b(enabled|verified)=([01])\b', lambda m: m[1]+'='+('true' if m[2]=='1' else 'false'), sql)
-        if re.search(r'INSERT INTO gemini_keys(?:\s|\()', sql, re.I):
+        if re.search(r'INSERT INTO (?:gemini|openai)_keys(?:\s|\()', sql, re.I):
             args[5], args[6] = bool(args[5]), bool(args[6])
-        elif re.search(r'INSERT INTO gemini_env_keys', sql, re.I): args[1] = bool(args[1])
-        elif re.search(r'UPDATE gemini_keys SET (enabled|verified)=\?', sql, re.I): args[0] = bool(args[0])
+        elif re.search(r'INSERT INTO (?:gemini|openai)_env_keys', sql, re.I): args[1] = bool(args[1])
+        elif re.search(r'UPDATE (?:gemini|openai)_keys SET (enabled|verified)=\?', sql, re.I): args[0] = bool(args[0])
     if 'serving_corpus' in sql:
         if sql.startswith('SELECT corpus_id FROM serving_corpus'):
             sql = sql.replace('SELECT corpus_id FROM serving_corpus', 'SELECT corpus_version_id::text AS corpus_id FROM public.admin_serving_corpus')

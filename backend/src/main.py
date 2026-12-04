@@ -40,11 +40,16 @@ async def warmup_research(app: FastAPI):
     app.state.router_warmup = {'status': 'warming'}
     app.state.intent_warmup = {'status': 'waiting_for_embedding' if getattr(settings, 'intent_router_v2', False) else 'disabled'}
     logger.info('Research warmup started: loading embedding model and retrieval cache')
+    router_timed_out = False
     try:
         await asyncio.wait_for(
             asyncio.to_thread(hybrid_router.warmup_router),
             timeout=settings.research_warmup_timeout_seconds,
         )
+    except (TimeoutError, asyncio.TimeoutError):
+        router_timed_out = True
+        app.state.router_warmup = {'status': 'failed', 'reason_code': 'WARMUP_TIMEOUT'}
+        logger.warning('Hybrid router warmup timed out; the first request will retry')
     except Exception:
         app.state.router_warmup = {'status': 'failed', 'reason_code': 'ROUTER_WARMUP_FAILED'}
         logger.warning('Hybrid router warmup failed; the first request will retry')
@@ -52,12 +57,27 @@ async def warmup_research(app: FastAPI):
         app.state.router_warmup = {'status': 'ready'}
         logger.info('Hybrid router warmup ready')
     try:
-        store = research_chat.get_store()
-        details = await asyncio.wait_for(store.engine.retriever.warmup(),
-                                         timeout=settings.research_warmup_timeout_seconds)
+        if router_timed_out:
+            raise TimeoutError('WARMUP_TIMEOUT')
+        remaining = max(0.001, settings.research_warmup_timeout_seconds - (time.monotonic() - started))
+        try:
+            store = research_chat.get_store()
+            retriever = store.engine.retriever
+        except RuntimeError:
+            from .documents.embeddings import get_embedding_service
+            from .retrieval_orchestration.live_research import DenseEvidenceRetriever
+            retriever = DenseEvidenceRetriever(
+                None,
+                get_embedding_service(),
+                corpus_version_id=settings.research_corpus_version_id,
+                model_ref=settings.embedding_model_ref,
+                backend=settings.research_retrieval_backend,
+            )
+        details = await asyncio.wait_for(retriever.warmup(), timeout=remaining)
     except Exception as exc:
         # Do not expose raw exceptions: DB/model errors may contain credentials/paths.
-        code = 'WARMUP_TIMEOUT' if isinstance(exc, TimeoutError) else 'WARMUP_FAILED'
+        is_timeout = isinstance(exc, (TimeoutError, asyncio.TimeoutError)) or 'TIMEOUT' in str(getattr(exc, 'code', ''))
+        code = 'WARMUP_TIMEOUT' if is_timeout else 'WARMUP_FAILED'
         app.state.research_warmup = {'status': 'failed', 'reason_code': code,
                                     'elapsed_seconds': round(time.monotonic()-started, 2)}
         logger.warning('Research warmup failed (%s); retrieval will retry on demand', code)
@@ -161,16 +181,22 @@ app.include_router(companies.router)
 
 @app.get("/")
 async def root() -> dict:
-    return {"message": "FinMind Backend API is running successfully!", "docs": "/docs", "health": "/api/health"}
+    return {"message": "FinMind Backend API is running successfully!", "health": "/api/health"}
+
+
+def _public_warmup_state(value: object) -> dict:
+    if isinstance(value, dict):
+        return {"status": str(value.get("status", "not_started"))}
+    return {"status": "not_started"}
 
 
 @app.get("/api/health")
 async def health() -> dict:
     return {
         "status": "ok",
-        "research_warmup": getattr(app.state, 'research_warmup', {'status': 'not_started'}),
-        "router_warmup": getattr(app.state, 'router_warmup', {'status': 'not_started'}),
-        "intent_warmup": getattr(app.state, 'intent_warmup', {'status': 'not_started'}),
+        "research_warmup": _public_warmup_state(getattr(app.state, 'research_warmup', None)),
+        "router_warmup": _public_warmup_state(getattr(app.state, 'router_warmup', None)),
+        "intent_warmup": _public_warmup_state(getattr(app.state, 'intent_warmup', None)),
     }
 
 

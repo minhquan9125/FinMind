@@ -142,14 +142,14 @@ const routes = [
 
   // ─── 9. Admin — Theo dõi truy vấn ────────────────────────────────────────
   { path: "/admin/ingestion", component: "admin/AdminIngestionPage", category: "Admin",
-    label: "Thu thập và duyệt", auth: true, roles: ["admin"] },
+    label: "Thu thập và duyệt", auth: true, roles: ["admin", "data_engineer"] },
   {
     path: "/admin/jobs",
     component: "admin/AdminJobsPage",
     category: "Admin",
     label: "Job dữ liệu",
     auth: true,
-    roles: ["admin"],
+    roles: ["admin", "data_engineer"],
   },
   {
     path: "/admin/jobs/:jobId",
@@ -157,7 +157,7 @@ const routes = [
     category: "Admin",
     label: "Chi tiết job dữ liệu",
     auth: true,
-    roles: ["admin"],
+    roles: ["admin", "data_engineer"],
   },
   {
     path: "/admin/traces",
@@ -202,7 +202,7 @@ const routes = [
     category: "Admin",
     label: "Phiên bản kho dữ liệu",
     auth: true,
-    roles: ["admin"],
+    roles: ["admin", "data_engineer"],
   },
   {
     path: "/admin/corpus/:version",
@@ -210,7 +210,7 @@ const routes = [
     category: "Admin",
     label: "Chi tiết Corpus",
     auth: true,
-    roles: ["admin"],
+    roles: ["admin", "data_engineer"],
   },
 
   // ─── 12. Admin — Ngưỡng & ngân sách API (Configuration) ──────────────────
@@ -239,7 +239,7 @@ const routes = [
     category: "Admin",
     label: "Đánh giá chất lượng",
     auth: true,
-    roles: ["admin"],
+    roles: ["admin", "evaluator"],
   },
 
   // ─── 13. Admin — Nhật ký kiểm toán ───────────────────────────────────────

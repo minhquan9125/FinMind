@@ -40,6 +40,13 @@ def ask(question):
     return asyncio.run(PriceAnalytics(FakeStore()).answer(question, TODAY))
 
 
+def test_missing_weekday_bar_does_not_claim_there_was_no_trading_session():
+    result = ask('Giá VCB ngày 13/11/2026')
+    assert result['status'] == 'NO_DATA'
+    assert 'Chưa có dữ liệu giá' in result['message']
+    assert 'không có phiên giao dịch' not in result['message']
+
+
 def text(result):
     return result['answering']['draft'] if result.get('answering') else result['message']
 

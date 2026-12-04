@@ -12,7 +12,7 @@ import asyncpg
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
-from ...auth.authorization import READ_ROLES, require_roles, WRITE_ROLES
+from ...auth.authorization import Principal, READ_ROLES, WRITE_ROLES, current_principal, require_roles
 from ...core.db import get_pool
 from ...market_data.analysis_queries import get_price_analysis, get_price_trend, get_stored_bars
 from ...market_data.repository import FileMarketDataRepository
@@ -123,10 +123,16 @@ def get_live_service(request: Request):
 
 
 @router.put("/live/viewers/{viewer_id}", response_model=ViewerResponse)
-def watch_price(viewer_id: UUID, body: ViewerRequest, service=Depends(get_live_service)):
+def watch_price(
+    viewer_id: UUID,
+    body: ViewerRequest,
+    principal: Principal = Depends(current_principal),
+    service=Depends(get_live_service),
+):
+    scoped_id = f"{principal.user_id}:{viewer_id}"
     try:
         symbol = stock_symbol(body.symbol.upper())
-        service.watch(str(viewer_id), symbol)
+        service.watch(scoped_id, symbol)
         return {"symbol": symbol, "watching": True, "poll_seconds": service.poll_seconds}
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
@@ -135,8 +141,12 @@ def watch_price(viewer_id: UUID, body: ViewerRequest, service=Depends(get_live_s
 
 
 @router.delete("/live/viewers/{viewer_id}", response_model=ViewerResponse)
-def unwatch_price(viewer_id: UUID, service=Depends(get_live_service)):
-    service.unwatch(str(viewer_id))
+def unwatch_price(
+    viewer_id: UUID,
+    principal: Principal = Depends(current_principal),
+    service=Depends(get_live_service),
+):
+    service.unwatch(f"{principal.user_id}:{viewer_id}", fallback_unowned_id=str(viewer_id))
     return {"watching": False}
 
 

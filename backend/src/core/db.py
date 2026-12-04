@@ -1,24 +1,29 @@
 """PostgreSQL/pgvector connection pool (ADR01)."""
 
+import logging
 import asyncpg
 from pgvector.asyncpg import register_vector
 
 from .config import get_settings
 
+logger = logging.getLogger(__name__)
 _pool: asyncpg.Pool | None = None
 
 
 async def _init_connection(conn: asyncpg.Connection) -> None:
     # The project's Supabase pgvector extension is installed in public.
+    last_error: str | None = None
     for schema in ("public", None, "extensions"):
         try:
             if schema:
                 await register_vector(conn, schema=schema)
             else:
                 await register_vector(conn)
-            break
-        except Exception:
+            return
+        except Exception as exc:
+            last_error = type(exc).__name__
             continue
+    logger.warning("pgvector_registration_failed schemas=public,default,extensions error=%s", last_error)
 
 
 

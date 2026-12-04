@@ -1,4 +1,4 @@
-"""Admin-only approval of source-verified NEWS graph candidates."""
+"""Administrator and Data Engineer review/publish endpoints for source-verified NEWS graph candidates."""
 from uuid import UUID
 import logging
 from fastapi import APIRouter, Depends, HTTPException
@@ -10,7 +10,7 @@ from ...graph_review.models import Candidate
 from ...graph_review.repository import ReviewConflict
 from ...graph_review.news_workflow import approve_news, evaluate_news, publish_news
 
-access = require_roles('ADMINISTRATOR')
+access = require_roles('ADMINISTRATOR', 'DATA_ENGINEER')
 router = APIRouter(prefix='/api/v1/admin/news-graph', tags=['news-graph-review'])
 logger = logging.getLogger(__name__)
 
@@ -105,7 +105,7 @@ async def approve(payload: ApproveNews, actor: Principal = Depends(access)):
                                  payload.candidate.model_dump(mode='json'), payload.note)
         return dict(review_id=row['review_id'], graph_version_id=str(payload.graph_version_id),
                     status=row['result']['status'], revision=row['revision'], published=False)
-    except (ValueError, ReviewConflict) as exc:
+    except (ValueError, ReviewConflict, PermissionError) as exc:
         raise rejected(exc, 'NEWS_REVIEW_NOT_READY_OR_CONFLICT') from None
     finally:
         if connection is not None:

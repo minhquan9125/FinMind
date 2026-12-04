@@ -369,7 +369,7 @@ def _collect_evidence(obj: Any) -> Iterator[str]:
 class WBS16EventExtractor:
     def __init__(self, as_of: Optional[date] = None):
         # as_of cố định để kết quả tái lập được (ngày dùng cho needs_followup).
-        self.as_of = as_of or date.today()
+        self.as_of = as_of or datetime.now(VN_TZ).date()
  
     # ---- đầu ra ---------------------------------------------------------- #
     def _empty(self, base: Dict[str, Any], relevance: str, reason: str) -> Dict[str, Any]:
@@ -772,7 +772,7 @@ def cmd_extract(args: argparse.Namespace) -> int:
     if args.resume and ckpt.exists():
         offset = json.loads(ckpt.read_text(encoding="utf-8")).get("next_offset", offset)
     max_batches = None if args.allow_full_load else args.max_batches
-    as_of = date.fromisoformat(args.as_of) if args.as_of else date.today()
+    as_of = date.fromisoformat(args.as_of) if args.as_of else datetime.now(VN_TZ).date()
     extractor = WBS16EventExtractor(as_of=as_of)
     if not args.dry_run:
         out_dir.mkdir(parents=True, exist_ok=True)

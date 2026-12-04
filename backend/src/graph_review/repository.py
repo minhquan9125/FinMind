@@ -27,7 +27,7 @@ def record_id(graph_id, candidate_id):
 
 
 def transition(record, decision, fresh, actor, note, revision, evidence_confirmed=False):
-    require_role(actor, "ADMINISTRATOR")
+    require_role(actor, "ADMINISTRATOR", "DATA_ENGINEER")
     if record["revision"] != revision:
         raise ReviewConflict("Review revision changed; reload first")
     if record["result"]["status"] == "REJECTED":

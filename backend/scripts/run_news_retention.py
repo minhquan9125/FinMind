@@ -66,7 +66,8 @@ async def execute(args):
                     control.execute('UPDATE serving_corpus SET corpus_id=?,index_id=? WHERE id=1',
                                     (release['corpus_id'],release['index_id']))
                 cutoff=(datetime.now(timezone.utc)-timedelta(days=7)).isoformat()
-                # Content-free digest tombstones prevent the next crawl reimporting old articles.
+                # Erase expired content; a later source crawl can re-collect it
+                # through normal review with a new seven-day storage cycle.
                 changed=control.execute('''UPDATE articles SET status='DELETED',payload=?
                     WHERE created_at<? AND status<>'DELETED' ''',
                     (json.dumps(dict(deleted=True,reason='NEWS_RETENTION_7D')),cutoff)).rowcount

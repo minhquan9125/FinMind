@@ -1,6 +1,7 @@
-"""FastAPI router for authenticated web chat sessions."""
+# """FastAPI router for authenticated web chat sessions."""
 from __future__ import annotations
 
+import logging
 import jwt
 from datetime import datetime
 from typing import Literal, Optional
@@ -13,10 +14,21 @@ from pydantic import BaseModel, Field, field_validator
 from ...auth.service import read_access_token
 from ...auth.authorization import current_principal, Principal
 from ...core.config import get_settings
+from ...retrieval_orchestration.chat_rate_limiter import ChatRateLimitError, chat_user_limiter
 from ...retrieval_orchestration.chat_types import ChatError
 from ...retrieval_orchestration.postgres_sessions import PostgresSessionStore
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/research/chat", tags=["research-chat"])
+
+
+def _log_failure(operation: str, exc: Exception) -> None:
+    """Log where an unexpected error happened without its message (it may hold DSNs, paths or user text)."""
+    tb = exc.__traceback__
+    while tb is not None and tb.tb_next is not None:
+        tb = tb.tb_next
+    where = f'{tb.tb_frame.f_code.co_filename.rsplit("src", 1)[-1]}:{tb.tb_lineno}' if tb is not None else 'unknown'
+    logger.error('research_chat_%s_failed type=%s at=%s', operation, type(exc).__name__, where)
 
 _bearer_scheme = HTTPBearer(auto_error=False)
 _market_services = (None, None)
@@ -69,6 +81,19 @@ def get_store() -> PostgresSessionStore:
             provider = GeminiProvider(limits, api_keys=start_keys, key_source=key_source, free_tier_confirmed=True)
             set_active(provider.pool)
             set_key_source(key_source)
+        from ...b1_answering.providers.openai import OpenAIProvider
+        from ...b1_answering.providers.failover import FailoverProvider
+        from ...documents.api_budget import CachedBudgetGate
+        budget_gate = CachedBudgetGate(settings.admin_ingestion_directory)
+        fallback_source = CachedKeys([], KeyStore(settings.admin_ingestion_directory,
+                                      settings.gemini_keys_secret.get_secret_value(), provider='openai'))
+        fallback = OpenAIProvider(limits, key_source=fallback_source, model=settings.openai_model)
+        provider = FailoverProvider(
+            provider,
+            fallback,
+            primary_timeout=settings.gemini_failover_timeout_seconds,
+            fallback_allowed=lambda: budget_gate.can_use_paid_model(settings.openai_model),
+        )
         retriever = DenseEvidenceRetriever(get_pool(), get_embedding_service(),
                                    corpus_version_id=settings.research_corpus_version_id,
                                    model_ref=settings.embedding_model_ref,
@@ -81,9 +106,11 @@ def get_store() -> PostgresSessionStore:
                                retriever, timeout=min(settings.research_retrieval_timeout_seconds, 30))
         from ...documents.limit_overrides import BackgroundLimits as CachedLimits
         from ...retrieval_orchestration.price_analytics import PriceAnalytics, PriceStore
+        from ...market_data.entrade_intraday import get_entrade_intraday_quote
         engine = LiveResearchService(
             retriever,
             provider=provider, limits=limits, limits_source=CachedLimits(settings.admin_ingestion_directory),
+            daily_budget_gate=budget_gate,
             retrieval_timeout=settings.research_retrieval_timeout_seconds,
             market=MarketResearch(FileMarketDataRepository(), services=lambda: (_market_services[0], None),
                                   trend_reader=lambda symbol: get_price_trend(get_pool(), symbol),
@@ -93,12 +120,17 @@ def get_store() -> PostgresSessionStore:
             admin_news=AdminNewsChat(get_pool(), get_embedding_service(), settings, retriever=retriever),
             hybrid_router=routed,
             prices=PriceAnalytics(PriceStore(get_pool())),
+            intraday_reader=get_entrade_intraday_quote,
             intent_classifier=_intent_classifier(get_embedding_service()) if settings.intent_router_v2 else None,
             route_runner=run_routed_chat_answer,
         )
         from ...documents.research_metrics import ObservedResearch, ResearchMetrics
         engine = ObservedResearch(engine, ResearchMetrics(settings.admin_ingestion_directory), background=True)
-    return PostgresSessionStore(get_pool(), engine=engine)
+    return PostgresSessionStore(
+        get_pool(),
+        engine=engine,
+        max_sessions=getattr(settings, "chat_max_sessions_per_user", 200),
+    )
 
 
 def get_owner(
@@ -146,11 +178,18 @@ async def create_session(
     store: PostgresSessionStore = Depends(get_store),
 ) -> dict:
     """Create a new chat session."""
+    settings = get_settings()
     try:
+        chat_user_limiter.check_session_create(
+            owner, max_per_hour=getattr(settings, "chat_session_creates_per_hour", 60)
+        )
         return await store.create(owner)
+    except ChatRateLimitError as e:
+        raise HTTPException(status_code=e.status, detail=e.message, headers={"Retry-After": str(e.retry_after)})
     except ChatError as e:
         raise HTTPException(status_code=e.status, detail=e.message)
-    except Exception:
+    except Exception as exc:
+        _log_failure('create', exc)
         raise HTTPException(status_code=503, detail="Lỗi hệ thống. Vui lòng thử lại.")
 
 
@@ -165,7 +204,8 @@ async def list_sessions(
         return {"items": items}
     except ChatError as e:
         raise HTTPException(status_code=e.status, detail=e.message)
-    except Exception:
+    except Exception as exc:
+        _log_failure('list', exc)
         raise HTTPException(status_code=503, detail="Lỗi hệ thống. Vui lòng thử lại.")
 
 
@@ -180,7 +220,8 @@ async def get_session(
         return await store.get(owner, session_id)
     except ChatError as e:
         raise HTTPException(status_code=e.status, detail=e.message)
-    except Exception:
+    except Exception as exc:
+        _log_failure('get', exc)
         raise HTTPException(status_code=503, detail="Lỗi hệ thống. Vui lòng thử lại.")
 
 
@@ -193,12 +234,22 @@ async def send_message(
     store: PostgresSessionStore = Depends(get_store),
 ) -> dict:
     """Send a message to a chat session."""
+    settings = get_settings()
     try:
         from ..chat_cancellation import while_connected
-        return await while_connected(request, store.send(owner, session_id, body.text, body.revision))
+        with chat_user_limiter.turn_slot(
+            owner,
+            max_concurrent=getattr(settings, "chat_max_concurrent_turns", 3),
+            max_per_minute=getattr(settings, "chat_rate_limit_per_minute", 30),
+            max_per_day=getattr(settings, "chat_daily_quota_per_user", 300),
+        ):
+            return await while_connected(request, store.send(owner, session_id, body.text, body.revision))
+    except ChatRateLimitError as e:
+        raise HTTPException(status_code=e.status, detail=e.message, headers={"Retry-After": str(e.retry_after)})
     except ChatError as e:
         raise HTTPException(status_code=e.status, detail=e.message)
-    except Exception:
+    except Exception as exc:
+        _log_failure('send', exc)
         raise HTTPException(status_code=503, detail="Lỗi hệ thống. Vui lòng thử lại.")
 
 
@@ -209,11 +260,18 @@ async def resume_session(
     store: PostgresSessionStore = Depends(get_store),
 ) -> dict:
     """Resume a chat session as a new child session."""
+    settings = get_settings()
     try:
+        chat_user_limiter.check_session_create(
+            owner, max_per_hour=getattr(settings, "chat_session_creates_per_hour", 60)
+        )
         return await store.resume(owner, session_id)
+    except ChatRateLimitError as e:
+        raise HTTPException(status_code=e.status, detail=e.message, headers={"Retry-After": str(e.retry_after)})
     except ChatError as e:
         raise HTTPException(status_code=e.status, detail=e.message)
-    except Exception:
+    except Exception as exc:
+        _log_failure('resume', exc)
         raise HTTPException(status_code=503, detail="Lỗi hệ thống. Vui lòng thử lại.")
 
 
@@ -255,5 +313,6 @@ async def delete_session(session_id: str, owner: str = Depends(get_owner),
         await store.delete(owner, session_id)
     except ChatError as exc:
         raise HTTPException(status_code=exc.status, detail=exc.message)
-    except Exception:
+    except Exception as exc:
+        _log_failure('delete', exc)
         raise HTTPException(status_code=503, detail='Lỗi hệ thống. Vui lòng thử lại.')

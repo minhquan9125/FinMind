@@ -175,6 +175,7 @@ def index_job(queue, ident, settings):
         await activate(queue,ident,settings)
     try: asyncio.run(run())
     except Exception as exc:
-        code = 'ADMIN_INGEST_DATABASE_URL_REQUIRED' if str(exc) == 'ADMIN_INGEST_DATABASE_URL_REQUIRED' else type(exc).__name__
         if queue.get_job(ident)['status'] != 'INTERRUPTED':
-            queue.update_job(ident, 'FAILED', error=code)
+            from .job_errors import failure_fields
+            phase = queue.get_job(ident)['details'].get('phase') or 'INDEXING'
+            queue.update_job(ident, 'FAILED', **failure_fields(exc, phase, job_id=ident))

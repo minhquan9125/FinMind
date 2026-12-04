@@ -13,7 +13,7 @@ from starlette.concurrency import run_in_threadpool
 from ...auth.authorization import require_roles
 from ...core.config import get_settings
 
-access = require_roles('ADMINISTRATOR')
+access = require_roles('ADMINISTRATOR', 'DATA_ENGINEER')
 router = APIRouter(prefix='/api/v1/admin/jobs', tags=['admin-jobs'], dependencies=[Depends(access)])
 STATUSES = ('PENDING_REVIEW', 'QUARANTINED', 'NO_CANDIDATE', 'ERROR', 'MISSING_SOURCE', 'UNPROCESSED')
 JOB_ID = re.compile(r'[A-Za-z0-9][A-Za-z0-9_-]{0,99}')

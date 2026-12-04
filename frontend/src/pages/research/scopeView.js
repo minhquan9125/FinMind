@@ -80,6 +80,17 @@ export function outcomeNotice(result) {
  */
 export function followUps(result, hasChoices = false) {
   if (!result || hasChoices) return [];
+  if (Array.isArray(result.suggestions)) {
+    const seen = new Set();
+    const custom = result.suggestions.filter(item => {
+      if (!item || typeof item.id !== 'string' || !item.id.trim() || seen.has(item.id) ||
+          typeof item.label !== 'string' || !item.label.trim() || item.label.trim().length > 80 ||
+          typeof item.reply !== 'string' || !item.reply.trim() || item.reply.trim().length > 200) return false;
+      seen.add(item.id);
+      return true;
+    }).slice(0, 3).map(item => ({ id: item.id, label: item.label.trim(), reply: item.reply.trim() }));
+    if (custom.length > 0) return custom;
+  }
   if (!['DRAFT_READY', 'SOURCE_EXTRACT_FALLBACK', 'EVIDENCE_READY', 'NO_DATA'].includes(result.status)) return [];
   const scope = result.scope || {};
   const company = text((Array.isArray(scope.companies) ? scope.companies : [])[0]);

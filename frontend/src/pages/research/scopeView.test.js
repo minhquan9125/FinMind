@@ -52,3 +52,29 @@ test('no source follow-up for prices, no duplicate source-type follow-up', () =>
     evidence_pack: { items: [{}] } };
   assert.deepEqual(followUps(price).map(f => f.id), ['news']);
 });
+
+
+test('backend suggestions render across GREETING/UNSUPPORTED statuses, filter invalid items, and respect hasChoices', () => {
+  const greeting = {
+    status: 'GREETING',
+    reason_code: 'SMALL_TALK_GREETING',
+    suggestions: [
+      { id: 'p1', label: '  Giá FPT hôm nay  ', reply: '  Giá FPT hôm nay  ' },
+      { id: 'p1', label: 'Duplicate id', reply: 'Duplicate' },
+      { id: 'bad1', label: '', reply: 'reply' },
+      { id: 'bad2', label: 'Too long ' + 'x'.repeat(80), reply: 'reply' },
+      { id: 'bad3', label: 'Good label', reply: '' },
+      { id: 'p2', label: 'Tin mới VCB', reply: 'Tin tức VCB mới nhất' },
+      { id: 'p3', label: 'Bạn làm được gì?', reply: 'Bạn làm được gì?' },
+      { id: 'p4', label: 'Should be sliced', reply: '4th' },
+    ],
+  };
+  assert.deepEqual(followUps(greeting), [
+    { id: 'p1', label: 'Giá FPT hôm nay', reply: 'Giá FPT hôm nay' },
+    { id: 'p2', label: 'Tin mới VCB', reply: 'Tin tức VCB mới nhất' },
+    { id: 'p3', label: 'Bạn làm được gì?', reply: 'Bạn làm được gì?' },
+  ]);
+  assert.deepEqual(followUps({ status: 'UNSUPPORTED', suggestions: [{ id: 'a', label: 'Xem FPT', reply: 'Thông tin công ty FPT' }] }).length, 1);
+  assert.deepEqual(followUps(greeting, true), []);
+  assert.deepEqual(followUps({ status: 'GREETING', suggestions: [{ id: '', label: 'Bad', reply: 'Bad' }] }), []);
+});

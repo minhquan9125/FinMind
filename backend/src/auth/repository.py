@@ -3,6 +3,8 @@ from uuid import UUID, uuid4
 
 import asyncpg
 
+from . import revocation
+
 
 DEFAULT_ROLE_CODE = "RESEARCHER"
 DEFAULT_ROLE_DESC = "Nha nghien cuu "
@@ -113,7 +115,8 @@ async def create_session(
     user_id: UUID,
     token_hash: str,
     refresh_token_days: int,
-) -> None:
+) -> UUID:
+    session_id = uuid4()
     expires_at = datetime.now(timezone.utc) + timedelta(
         days=refresh_token_days
     )
@@ -123,11 +126,12 @@ async def create_session(
             (session_id, user_id, token_hash, issued_at, expires_at)
         VALUES ($1, $2, $3, now(), $4)
         """,
-        uuid4(),
+        session_id,
         user_id,
         token_hash,
         expires_at,
     )
+    return session_id
 
 
 async def rotate_session(
@@ -150,7 +154,7 @@ async def rotate_session(
                   AND s.revoked_at IS NULL
                   AND s.expires_at > now()
                   AND u.is_active IS TRUE
-                RETURNING u.user_id, u.email, u.full_name
+                RETURNING s.session_id, u.user_id, u.email, u.full_name
                 """,
                 old_token_hash,
                 new_token_hash,
@@ -169,7 +173,45 @@ async def revoke_session(pool: asyncpg.Pool, token_hash: str) -> bool:
         """,
         token_hash,
     )
+    if revoked is not None:
+        revocation.revoke_session_id(revoked)
+        return True
+    return False
+
+
+async def revoke_session_by_id(pool: asyncpg.Pool, session_id: UUID) -> bool:
+    """Revoke a session directly by its session_id (e.g. from a Bearer JWT sid claim)."""
+    if not hasattr(pool, "fetchval"):
+        revocation.revoke_session_id(session_id)
+        return True
+    revoked = await pool.fetchval(
+        """
+        UPDATE public.sessions
+        SET revoked_at = now()
+        WHERE session_id = $1 AND revoked_at IS NULL
+        RETURNING session_id
+        """,
+        session_id,
+    )
+    revocation.revoke_session_id(session_id)
     return revoked is not None
+
+
+async def is_session_active(pool: asyncpg.Pool, session_id: UUID) -> bool:
+    """Return True if the session exists in DB and has not been revoked or expired."""
+    if not hasattr(pool, "fetchval"):
+        return True
+    row = await pool.fetchval(
+        """
+        SELECT 1
+        FROM public.sessions
+        WHERE session_id = $1
+          AND revoked_at IS NULL
+          AND expires_at > now()
+        """,
+        session_id,
+    )
+    return row is not None
 
 
 async def record_login(pool: asyncpg.Pool, user_id: UUID) -> None:
@@ -183,43 +225,60 @@ async def record_login(pool: asyncpg.Pool, user_id: UUID) -> None:
     )
 
 
+class PasswordAccountExistsError(Exception):
+    """Raised when Google sign-in collides with an existing password-protected account."""
+
+
 async def get_or_create_google_user(
     pool: asyncpg.Pool,
     email: str,
     full_name: str,
     default_role_code: str = DEFAULT_ROLE_CODE,
 ) -> dict:
-    """Tìm user theo email; nếu chưa có thì tạo mới (không cần password) và cấp quyền mặc định."""
+    """Tìm user Google theo email (không phân biệt hoa/thường); từ chối tự gộp vào tài khoản mật khẩu."""
+    norm_email = email.strip().lower()
     async with pool.acquire() as conn:
         async with conn.transaction():
             user = await conn.fetchrow(
-                "SELECT user_id, email, full_name, is_active FROM public.users WHERE email = $1",
-                email,
+                """
+                SELECT user_id, email, full_name, password_hash, is_active
+                FROM public.users
+                WHERE lower(email) = lower($1)
+                """,
+                norm_email,
             )
-            if user is None:
-                new_id = uuid4()
-                # Tạo user mới, password_hash để None vì đăng nhập qua Google
-                user = await conn.fetchrow(
-                    """
-                    INSERT INTO public.users (user_id, email, full_name, password_hash, is_active, created_at, updated_at)
-                    VALUES ($1, $2, $3, NULL, true, now(), now())
-                    RETURNING user_id, email, full_name, is_active
-                    """,
-                    new_id,
-                    email,
-                    full_name or email.split("@")[0],
-                )
-                # Gán quyền RESEARCHER mặc định
-                role = await get_or_create_role(conn, default_role_code)
-                await conn.execute(
-                    """
-                    INSERT INTO public.user_roles (user_id, role_id)
-                    VALUES ($1, $2)
-                    ON CONFLICT DO NOTHING
-                    """,
-                    new_id,
-                    role["role_id"],
-                )
+            if user is not None:
+                if user["password_hash"] is not None:
+                    raise PasswordAccountExistsError(norm_email)
+                return {
+                    "user_id": user["user_id"],
+                    "email": user["email"],
+                    "full_name": user["full_name"],
+                    "is_active": user["is_active"],
+                }
+            new_id = uuid4()
+            # Tạo user mới, password_hash để None vì đăng nhập qua Google
+            user = await conn.fetchrow(
+                """
+                INSERT INTO public.users (user_id, email, full_name, password_hash, is_active, created_at, updated_at)
+                VALUES ($1, $2, $3, NULL, true, now(), now())
+                RETURNING user_id, email, full_name, is_active
+                """,
+                new_id,
+                norm_email,
+                full_name or norm_email.split("@")[0],
+            )
+            # Gán quyền RESEARCHER mặc định
+            role = await get_or_create_role(conn, default_role_code)
+            await conn.execute(
+                """
+                INSERT INTO public.user_roles (user_id, role_id)
+                VALUES ($1, $2)
+                ON CONFLICT DO NOTHING
+                """,
+                new_id,
+                role["role_id"],
+            )
             return dict(user)
 
 async def find_user_by_id(pool: asyncpg.Pool, user_id: UUID):
@@ -265,4 +324,5 @@ async def replace_password_if_current(
                 """,
                 user_id,
             )
+            revocation.revoke_user_tokens_before(user_id)
             return True

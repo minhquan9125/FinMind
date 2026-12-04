@@ -20,8 +20,12 @@ ENGLISH_TERMS = {'bar', 'cash', 'assets', 'profit', 'after', 'before', 'tax', 'r
 
 def company_token_text(text):
     """Mask explicit geographic abbreviations only for company-token scanning."""
-    return re.sub(r'\b(?:TP[.\s]*|thành phố\s+)HCM\b',
-                  lambda match:' '*len(match[0]),text,flags=re.IGNORECASE)
+    pattern = (
+        r'\b(?:TP[.\s]*|thành phố\s+|thanh pho\s+|tại\s+|tai\s+|ở\s+|o\s+|'
+        r'khu vực\s+|khu vuc\s+|chi nhánh\s+|chi nhanh\s+|văn phòng\s+|van phong\s+|'
+        r'(?:hà nội|ha noi|đà nẵng|da nang)\s*(?:,|/|và|va|-)\s*)HCM\b'
+    )
+    return re.sub(pattern, lambda match: ' ' * len(match[0]), text, flags=re.IGNORECASE)
 
 
 @lru_cache(maxsize=1)

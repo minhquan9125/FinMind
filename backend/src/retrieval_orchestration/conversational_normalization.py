@@ -85,7 +85,8 @@ def repair_domain_typos(text, symbols=()):
                 continue
             typo, wanted = window[diffs[0]], target[diffs[0]]
             if (any(ch.isdigit() for ch in typo) or typo in tickers or len(typo) < 2
-                    or not _one_edit(typo, wanted) or (size == 2 and typo in vocabulary)):
+                    or not _one_edit(typo, wanted) or (size == 2 and typo in vocabulary)
+                    or (window == ['cong', 'ty', 'co'] and start + 3 < len(words) and words[start + 3] == 'phan')):
                 continue
             text = _replace(text, r'\b' + r'\s+'.join(map(re.escape, window)) + r'\b', accented)
             words[start:start+size] = target
@@ -137,12 +138,28 @@ def normalize_conversational(text, context=None, symbols=()):
             text = _replace(text, pattern, phrase)
         if re.search(r'\b(?:tai san|doanh thu|loi nhuan|no phai tra|von chu so huu)\b', _fold(text)):
             text = _replace(text, r'(?<!tai )(?<!o )(?<!tp )\bhn\b', 'hợp nhất')
+    if symbols:
+        sym_set = {s.upper() for s in symbols}
+        # Drop Vietnamese colloquial classifier "con" right before a ticker ("con FPT"),
+        # never touching conjunction "còn" or "công ty con <TICKER>".
+        def _drop_colloquial_con(match):
+            ticker = match.group(1)
+            prefix_folded = _fold(text[:match.start()])
+            if ticker.upper() in sym_set and not re.search(r'\b(?:cong ty|cty|co)\s*$', prefix_folded):
+                return ticker
+            return match.group(0)
+        text = re.sub(r'\b[Cc][Oo][Nn]\s+([A-Za-z]{3,5})\b', _drop_colloquial_con, text)
     for pattern, phrase in [
         (r'\bct hdqt\b','Chủ tịch hội đồng quản trị'),
         (r'\bchu tic\b','Chủ tịch'), (r'\bchu tich hdqt\b','Chủ tịch hội đồng quản trị'),
         (r'\bngoi ghe chu tich\b','là Chủ tịch'),
         (r'\bcty con\b','công ty con'), (r'\bcac cty\b','các công ty'),
         (r'\bcong ty conn\b','công ty con'),
+        (r'\bbank\b','ngân hàng'),
+        (r'\b(?:lai rong|loi nhuan rong|lai sau thue)\b','lợi nhuận sau thuế'),
+        (r'\blai truoc thue\b','lợi nhuận trước thuế'),
+        (r'\bdoanh so\b','doanh thu'),
+        (r'\btin (?:hot|nong)\b','tin tức mới nhất'),
         (r'\btrung bin\b','trung bình'), (r'\bdoan thu\b','doanh thu'),
         (r'\bkl gd\b','khối lượng giao dịch'), (r'\bklgd\b','khối lượng giao dịch'),
         (r'\bkhop (?:duoc )?bao nhieu (?:co phieu|cp)\b','khối lượng giao dịch bao nhiêu cổ phiếu'),

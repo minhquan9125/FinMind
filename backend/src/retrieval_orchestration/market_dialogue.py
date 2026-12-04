@@ -1,8 +1,9 @@
 """Calendar slots and references to articles already shown in this conversation."""
 import copy
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 import re
 
+from .retrieval_flow.history import VIETNAM
 from .retrieval_flow.intent import _fold, TICKERS
 from ..b1_answering.evidence.citations import CitationError, prepare_evidence
 
@@ -151,7 +152,7 @@ def news_reference(question, context, previous):
     norm = _fold(question).strip(' .?!')
     previous = previous or {}
     if (re.search(r'\b(?:bctc|bctn|bao cao tai chinh|bao cao thuong nien)\b',norm)
-            and not article_content_request(question,date.today())):
+            and not article_content_request(question, datetime.now(VIETNAM).date())):
         return None
     if (context or {}).get('source_type') not in ('NEWS','CONTENT'): return None
     if previous.get('scope', {}).get('source_type') not in ('NEWS','CONTENT'): return None

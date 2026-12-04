@@ -10,6 +10,7 @@ import uuid
 import re
 import unicodedata
 from .job_recovery import job_worker
+from .job_errors import describe_error, failure_fields
 from urllib.parse import urlparse
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
@@ -67,6 +68,14 @@ def auto_review_reasons(payload):
         if not published.tzinfo or published > datetime.now(timezone.utc) + timedelta(days=1):
             reasons.append('UNCONFIRMED_PUBLICATION_DATE')
     except (KeyError, ValueError, TypeError, AttributeError): reasons.append('UNCONFIRMED_PUBLICATION_DATE')
+    raw_symbols = payload.get('symbols')
+    has_company = (
+        (isinstance(raw_symbols, (list, tuple, set)) and any(isinstance(s, str) and s.strip() for s in raw_symbols))
+        or (isinstance(payload.get('symbol'), str) and bool(payload['symbol'].strip()))
+        or (isinstance(payload.get('company'), str) and bool(payload['company'].strip()))
+    )
+    if not has_company:
+        reasons.append('UNCONFIRMED_COMPANY_SYMBOL')
     return reasons
 
 
@@ -169,10 +178,16 @@ class Queue:
             row = c.execute('SELECT corpus_id FROM serving_corpus WHERE id=1').fetchone()
             return row[0] if row else default
 
-    def publish_corpus(self, corpus_id, index_id):
+    def publish_corpus(self, corpus_id, index_id, *, expected_previous=None, default_corpus=None) -> bool:
         with self.connect() as c:
+            if expected_previous is not None:
+                row = c.execute('SELECT corpus_id FROM serving_corpus WHERE id=1').fetchone()
+                current = row[0] if row else default_corpus
+                if str(current) != str(expected_previous):
+                    return False
             c.execute('INSERT INTO serving_corpus VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET corpus_id=excluded.corpus_id,index_id=excluded.index_id',
                       (str(uuid.UUID(corpus_id)), str(uuid.UUID(index_id))))
+        return True
 
     def finish_index(self, ident, details, *, corpus_id=None, default_corpus=None, expected_base=None):
         """Publish the serving pointer, job completion and article states together."""
@@ -214,6 +229,7 @@ class Queue:
                 c.execute('INSERT INTO audit(actor,action,resource,at) VALUES(?,?,?,?)',(actor,'RETRY_INDEX',successor,now()))
                 return successor
             data.pop('error',None)
+            data.pop('error_detail',None)
             data.update(phase='PUBLISHING' if data.get('manifest_sha256') else 'CHUNKING',auto_publish=True)
             c.execute("UPDATE jobs SET status='QUEUED',updated_at=?,details=? WHERE id=?",(now(),canonical(data),ident))
             c.execute('INSERT INTO audit(actor,action,resource,at) VALUES(?,?,?,?)',(actor,'RETRY_INDEX',ident,now()))
@@ -228,6 +244,7 @@ class Queue:
                 raise ValueError('JOB_RETRY_NOT_AVAILABLE')
             if c.execute("SELECT 1 FROM jobs WHERE status IN ('QUEUED','RUNNING')").fetchone():raise ValueError('ANOTHER_JOB_IS_RUNNING')
             data=json.loads(row['details']);data.pop('error',None)
+            data.pop('error_detail',None)
             c.execute("UPDATE jobs SET status='QUEUED',updated_at=?,details=? WHERE id=?",(now(),canonical(data),ident))
             c.execute('INSERT INTO audit(actor,action,resource,at) VALUES(?,?,?,?)',(actor,'RETRY_JOB',ident,now()))
         return ident
@@ -272,7 +289,11 @@ class Queue:
             row = c.execute('SELECT details,status FROM jobs WHERE id=?', (ident,)).fetchone()
             if not row: raise ValueError('JOB_NOT_FOUND')
             if row['status'] == 'INTERRUPTED': raise ValueError('JOB_INTERRUPTED')
-            data = json.loads(row[0]); data.update(details)
+            data = json.loads(row[0])
+            if status == 'RUNNING' and row['status'] != 'RUNNING':
+                data.pop('error', None)
+                data.pop('error_detail', None)
+            data.update(details)
             c.execute('UPDATE jobs SET status=?,updated_at=?,details=? WHERE id=?',
                       (status, now(), canonical(data), ident))
 
@@ -328,8 +349,22 @@ class Queue:
         with self.connect() as c:
             if c.execute('SELECT status FROM jobs WHERE id=?', (job_id,)).fetchone()[0] != 'RUNNING':
                 raise ValueError('JOB_NOT_RUNNING')
-            created = c.execute('INSERT OR IGNORE INTO articles VALUES(?,?,?,?,?,?)',
+            created = c.execute('INSERT OR IGNORE INTO articles(id,job_id,digest,payload,status,created_at) VALUES(?,?,?,?,?,?)',
                 (ident, job_id, checksum, canonical(payload), 'PENDING' if valid else 'QUARANTINED', now())).rowcount
+            stored = c.execute('SELECT id,status,payload FROM articles WHERE digest=?', (checksum,)).fetchone()
+            if stored is None:
+                raise ValueError('ARTICLE_SAVE_CONFLICT')
+            ident = stored['id']
+            if stored['status'] == 'DELETED':
+                tombstone_reason = json.loads(stored['payload'] or '{}').get('reason')
+                if tombstone_reason == 'NEWS_RETENTION_7D':
+                    # A retention-expired source starts a new retention cycle when re-crawled;
+                    # manual admin deletions remain permanent tombstones.
+                    c.execute('UPDATE articles SET job_id=?,payload=?,status=?,created_at=? WHERE id=?',
+                              (job_id, canonical(payload), 'PENDING' if valid else 'QUARANTINED', now(), ident))
+                    created = 1
+                else:
+                    return ident, False
             c.execute('INSERT OR IGNORE INTO job_articles VALUES(?,?)', (job_id, ident))
         return ident, bool(created)
 
@@ -527,7 +562,8 @@ def collect_fireant(limit, *, symbols=None, max_pages=5, include_market=True):
             try: candidate = next(stream)
             except StopIteration: continue
             except Exception as exc:
-                errors.append({'provider_id':None,'code':type(exc).__name__,'phase':'LISTING'})
+                errors.append({'provider_id':None,'code':type(exc).__name__,'phase':'LISTING',
+                               'error_detail': describe_error(exc, 'LISTING', provider='fireant')})
                 if len(errors) >= limit: return
                 continue
             streams.append(stream)
@@ -545,26 +581,35 @@ def collect_fireant(limit, *, symbols=None, max_pages=5, include_market=True):
             articles.append({**item, 'source': 'fireant', 'content': plain_text(raw.get('content') or raw.get('originalContent')),
                              'raw': raw, 'crawled_at': now()})
         except Exception as exc:
-            errors.append({'provider_id': candidate['provider_id'], 'code': type(exc).__name__})
+            errors.append({'provider_id': candidate['provider_id'], 'code': type(exc).__name__,
+                           'error_detail': describe_error(exc, 'FETCHING_ARTICLE', provider='fireant')})
     return articles, errors
 
 
 @job_worker
 def crawl_job(queue, ident, collector=None, extractor=None):
+    phase = 'COLLECTING'
     queue.update_job(ident, 'RUNNING', phase='COLLECTING')
     try:
         cfg = {**queue.config(), **queue.get_job(ident)['details'].get('crawl_scope', {})}
         articles, errors = (collector(cfg['limit']) if collector else collect_fireant(cfg['limit'],
             symbols=cfg['symbols'], max_pages=cfg['max_pages'], include_market=cfg['include_market']))
+        phase = 'SAVING_ARTICLES'
+        queue.update_job(ident, 'RUNNING', phase=phase, fetched=len(articles), errors=errors)
         created = 0
         new_ids = set()
         extraction_ids = set()
         for article in articles:
             aid, fresh = queue.save_article(ident, article); created += fresh
-            if fresh: new_ids.add(aid)
+            # Resume pending rows saved before a failed crawl as well. The
+            # review operation itself only accepts PENDING rows in this set.
+            new_ids.add(aid)
             if {'OCR_REQUIRED','ATTACHMENT_TEXT_REQUIRED'} & set(auto_review_reasons(article)):
-                record = queue.article(aid)
-                if fresh:
+                try:
+                    record = queue.article(aid)
+                except ValueError:
+                    record = None
+                if record is not None and (fresh or record['status'] == 'PENDING'):
                     # Hold immediately: an unread PDF/image is not a review-ready article.
                     queue.review(aid,'QUARANTINED','source-preprocess-v1: Đang đọc PDF/OCR trước khi duyệt.',
                                  'auto:crawl:' + ident)
@@ -576,6 +621,7 @@ def crawl_job(queue, ident, collector=None, extractor=None):
         read_source = extractor or extract_revision
         results = []
         for position, aid in enumerate(sorted(extraction_ids), 1):
+            phase = 'OCR'
             queue.update_job(ident,'RUNNING',phase='OCR',current_article_id=aid,
                              completed=position-1,total=len(extraction_ids))
             new_ids.discard(aid)
@@ -586,13 +632,15 @@ def crawl_job(queue, ident, collector=None, extractor=None):
                 # originals are immutable and marked SUPERSEDED, never approved.
             except Exception as exc:
                 if queue.get_job(ident)['status']=='INTERRUPTED': return
-                errors.append({'article_id':aid,'phase':'SOURCE_EXTRACTION','code':type(exc).__name__})
+                errors.append({'article_id':aid,'phase':'SOURCE_EXTRACTION','code':type(exc).__name__,
+                               'error_detail': describe_error(exc, 'SOURCE_EXTRACTION', provider='fireant')})
                 current=queue.article(aid)
                 if (current['status']=='QUARANTINED' and current['reviews']
                         and current['reviews'][-1]['actor'].startswith('auto:')):
                     queue.review(aid,'QUARANTINED','source-preprocess-v1: Đọc nguồn thất bại: ' + type(exc).__name__,
                                  'auto:crawl:' + ident)
             queue.update_job(ident,'RUNNING',completed=position,total=len(extraction_ids),results=results,errors=errors)
+        phase = 'REVIEWING'
         auto = queue.auto_review('crawl:' + ident, new_ids) if cfg['auto_approve'] else None
         queue.update_job(ident, 'PARTIAL' if errors else 'COMPLETED', phase='WAITING_REVIEW',
                          fetched=len(articles), new_articles=created, duplicates=len(articles)-created, errors=errors,
@@ -600,4 +648,5 @@ def crawl_job(queue, ident, collector=None, extractor=None):
                          scope={k:cfg[k] for k in ('provider','symbols','max_pages','include_market','limit')})
     except Exception as exc:
         if queue.get_job(ident)['status'] != 'INTERRUPTED':
-            queue.update_job(ident, 'FAILED', phase='COLLECTING', error=type(exc).__name__)
+            queue.update_job(ident, 'FAILED', phase=phase,
+                             **failure_fields(exc, phase, job_id=ident, provider='fireant'))

@@ -1,7 +1,4 @@
-"""Read-only views of the corpus versions stored in PostgreSQL for the admin page.
-
-Nothing here writes: switching or freezing a corpus stays in the ingestion/index jobs.
-"""
+"""Views and controlled serving/archive state transitions of corpus versions for the admin page."""
 from __future__ import annotations
 
 import uuid
@@ -37,7 +34,8 @@ async def switch_serving(conn, queue, corpus_id, default_corpus, actor, publish=
     cid = row['corpus_version_id']
     if queue.serving_corpus(default_corpus) == cid: raise CorpusActionError('ALREADY_SERVING')
     previous = queue.serving_corpus(default_corpus)
-    queue.publish_corpus(cid, row['index_version_id'])
+    if not queue.publish_corpus(cid, row['index_version_id'], expected_previous=previous, default_corpus=default_corpus):
+        raise CorpusActionError('CORPUS_STATE_CHANGED')
     queue.audit(actor, 'SWITCH_CORPUS', f'{previous}->{cid}')
     shared = bool(await publish(cid, row['index_version_id'], actor)) if publish else False
     return {'corpus_version_id': cid, 'previous_corpus_id': previous, 'warmed': await _warm(conn, row), 'shared': shared}

@@ -32,7 +32,8 @@ class LiveApiTests(unittest.TestCase):
         self.app.include_router(router)
         self.app.state.live = self.service
         self.app.dependency_overrides[get_market_data_repository] = lambda: self.repo
-        self.app.dependency_overrides[current_principal] = lambda: Principal(uuid4(), frozenset({"ADMINISTRATOR"}))
+        principal = Principal(uuid4(), frozenset({"ADMINISTRATOR"}))
+        self.app.dependency_overrides[current_principal] = lambda: principal
         self.client = TestClient(self.app)
         self.viewer = str(uuid4())
 

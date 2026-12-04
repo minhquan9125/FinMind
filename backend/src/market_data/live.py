@@ -128,19 +128,25 @@ class LiveCoordinator:
 
     def watch(self, viewer_id, symbol):
         stock_symbol(symbol)
+        owner_prefix = viewer_id.split(":", 1)[0] + ":" if ":" in str(viewer_id) else None
         with self._lock:
             self._active()
-            if viewer_id not in self._viewers and len(self._viewers) >= 1000:
-                raise OverflowError("Đã đạt giới hạn số người xem.")
+            if viewer_id not in self._viewers:
+                if owner_prefix and sum(1 for k in self._viewers if str(k).startswith(owner_prefix)) >= 20:
+                    raise OverflowError("Đã đạt giới hạn phiên xem trực tiếp trên tài khoản này.")
+                if len(self._viewers) >= 1000:
+                    raise OverflowError("Đã đạt giới hạn số người xem.")
             # Account for this viewer switching away from its previous symbol.
             other = {s for key, (s, _) in self._viewers.items() if key != viewer_id}
             if len(other | set(self._tracked) | {symbol}) > 100:
                 raise OverflowError("Đã đạt giới hạn 100 mã đang xem.")
             self._viewers[viewer_id] = (symbol, self.clock() + self.lease_seconds)
 
-    def unwatch(self, viewer_id):
+    def unwatch(self, viewer_id, *, fallback_unowned_id=None):
         with self._lock:
             self._viewers.pop(viewer_id, None)
+            if fallback_unowned_id is not None and ":" not in str(fallback_unowned_id):
+                self._viewers.pop(fallback_unowned_id, None)
 
     def _is_open(self, symbol):
         entry = self._overlays.get(symbol)

@@ -64,6 +64,7 @@ async def ask_fallback(provider, budget, decided, question, *, timeout=FALLBACK_
     }
 
     async def call():
+        budget.check_daily_budget()
         ticket = budget.reserve(await provider.count_tokens(body))
         generated = await provider.generate(body)
         try:

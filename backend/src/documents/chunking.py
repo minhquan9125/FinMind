@@ -26,10 +26,15 @@ class RawChunk:
     char_end: int
 
 
-def extract_pages(pdf_bytes: bytes) -> list[Page]:
+MAX_PDF_PAGES = 300
+
+
+def extract_pages(pdf_bytes: bytes, *, max_pages: int = MAX_PDF_PAGES) -> list[Page]:
     """Extract per-page text from a PDF file, mirroring extractPages() in the
     original demo (pdf.js getTextContent + whitespace collapsing)."""
     reader = PdfReader(BytesIO(pdf_bytes))
+    if max_pages and len(reader.pages) > max_pages:
+        raise ValueError(f"PDF exceeds maximum supported page count ({max_pages}).")
     pages: list[Page] = []
     for index, page in enumerate(reader.pages, start=1):
         raw = page.extract_text() or ""

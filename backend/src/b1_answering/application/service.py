@@ -1,13 +1,11 @@
 """B1 retrieval-to-draft composition with an opt-in B3 verification wrapper."""
-import asyncio
 import copy
-import time
 from ...core.usage_tracking import stage
 from ..core.policy import Budget, Limits, PolicyError
 from ..evidence.citations import CitationError, prepare_evidence, validate_draft
 from ..evidence.prompt import PROMPT_VERSION, build_request
 from ..evidence import grounded
-from ..providers.gemini import GeminiError, GeminiProvider
+from ..providers.gemini import GeminiError
 from .presentation import present_answer
 
 
@@ -74,7 +72,8 @@ async def _complete_b1(question, result, *, provider, limits=None, budget=None):
                               'Hiển thị đoạn nguồn đã kiểm tra trích dẫn; không phải bản diễn đạt của mô hình.', excerpt)
         if code in ('NO_EVIDENCE', 'INVALID_EVIDENCE', 'INVALID_CITATION', 'UNSUPPORTED_CLAIM'):
             return finish('INSUFFICIENT_EVIDENCE', code, 'Chưa đủ bằng chứng phù hợp để trả lời.')
-        if code in ('INPUT_LIMIT_EXCEEDED', 'CALL_LIMIT_EXCEEDED', 'BUDGET_EXCEEDED', 'OUTPUT_LIMIT_EXCEEDED', 'USAGE_LIMIT_EXCEEDED'):
+        if code in ('INPUT_LIMIT_EXCEEDED', 'CALL_LIMIT_EXCEEDED', 'BUDGET_EXCEEDED',
+                    'OUTPUT_LIMIT_EXCEEDED', 'USAGE_LIMIT_EXCEEDED', 'DAILY_BUDGET_EXCEEDED'):
             return finish('BUDGET_EXCEEDED', code, 'Yêu cầu đã chạm giới hạn cấu hình; không gọi lại tự động.')
         return finish('SYSTEM_UNAVAILABLE', code, 'Dịch vụ tạm thời chưa phản hồi hợp lệ; vui lòng thử lại sau.')
 
@@ -102,50 +101,24 @@ async def _complete_b1(question, result, *, provider, limits=None, budget=None):
     snap = budget.snapshot()
     if snap['calls_used'] >= limits.max_generation_calls or limits.max_total_tokens - snap['tokens_reserved'] < limits.max_output_tokens:
         return failure('BUDGET_EXCEEDED')
-    deadline = time.monotonic() + limits.read_timeout_seconds
-
-    async def bounded(factory):
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            raise TimeoutError()
-        value = await asyncio.wait_for(factory(), remaining)
-        if time.monotonic() > deadline:
-            raise TimeoutError()
-        return value
-
     try:
-        tokens = await bounded(lambda: provider.count_tokens(request))
-        ticket = budget.reserve(tokens)
-    except TimeoutError:
-        return failure('GEMINI_TIMEOUT')
+        budget.check_daily_budget()
+    except PolicyError as exc:
+        trace.append({'event': 'daily_budget_hard_stop', 'enforcement': 'HARD_STOP', 'reason_code': exc.code})
+        return failure(exc.code)
+    from ..providers.failover import generate_budgeted, FailoverProvider
+    if isinstance(provider, FailoverProvider):
+        manifest['billing_policy'] = 'PROVIDER_API_ACCOUNT'
+        manifest['primary_timeout_seconds'] = provider.primary_timeout
+    try:
+        generated = await generate_budgeted(provider, request, budget, trace)
     except (GeminiError, PolicyError) as exc:
         return failure(exc.code)
-    trace.append({'event': 'generation_reserved', 'input_tokens': tokens})
-    manifest['components']['gemini'] = isinstance(provider, GeminiProvider) or isinstance(getattr(provider,'delegate',None), GeminiProvider)
-
-    def retain_unknown():
-        try:
-            budget.settle(ticket, None)
-        except PolicyError:
-            pass
-
-    try:
-        generated = await bounded(lambda: provider.generate(request))
-    except BaseException as exc:
-        retain_unknown()
-        if isinstance(exc, TimeoutError):
-            return failure('GEMINI_TIMEOUT')
-        if isinstance(exc, GeminiError):
-            return failure(exc.code)
-        raise  # Cancellation, system interrupts and unexpected programming errors propagate.
-    if not isinstance(generated, dict):
-        retain_unknown()
-        return failure('INVALID_GEMINI_RESPONSE')
+    used = generated.get('provider', 'gemini')
+    manifest['provider_used'] = used
+    manifest['components']['gemini'] = used == 'gemini'
+    manifest['components']['openai'] = used == 'openai'
     manifest['model_returned'] = generated.get('model_version')
-    try:
-        budget.settle(ticket, generated.get('usage'))
-    except PolicyError as exc:
-        return failure(exc.code)
     payload = generated.get('payload')
     if (natural and isinstance(payload, dict) and payload.get('claims') == []
             and (result.get('scope') or {}).get('source_type') != 'BCTC'):

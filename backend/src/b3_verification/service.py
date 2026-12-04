@@ -46,7 +46,8 @@ def request(stage, question, scope, evidence, draft=None):
     safe_scope['market_request'] = {k: market_request[k] for k in
         ('focus', 'start_day', 'end_day', 'requested_day') if k in market_request}
     sources = []
-    for item in evidence.values():
+    items = evidence.values() if isinstance(evidence, dict) else (evidence or [])
+    for item in items:
         source = {k: item[k] for k in ('evidence_id', 'source_type', 'title', 'passage', 'locator') if k in item}
         snapshot = item.get('snapshot') or {}
         source['time_metadata'] = {k: snapshot[k] for k in
@@ -142,6 +143,7 @@ async def call_verifier(provider, req, limits, budget):
     settled = False
     deadline = time.monotonic() + limits.read_timeout_seconds
     try:
+        budget.check_daily_budget()
         async with asyncio.timeout(limits.read_timeout_seconds):
             tokens = await provider.count_tokens(req)
             if time.monotonic() >= deadline:

@@ -74,7 +74,7 @@ test('key form errors are specific and never contain the key', async () => {
 
 test('key error codes map to readable text and the disabled store explains how to enable it', async () => {
   const { keyErrorMessage } = await import('./limitsForm.js');
-  assert.match(keyErrorMessage('KEY_REJECTED', 409), /Google từ chối/);
+  assert.match(keyErrorMessage('KEY_REJECTED', 409), /Nhà cung cấp từ chối/);
   assert.match(keyErrorMessage('KEY_STORE_DISABLED', 503), /GEMINI_KEYS_SECRET/);
   assert.match(keyErrorMessage('KEY_DUPLICATE', 409), /đã có/);
   assert.equal(keyErrorMessage('X', 403), 'Tài khoản không có quyền quản trị.');

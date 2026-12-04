@@ -3,8 +3,10 @@
 import json
 import hashlib
 from pathlib import Path
+import re
 
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile
+from fastapi.concurrency import run_in_threadpool
 
 from ...auth.authorization import READ_ROLES, WRITE_ROLES, require_roles
 from ...core.config import Settings, get_settings
@@ -22,6 +24,47 @@ from ...documents.text_analysis import (
 )
 
 router = APIRouter(prefix="/api/documents", tags=["documents"])
+
+MAX_UPLOAD_BYTES = 25 * 1024 * 1024
+MAX_JSON_DEPTH = 32
+_SYMBOL_RE = re.compile(r"^[A-Za-z0-9]{1,10}$")
+
+
+async def _read_upload_bounded(file: UploadFile, max_bytes: int | None = None) -> bytes:
+    """Read an upload in chunks so oversized files abort with 413 before exhausting memory."""
+    limit = MAX_UPLOAD_BYTES if max_bytes is None else max_bytes
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        piece = await file.read(min(1024 * 1024, max(1, limit + 1)))
+        if not piece:
+            break
+        total += len(piece)
+        if total > limit:
+            mb = limit // (1024 * 1024)
+            label = f"{mb} MB" if mb >= 1 else f"{limit} bytes"
+            raise HTTPException(
+                status_code=413,
+                detail=f"Uploaded file exceeds the {label} limit.",
+            )
+        chunks.append(piece)
+    return b"".join(chunks)
+
+
+def _validate_json_depth(value, *, max_depth: int = MAX_JSON_DEPTH) -> None:
+    stack = [(value, 0)]
+    while stack:
+        current, depth = stack.pop()
+        if depth > max_depth:
+            raise HTTPException(status_code=400, detail="JSON nesting depth exceeds maximum limit.")
+        if isinstance(current, dict):
+            for child in current.values():
+                if isinstance(child, (dict, list)):
+                    stack.append((child, depth + 1))
+        elif isinstance(current, list):
+            for child in current:
+                if isinstance(child, (dict, list)):
+                    stack.append((child, depth + 1))
 
 
 async def _ingest_pages(
@@ -45,7 +88,7 @@ async def _ingest_pages(
     tf_list, df, _ttf = term_frequencies(chunk_texts)
 
     # Ranking now comes from BAAI/bge-m3 dense embeddings (ADR04), not TF-IDF.
-    embeddings = embedder.embed_texts(chunk_texts)
+    embeddings = await run_in_threadpool(embedder.embed_texts, chunk_texts)
 
     pool = get_pool()
     index_version_id = await repository.ensure_index_version(
@@ -111,8 +154,15 @@ async def upload_document(
     if file.content_type not in ("application/pdf", "application/x-pdf"):
         raise HTTPException(status_code=400, detail="Only PDF files are supported.")
 
-    pdf_bytes = await file.read()
-    pages = extract_pages(pdf_bytes)
+    pdf_bytes = await _read_upload_bounded(file)
+    if not pdf_bytes.lstrip().startswith(b"%PDF-"):
+        raise HTTPException(status_code=400, detail="Invalid PDF file header.")
+    try:
+        pages = await run_in_threadpool(extract_pages, pdf_bytes)
+    except ValueError as exc:
+        raise HTTPException(status_code=413, detail=str(exc)) from None
+    except Exception:
+        raise HTTPException(status_code=400, detail="Unable to parse PDF file.") from None
     return await _ingest_pages(
         pages,
         file.filename or "document.pdf",
@@ -139,11 +189,12 @@ async def upload_json_document(
     if not (filename.endswith(".json") or file.content_type in ("application/json", "text/json")):
         raise HTTPException(status_code=400, detail="Only JSON files are supported.")
 
-    raw_bytes = await file.read()
+    raw_bytes = await _read_upload_bounded(file)
     try:
         data = json.loads(raw_bytes)
-    except json.JSONDecodeError as exc:
-        raise HTTPException(status_code=400, detail=f"Invalid JSON: {exc}") from None
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        raise HTTPException(status_code=400, detail="Invalid JSON payload.") from None
+    _validate_json_depth(data)
 
     is_financial_payload = is_normalized_financial_payload(data)
     if is_financial_payload:
@@ -171,12 +222,18 @@ async def import_symbol(
 ) -> DocumentOut:
     """Ingest one of data_pipeline's pre-scraped data/normalized/{SYMBOL}.json
     files directly from disk, without requiring a manual upload."""
+    if not _SYMBOL_RE.fullmatch(symbol or ""):
+        raise HTTPException(status_code=400, detail="Invalid stock symbol.")
     symbol = symbol.upper()
-    path = Path(settings.financial_data_dir) / f"{symbol}.json"
-    if not path.exists():
+    base_dir = Path(settings.financial_data_dir).resolve()
+    candidate = base_dir / f"{symbol}.json"
+    if candidate.is_symlink():
+        raise HTTPException(status_code=400, detail="Invalid stock symbol.")
+    path = candidate.resolve()
+    if path.parent != base_dir or not path.is_file():
         raise HTTPException(
             status_code=404,
-            detail=f"No normalized data file found for symbol '{symbol}' (expected {path}).",
+            detail=f"No normalized data file found for symbol '{symbol}'.",
         )
 
     source_bytes = path.read_bytes()
@@ -238,8 +295,8 @@ async def get_chunk_details(
 @router.get("/{document_id}/vocab", response_model=VocabResponse, dependencies=[Depends(require_roles(*READ_ROLES))])
 async def get_vocab(
     document_id: str,
-    q: str | None = Query(default=None, description="Filter tokens containing this substring"),
-    limit: int = Query(default=300, le=1000),
+    q: str | None = Query(default=None, max_length=200, description="Filter tokens containing this substring"),
+    limit: int = Query(default=300, ge=1, le=1000),
     settings: Settings = Depends(get_settings),
 ) -> VocabResponse:
     pool = get_pool()

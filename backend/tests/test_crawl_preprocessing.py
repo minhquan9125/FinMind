@@ -5,7 +5,7 @@ from src.documents import admin_news_ocr as ocr
 def article(ident, content='Xem tệp đính kèm'):
     return {'title':f'Tài liệu kiểm thử {ident}','source':'fireant',
         'url':f'https://fireant.vn/bai-viet/test/{ident}','content':content,
-        'published_at':'2026-11-01T07:00:00+07:00',
+        'published_at':'2026-11-01T07:00:00+07:00','symbols':['FPT'],
         'raw':{'type':1,'postID':ident,'files':[{'fileName':'report.pdf',
             'fileContentUrl':f'https://mobiv2.fireant.vn/News/NewsAttachedFile/{ident}'}]}}
 

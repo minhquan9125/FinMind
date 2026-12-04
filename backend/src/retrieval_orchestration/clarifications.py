@@ -44,9 +44,10 @@ GROUPS = {
 
 def metric_group(norm):
     for pattern, group in (
-        (r'\b(?:no vay|khoan vay)\b', 'BORROWING'), (r'\bno\b', 'DEBT'),
-        (r'\bdoanh thu\b', 'REVENUE'), (r'\b(?:dong tien|luu chuyen tien)\b', 'CASH_FLOW'),
-        (r'\btai san\b', 'ASSETS'), (r'\bvon\b', 'EQUITY'),
+        (r'\b(?:no vay|khoan vay)\b', 'BORROWING'), (r'\b(?:no|debt|liabilities)\b', 'DEBT'),
+        (r'\b(?:doanh thu|revenue)\b', 'REVENUE'), (r'\b(?:dong tien|luu chuyen tien|cash flow)\b', 'CASH_FLOW'),
+        (r'\b(?:tai san|assets)\b', 'ASSETS'), (r'\b(?:von|equity)\b', 'EQUITY'),
+        (r'\b(?:loi nhuan|profit)\b', 'PROFIT'),
     ):
         if re.search(pattern, norm):
             return group

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import calendar
+from collections import OrderedDict
 import copy
 from datetime import date, datetime, timedelta, timezone
 import hashlib
@@ -25,7 +26,12 @@ from ..b1_answering.evidence.live_contract import reporting_entity_matches
 from ..documents import repository
 from ..documents.chunk_reconstruction import ReconstructionError
 from .retrieval_flow.conversation import _resolve_relative_periods, STOP_WORDS
+from .retrieval_flow.history import VIETNAM
 from .retrieval_flow.intent import _fold, _period, TICKERS
+
+
+def _vn_today() -> date:
+    return datetime.now(VIETNAM).date()
 from .clarifications import apply_clarification, metric_group, resolve_reply
 from .market_dialogue import article_query, calendar_day, news_reference, article_content_request
 from .context_policy import question_context
@@ -126,7 +132,26 @@ def _live_period(norm, metric, scope):
     return _period(norm, 'TOTAL_ASSETS' if metric in POINT_METRICS else metric)
 
 
+def _company_current_symbols(text):
+    """Recognize company + current-time alone, without inventing a subject."""
+    from .hybrid_router.decision_engine import DEFAULT_COMPANIES
+    names = {s.lower(): (s,) for s in set(TICKERS) | set(registered_symbols())}
+    names.update(DEFAULT_COMPANIES)
+    norm = _fold(text).strip(' .?!')
+    for name in sorted(names, key=len, reverse=True):
+        if re.fullmatch(r'(?:con\s+)?(?:' + re.escape(name) +
+                        r')\s+(?:hom nay|hien tai|moi nhat|hn|hnay)(?:\s+thi sao)?', norm):
+            return list(names[name])
+    return []
+
+
 def _market_intent(norm, context, today):
+    if _company_current_symbols(norm):
+        prior = (context or {}).get('_market_request') or {}
+        if prior.get('kind') in ('QUOTE', 'NEWS'):
+            # A daily follow-up continues the subject, never a selected old article.
+            return {'kind': prior['kind'], 'day': calendar_day(norm, today) or today.isoformat(),
+                    'action': 'LIST', 'current': True}
     article_request = article_content_request(norm, today)
     if article_request:
         return article_request
@@ -205,20 +230,28 @@ def _market_intent(norm, context, today):
             and (price or (prior and prior.get('kind') == 'QUOTE'))):
         return {'kind': 'QUOTE', 'day': None, 'action': 'LIST', 'invalid_date': True}
     if day and prior and re.fullmatch(r'(?:con\s+)?(?:(?:hom|ngay)\s+)?(?:hom nay|hom qua|hom kia|\d{1,2}/\d{1,2}/\d{4}|\d{4}-\d{2}-\d{2})(?:\s+thi sao)?', norm.rstrip(' .?!')):
-        return {**copy.deepcopy(prior), 'day': day}
+        request = {**copy.deepcopy(prior), 'day': day}
+        request.pop('current', None)
+        if prior.get('kind') == 'QUOTE' and day == today.isoformat() and current:
+            request['current'] = True
+        return request
     market_day = day and (price or re.search(r'\bhom (?:nay|qua|kia)\b', norm) or day == today.isoformat())
     if (news or price) and (not dated or market_day):
         if price or news:
             if price and causal:
                 return {'kind': 'ANALYSIS', 'day': day, 'action': 'ANALYSIS'}
-            return {'kind': 'QUOTE' if price else 'NEWS', 'day': day, 'action': action}
+            request = {'kind': 'QUOTE' if price else 'NEWS', 'day': day, 'action': action}
+            if price and current and (day is None or day == today.isoformat()):
+                request['current'] = True
+            return request
     financial = metric_group(norm) or any(_fold(a) in norm for aliases in METRIC_ALIASES.values() for a in aliases)
     followup = (_company_reply(norm,list(set(TICKERS)|set(registered_symbols())))
                 or (prior and prior.get('kind')=='NEWS' and norm in ('fireant','cafef'))
                 or (bool((context or {}).get('_clarification_state')) and bool(re.fullmatch(r'[1-9]',norm))))
     if prior and not news and not price and not dated and not financial:
         if norm in ('hom nay', 'hien tai', 'moi nhat'):
-            return {**copy.deepcopy(prior), 'day': today.isoformat() if norm == 'hom nay' else None}
+            return {**copy.deepcopy(prior), 'day': today.isoformat() if norm == 'hom nay' else None,
+                    'current': prior.get('kind') == 'QUOTE'}
         if prior['kind'] == 'NEWS' and re.fullmatch(r'(?:tom tat|tong hop)(?: lai| di| giup toi)?', norm):
             return {**copy.deepcopy(prior), 'action': 'SUMMARY'}
         if followup:
@@ -350,6 +383,20 @@ def content_fallback_scope(question, decision):
 def analyze_live(text, context=None, *, today=None):
     """Resolve explicit slots and follow-ups without generating values or SQL."""
     today = today or datetime.now(timezone(timedelta(hours=7))).date()
+    current_companies = _company_current_symbols(text)
+    if current_companies:
+        prior = (context or {}).get('_market_request') or {}
+        if prior.get('kind') not in ('QUOTE', 'NEWS'):
+            label = ', '.join(current_companies)
+            return dict(decision='ASK_CLARIFICATION', reason_code='AMBIGUOUS_MARKET_SUBJECT',
+                        message=f'Bạn muốn xem giá cổ phiếu {label} hay tin tức {label} hôm nay?',
+                        scope={'companies': current_companies, 'periods': [today.isoformat()]},
+                        clarification_options=[
+                            {'id': '1', 'label': 'Giá cổ phiếu',
+                             'reply': f'Giá {label} hôm nay', 'description': ''},
+                            {'id': '2', 'label': 'Tin tức',
+                             'reply': f'Tin tức {label} hôm nay', 'description': ''}])
+        context = {'companies': current_companies, '_market_request': copy.deepcopy(prior)}
     context = question_context(text, context, today)
     raw_market_request = _market_intent(_fold(text), context, today)
     text = normalize_user_text(text, context)
@@ -387,7 +434,7 @@ def analyze_live(text, context=None, *, today=None):
                         'entity_mentions', 'operation', 'targets', 'route_hint'):
                 scope.pop(key, None)
         decision.update(decision=branch, reason_code=reason, message=message)
-        return apply_clarification(decision, context, today or date.today())
+        return apply_clarification(decision, context, today or _vn_today())
     if norm in ('/moi', '/new'):
         decision['scope'] = {}
         return finish('ASK_CLARIFICATION', 'NEW_CONVERSATION', 'Đã bắt đầu câu hỏi mới. Bạn muốn xem mã, chỉ tiêu hoặc tin tức nào?')
@@ -757,17 +804,42 @@ class DenseEvidenceRetriever:
         # published corpus is picked up within this many seconds. Never caches a failure.
         self.corpus_cache_seconds = 120 if corpus_resolver is not None else 0
         self._corpus_cache = None
+        self._embed_cache = OrderedDict()
+        self._embed_cache_lock = threading.Lock()
+        self._embed_cache_maxsize = 256
+        self._retrieve_concurrency = 4
+
+    def _embed_query_cached(self, text):
+        cache = getattr(self, '_embed_cache', None)
+        lock = getattr(self, '_embed_cache_lock', None)
+        key = (getattr(self.embedder, 'model_name', None), getattr(self.embedder, 'revision', None), text)
+        if cache is not None and lock is not None:
+            with lock:
+                cached = cache.get(key)
+                if cached is not None:
+                    cache.move_to_end(key)
+                    return list(cached)
+        with _embedding_lock:
+            vector = self.embedder.embed_query(text)
+        if cache is not None and lock is not None and isinstance(vector, (list, tuple)) and vector:
+            with lock:
+                cache[key] = tuple(vector)
+                cache.move_to_end(key)
+                maxsize = getattr(self, '_embed_cache_maxsize', 256)
+                while len(cache) > maxsize:
+                    cache.popitem(last=False)
+        return list(vector) if isinstance(vector, tuple) else vector
 
     def _hybrid_instance(self):
         from ..vector_retrieval.backend import HybridRetriever
         if self._hybrid is None:
             delegate = self.embedder
+            retriever = self
             class LockedEmbedder:
                 model_name = delegate.model_name
                 revision = delegate.revision
                 def embed_query(self, text):
-                    with _embedding_lock:
-                        return delegate.embed_query(text)
+                    return retriever._embed_query_cached(text)
             # Frozen corpora are immutable. Membership/model fingerprints and
             # returned source hashes are still checked on every search.
             self._hybrid = HybridRetriever(self.pool, LockedEmbedder(), corpus_version_id=self.corpus_version_id,
@@ -869,12 +941,10 @@ class DenseEvidenceRetriever:
             self._embedding_init_task = None
             raise ReconstructionError('EMBEDDING_INIT_FAILED', 'Embedding initialization failed') from exc
 
+    @stage('embed')
     async def _embed(self, question):
         await self._ensure_embedding_ready()
-        def embed():
-            with _embedding_lock:
-                return self.embedder.embed_query(question)
-        vector = await asyncio.to_thread(embed)
+        vector = await asyncio.to_thread(self._embed_query_cached, question)
         if (len(vector) != 1024 or any(type(v) not in (int, float) or not math.isfinite(v) for v in vector)
                 or not any(vector)):
             raise ReconstructionError('INVALID_QUERY_VECTOR', 'Invalid embedding')
@@ -1113,20 +1183,23 @@ class DenseEvidenceRetriever:
         )
         companies = scope['companies'] or ([None] if scope.get('topic') == 'EVENT_IMPACT' else [])
         periods = [None] if doc_type == 'COMPANY_PROFILE' else scope['periods']
-        for company in companies:
-            for period in periods:
+        pairs = [(company, period) for company in companies for period in periods]
+        recovery_state = {'deadline': None}
+        sem = asyncio.Semaphore(max(1, getattr(self, '_retrieve_concurrency', 4)))
+
+        async def _fetch_pair(company, period):
+            async with sem:
+                pair_trace = []
                 latest_period = period == 'LATEST_AVAILABLE_PERIOD'
                 lookup_period = None if latest_period else period
                 if doc_type == 'FINANCIAL_STATEMENT' and latest_period:
-                    lookup_period = await self._financial_latest_period(company,corpus)
+                    lookup_period = await self._financial_latest_period(company, corpus)
                     if not lookup_period:
-                        items=[]
-                        break
+                        return None, pair_trace
                 if doc_type == 'ANNUAL_REPORT' and latest_period:
                     lookup_period = await self._annual_latest_year(company, corpus)
                     if not lookup_period:
-                        items = []
-                        break
+                        return None, pair_trace
                 if self.backend == 'hybrid':
                     rows = await self._hybrid_rows(search_question, scope, corpus, company, lookup_period, doc_type)
                 else:
@@ -1139,102 +1212,120 @@ class DenseEvidenceRetriever:
                     )
                 if doc_type == 'ANNUAL_REPORT':
                     from ..vector_retrieval.ranking import rrf
-                    lexical=await self._annual_lexical_rows(search_question,corpus,company,lookup_period)
-                    recovery_trace.append(dict(source='BCTN',method='SCOPED_BM25',company=company,period=lookup_period,items=len(lexical)))
+                    lexical = await self._annual_lexical_rows(search_question, corpus, company, lookup_period)
+                    pair_trace.append(dict(source='BCTN', method='SCOPED_BM25', company=company, period=lookup_period, items=len(lexical)))
                     if lexical:
-                        members={row['chunk_id']:dict(row) for row in [*rows,*lexical]}
-                        ranked=rrf([(row['chunk_id'],float(row['score'])) for row in rows],
-                                   [(row['chunk_id'],float(row['score'])) for row in lexical],limit=20)
-                        rows=[dict(members[r['chunk_id']],score=r['rrf_score'],score_type='RRF') for r in ranked]
-                        rows.sort(key=lambda row:not row.get('_phrase_match',False))
+                        members = {row['chunk_id']: dict(row) for row in [*rows, *lexical]}
+                        ranked = rrf([(row['chunk_id'], float(row['score'])) for row in rows],
+                                     [(row['chunk_id'], float(row['score'])) for row in lexical], limit=20)
+                        rows = [dict(members[r['chunk_id']], score=r['rrf_score'], score_type='RRF') for r in ranked]
+                        rows.sort(key=lambda row: not row.get('_phrase_match', False))
                     rows = await self._annual_rows(rows, corpus, company, lookup_period)
                 elif doc_type == 'NEWS':
                     from ..vector_retrieval.ranking import rrf
                     if scope.get('_admin_source_url'):
-                        lexical=await self._news_lexical_rows(search_question,corpus,company,lookup_period,
-                                                              source_url=scope['_admin_source_url'])
+                        lexical = await self._news_lexical_rows(search_question, corpus, company, lookup_period,
+                                                                source_url=scope['_admin_source_url'])
                     else:
-                        lexical=await self._news_lexical_rows(search_question,corpus,company,lookup_period)
-                    recovery_trace.append(dict(source='NEWS',method='SCOPED_BM25',company=company,period=lookup_period,items=len(lexical)))
+                        lexical = await self._news_lexical_rows(search_question, corpus, company, lookup_period)
+                    pair_trace.append(dict(source='NEWS', method='SCOPED_BM25', company=company, period=lookup_period, items=len(lexical)))
                     if lexical:
-                        members={row['chunk_id']:dict(row)for row in [*rows,*lexical]}
-                        ranked=rrf([(row['chunk_id'],float(row['score']))for row in rows],
-                            [(row['chunk_id'],float(row['score']))for row in lexical],limit=20)
-                        rows=[dict(members[r['chunk_id']],score=r['rrf_score'],score_type='RRF')for r in ranked]
-                elif doc_type in ('FINANCIAL_STATEMENT','COMPANY_PROFILE'):
+                        members = {row['chunk_id']: dict(row) for row in [*rows, *lexical]}
+                        ranked = rrf([(row['chunk_id'], float(row['score'])) for row in rows],
+                                     [(row['chunk_id'], float(row['score'])) for row in lexical], limit=20)
+                        rows = [dict(members[r['chunk_id']], score=r['rrf_score'], score_type='RRF') for r in ranked]
+                elif doc_type in ('FINANCIAL_STATEMENT', 'COMPANY_PROFILE'):
                     # A failed top-k window is not evidence of missing data.
                     # Try one independent, bounded lexical search of the same
                     # frozen company/period/source before composing an answer.
-                    metric=scope.get('metric_code')
-                    usable=[r for r in rows if (not metric or '('+metric+')' in r.get('text',''))
-                        and (doc_type!='FINANCIAL_STATEMENT' or reporting_entity_matches(
-                            r.get('text','').split('\n',1)[0],scope.get('reporting_entity','UNKNOWN')))]
-                    if doc_type=='FINANCIAL_STATEMENT' and scope.get('measure_basis') in ('YTD','STANDALONE_QUARTER'):
-                        ytd=scope['measure_basis']=='YTD'
-                        usable=[row for row in usable if bool(re.search(r'\b(?:luy ke|ytd)\b',
-                            _fold(row.get('text','').split('\n',1)[0])))==ytd]
-                    if not usable:
-                        if recovery_deadline is None:
-                            recovery_deadline=asyncio.get_running_loop().time()+20
-                        remaining=recovery_deadline-asyncio.get_running_loop().time()
-                        attempt=dict(source=source_type,method='SCOPED_BM25',company=company,period=lookup_period)
-                        try:
-                            if remaining<=0:raise TimeoutError
-                            recovered=await asyncio.wait_for(self._scoped_lexical_rows(
-                                search_question,corpus,company,lookup_period,doc_type),remaining)
-                            attempt.update(status='COMPLETE',items=len(recovered))
-                        except TimeoutError:
-                            recovered=[]
-                            attempt.update(status='TIMEOUT',items=0)
-                        recovered=[dict(row,score=1/(61+rank),score_type='RRF')
-                            for rank,row in enumerate(recovered)]
-                        recovery_trace.append(attempt)
-                        rows=list({r['chunk_id']:r for r in [*rows,*recovered]}.values())
-                matching = []
-                for row in rows:
-                    if scope.get('_admin_source_url'):
-                        locator = row.get('locator_json') or {}
-                        if locator.get('url') != scope['_admin_source_url']: continue
-                    if row.get('source_verified', True) is not True:
-                        raise ReconstructionError('UNVERIFIED_SOURCE', 'Preview cannot be evidence')
-                    text = row['text']
-                    if scope.get('publisher'):
-                        from ..vector_retrieval.backend import _derive_publisher
-                        if _derive_publisher(row) != scope['publisher']: continue
                     metric = scope.get('metric_code')
-                    if metric and not re.search(r'\('+re.escape(metric)+r'\)', text):
+                    usable = [r for r in rows if (not metric or '(' + metric + ')' in r.get('text', ''))
+                              and (doc_type != 'FINANCIAL_STATEMENT' or reporting_entity_matches(
+                                  r.get('text', '').split('\n', 1)[0], scope.get('reporting_entity', 'UNKNOWN')))]
+                    if doc_type == 'FINANCIAL_STATEMENT' and scope.get('measure_basis') in ('YTD', 'STANDALONE_QUARTER'):
+                        ytd = scope['measure_basis'] == 'YTD'
+                        usable = [row for row in usable if bool(re.search(r'\b(?:luy ke|ytd)\b',
+                                  _fold(row.get('text', '').split('\n', 1)[0]))) == ytd]
+                    if not usable:
+                        if recovery_state['deadline'] is None:
+                            recovery_state['deadline'] = asyncio.get_running_loop().time() + 20
+                        remaining = recovery_state['deadline'] - asyncio.get_running_loop().time()
+                        attempt = dict(source=source_type, method='SCOPED_BM25', company=company, period=lookup_period)
+                        try:
+                            if remaining <= 0:
+                                raise TimeoutError
+                            recovered = await asyncio.wait_for(self._scoped_lexical_rows(
+                                search_question, corpus, company, lookup_period, doc_type), remaining)
+                            attempt.update(status='COMPLETE', items=len(recovered))
+                        except TimeoutError:
+                            recovered = []
+                            attempt.update(status='TIMEOUT', items=0)
+                        recovered = [dict(row, score=1 / (61 + rank), score_type='RRF')
+                                     for rank, row in enumerate(recovered)]
+                        pair_trace.append(attempt)
+                        rows = list({r['chunk_id']: r for r in [*rows, *recovered]}.values())
+                return rows, pair_trace
+
+        if len(pairs) > 1:
+            pair_results = await asyncio.gather(*(_fetch_pair(company, period) for company, period in pairs))
+        elif len(pairs) == 1:
+            pair_results = [await _fetch_pair(*pairs[0])]
+        else:
+            pair_results = []
+
+        for rows, pair_trace in pair_results:
+            recovery_trace.extend(pair_trace)
+            if rows is None:
+                items = []
+                break
+            matching = []
+            for row in rows:
+                if scope.get('_admin_source_url'):
+                    locator = row.get('locator_json') or {}
+                    if locator.get('url') != scope['_admin_source_url']:
                         continue
-                    header = _fold(text.split('\n', 1)[0])
-                    entity = scope.get('reporting_entity', 'UNKNOWN')
-                    if doc_type == 'FINANCIAL_STATEMENT' and not reporting_entity_matches(text.split('\n', 1)[0], entity):
+                if row.get('source_verified', True) is not True:
+                    raise ReconstructionError('UNVERIFIED_SOURCE', 'Preview cannot be evidence')
+                text = row['text']
+                if scope.get('publisher'):
+                    from ..vector_retrieval.backend import _derive_publisher
+                    if _derive_publisher(row) != scope['publisher']:
                         continue
-                    basis = scope.get('measure_basis')
-                    if doc_type == 'FINANCIAL_STATEMENT' and basis == 'YTD' and not re.search(r'\b(?:luy ke|ytd)\b', header):
-                        continue
-                    if (doc_type == 'FINANCIAL_STATEMENT' and basis == 'STANDALONE_QUARTER'
-                            and ('luy ke' in header or 'ytd' in header)):
-                        continue
-                    if row['chunk_id'] in seen: continue
-                    seen.add(row['chunk_id'])
-                    content_hash = hashlib.sha256(text.encode('utf-8')).hexdigest()
-                    if content_hash != row['content_hash'].strip():
-                        raise ReconstructionError('HASH_MISMATCH', 'Indexed text differs')
-                    matching.append(dict(
-                        evidence_id=row['chunk_id'], chunk_id=row['chunk_id'], source_id=row['document_id'],
-                        source_type='BCTN' if doc_type == 'ANNUAL_REPORT' else 'BCTC' if doc_type == 'FINANCIAL_STATEMENT' else doc_type,
-                        title=row['title'], passage=text,
-                        source_url=row.get('source_url'),
-                        source_sha256=row['source_sha256'].strip(), content_sha256=content_hash,
-                        source_verified=True, locator=row['locator_json'],
-                        score={'type': row.get('score_type') or ('RRF' if self.backend == 'hybrid' else 'COSINE_SIMILARITY'), 'value': float(row['score'])},
-                    ))
-                    if len(matching) == 5: break
-                # Every explicitly requested company/period must have evidence.
-                if not matching:
-                    items = []
+                metric = scope.get('metric_code')
+                if metric and not re.search(r'\(' + re.escape(metric) + r'\)', text):
+                    continue
+                header = _fold(text.split('\n', 1)[0])
+                entity = scope.get('reporting_entity', 'UNKNOWN')
+                if doc_type == 'FINANCIAL_STATEMENT' and not reporting_entity_matches(text.split('\n', 1)[0], entity):
+                    continue
+                basis = scope.get('measure_basis')
+                if doc_type == 'FINANCIAL_STATEMENT' and basis == 'YTD' and not re.search(r'\b(?:luy ke|ytd)\b', header):
+                    continue
+                if (doc_type == 'FINANCIAL_STATEMENT' and basis == 'STANDALONE_QUARTER'
+                        and ('luy ke' in header or 'ytd' in header)):
+                    continue
+                if row['chunk_id'] in seen:
+                    continue
+                seen.add(row['chunk_id'])
+                content_hash = hashlib.sha256(text.encode('utf-8')).hexdigest()
+                if content_hash != row['content_hash'].strip():
+                    raise ReconstructionError('HASH_MISMATCH', 'Indexed text differs')
+                matching.append(dict(
+                    evidence_id=row['chunk_id'], chunk_id=row['chunk_id'], source_id=row['document_id'],
+                    source_type='BCTN' if doc_type == 'ANNUAL_REPORT' else 'BCTC' if doc_type == 'FINANCIAL_STATEMENT' else doc_type,
+                    title=row['title'], passage=text,
+                    source_url=row.get('source_url'),
+                    source_sha256=row['source_sha256'].strip(), content_sha256=content_hash,
+                    source_verified=True, locator=row['locator_json'],
+                    score={'type': row.get('score_type') or ('RRF' if self.backend == 'hybrid' else 'COSINE_SIMILARITY'), 'value': float(row['score'])},
+                ))
+                if len(matching) == 5:
                     break
-                items.extend(matching)
-            if not items: break
+            # Every explicitly requested company/period must have evidence.
+            if not matching:
+                items = []
+                break
+            items.extend(matching)
         return dict(schema_version='1.1', query_id=str(uuid.uuid4()),
                     data_version={'kind': 'INDEX', 'id': corpus['index_version_id']},
                     corpus_version_id=self.corpus_version_id, items=items,
@@ -1253,9 +1344,11 @@ class LiveResearchService:
     execution_mode = 'LIVE'
 
     def __init__(self, retriever, *, provider=None, limits=None, retrieval_timeout=120, market=None, admin_news=None, hybrid_router=None,
-                 limits_source=None, prices=None, intent_classifier=None, route_runner=None):
+                 limits_source=None, prices=None, intent_classifier=None, route_runner=None, intraday_reader=None, daily_budget_gate=None):
         self.retriever, self.provider = retriever, provider
         self.prices = prices
+        self.intraday_reader = intraday_reader
+        self.daily_budget_gate = daily_budget_gate
         # Optional sync callable (question, context) -> v2 classification (Nhân's classify_intent).
         self.intent_classifier = intent_classifier
         self.market = market
@@ -1280,7 +1373,7 @@ class LiveResearchService:
             choice = apply_clarification({'decision': 'ASK_CLARIFICATION', 'reason_code': 'NO_REFERENCED_EVIDENCE',
                                          'scope': result['scope'],
                                          'message': 'Chưa có câu trả lời có nguồn trong phạm vi hiện tại. Bạn muốn tra cứu chỉ tiêu hoặc tin tức nào?'},
-                                        previous_scope, date.today())
+                                        previous_scope, _vn_today())
             result.update(status=choice['decision'], reason_code=choice['reason_code'], message=choice['message'],
                           clarification_options=choice.get('clarification_options', []))
             result['clarification'] = result['message']
@@ -1369,7 +1462,8 @@ class LiveResearchService:
             return self.limits
         provider = self.provider
         from ..b1_answering.providers.gemini import GeminiProvider
-        if isinstance(provider, GeminiProvider):
+        from ..b1_answering.providers.failover import FailoverProvider
+        if isinstance(provider, (GeminiProvider, FailoverProvider)):
             provider.limits = limits           # keeps the HTTP timeout in step with the limits
         return limits
 
@@ -1391,10 +1485,13 @@ class LiveResearchService:
         # instance or reset it in place: concurrent users would share/reset it.
         # A shallow request worker keeps pooled retrievers/providers reusable,
         # while every route and fallback in this turn receives the same budget.
+        today = today or _vn_today()
         worker = copy.copy(self)
         worker.limits = self._current_limits()
-        worker.budget = Budget(worker.limits)
+        worker.budget = Budget(worker.limits, daily_budget_gate=self.daily_budget_gate)
+        raw_question = question
         question = normalize_user_text(question, context)
+        from .small_talk import refusal_suggestions
         from .conversational_followups import price_followup,source_unit_reply
         unit_reply=source_unit_reply(question,context,previous_result)
         if unit_reply is not None:return unit_reply
@@ -1435,12 +1532,15 @@ class LiveResearchService:
                     message='Câu trước đang nói đến nhiều công ty. Bạn muốn xem riêng mã mới hay so sánh với công ty nào?',
                     scope=copy.deepcopy(context),evidence_pack=None,errors=[])
         question = company_switch_question(question, context) or question
+        worker._raw_question = raw_question
         result = await worker._answer_turn(question, session_id, context,
             previous_result=previous_result, today=today)
+        if (result.get('status') == 'UNSUPPORTED' or result.get('reason_code') == 'UNRECOGNIZED_QUESTION') and not result.get('suggestions'):
+            result['suggestions'] = refusal_suggestions(question, result.get('scope') or context or {})
         # An empty scope is a reset ("/new"): nothing from the old conversation is carried into it.
         if result.get('scope') and (context or {}).get('_investor_focus'):
             result['scope'].setdefault('_investor_focus', copy.deepcopy(context['_investor_focus']))
-        if result.get('scope'):
+        if result.get('scope') and result.get('status') != 'GREETING':
             # Kept for the next turn's "còn <công ty> thì sao?"; a clarification keeps the question it clarifies.
             last = (context or {}).get('_last_question') if result.get('status') == 'ASK_CLARIFICATION' else question
             if last:
@@ -1549,6 +1649,7 @@ class LiveResearchService:
                                'trace': [{'event': 'yoy_comparison', 'symbol': request['symbol'],
                                           'metrics': request['metrics']}]})
 
+    @stage('intent')
     async def _classify_intent(self, question, context):
         """Nhân's v2 classification, or None when the classifier is off, fails, is too slow, or the result
         breaks Huyền's 04.2 v2 contract (stale or forged rule evidence)."""
@@ -1613,8 +1714,33 @@ class LiveResearchService:
                 return rerouted, trace
         return decision, trace
 
-    async def _answer_turn(self, question, session_id, context=None, *, previous_result=None, today=None):
-        context = question_context(question, context, today or date.today())
+    async def _answer_turn(self, question, session_id, context=None, *, previous_result=None, today=None, _nlu_rewritten=False, _allow_split=True):
+        if _allow_split and not _nlu_rewritten:
+            from .small_talk import small_talk_reply, strip_leading_courtesy
+            pending = bool((context or {}).get('_clarification_state'))
+            raw_q = getattr(self, '_raw_question', None)
+            self._raw_question = None
+            candidates = (raw_q, question) if raw_q and raw_q != question and normalize_user_text(raw_q, context) == question else (question,)
+            for candidate_q in candidates:
+                chat = small_talk_reply(candidate_q, session_id, context, pending_clarification=pending)
+                if chat is not None:
+                    return chat
+            stripped = strip_leading_courtesy(question) or (strip_leading_courtesy(raw_q) if raw_q in candidates else None)
+            if stripped:
+                question = normalize_user_text(stripped, context)
+            if not pending:
+                from .compound_questions import merge_compound, split_compound
+                parts = split_compound(question, set(TICKERS) | set(registered_symbols()))
+                if len(parts) > 1:
+                    parts_results = []
+                    for part in parts:
+                        part_res = await self._answer_turn(
+                            part, session_id, context,
+                            previous_result=previous_result, today=today, _allow_split=False,
+                        )
+                        parts_results.append((part, part_res))
+                    return merge_compound(parts_results, render_live_response, self.budget.snapshot())
+        context = question_context(question, context, today or _vn_today())
         interpreted = normalize_user_text(question, context)
         # CONTENT has a source-bound user question, not a metric/role slot.
         # Rebind that question for an explicit company-only continuation.
@@ -1656,6 +1782,12 @@ class LiveResearchService:
                 b1_decision='GREETING', status='GREETING', reason_code='GREETING',
                 message='Chào bạn! Bạn có thể hỏi thông tin công ty, nhân sự, báo cáo hoặc tin tức của doanh nghiệp.',
                 scope=copy.deepcopy(context or {}), evidence_pack=None, errors=[])
+        from .system_help import answer_system_question, classify_system_question
+        system_q = classify_system_question(interpreted)
+        if system_q is not None:
+            return await answer_system_question(
+                system_q, retriever=self.retriever, prices=self.prices, budget=self.budget, context=context
+            )
         from .context_policy import unrecognized_input
         if unrecognized_input(interpreted,context):
             return dict(request_id=str(uuid.uuid4()),query_id=None,execution_mode='LIVE',
@@ -1693,6 +1825,14 @@ class LiveResearchService:
                 limits=self.limits,budget=self.budget)
             if indexed is not None:return indexed
         news_decision = news_reference(interpreted, context, previous_result) or analyze_live(interpreted, context, today=today)
+        if news_decision['reason_code'] == 'AMBIGUOUS_MARKET_SUBJECT':
+            # Clarify before any model, content, graph or admin-news fallback.
+            return dict(request_id=str(uuid.uuid4()), query_id=None, execution_mode='LIVE',
+                        b1_decision='ASK_CLARIFICATION', status='ASK_CLARIFICATION',
+                        reason_code=news_decision['reason_code'], message=news_decision['message'],
+                        clarification=news_decision['message'],
+                        clarification_options=news_decision['clarification_options'],
+                        scope=news_decision['scope'], evidence_pack=None, errors=[])
         unavailable_report=await self._annual_report_precheck(news_decision)
         if unavailable_report is not None:return unavailable_report
         from .hybrid_router.intent_policy import contains, GRAPH_TERMS
@@ -1758,9 +1898,54 @@ class LiveResearchService:
                     reason_code=getattr(exc,'code','FINANCIAL_OPERATION_TIMEOUT' if isinstance(exc,TimeoutError) else 'FINANCIAL_OPERATION_UNAVAILABLE'),
                     message='Chưa đọc hoặc xác minh đủ các dòng nguồn để đối chiếu; vui lòng thử lại.',
                     scope=operation['scope'],evidence_pack=None,errors=[{'type':type(exc).__name__}])
+        async def _try_semantic_nlu(*, allow_company_rewrite=True):
+            if _nlu_rewritten or self.provider is None or len(norm.split()) < 3:
+                return None
+            from .system_help import answer_system_question, classify_with_llm
+            nlu = await classify_with_llm(self.provider, self.budget, interpreted, context=context)
+            if nlu is None:
+                return None
+            action = nlu['action']
+            if action in ('COMPANIES', 'CAPABILITIES', 'DATA_COVERAGE'):
+                sector = nlu['sector'] if nlu['sector'] in ('BANK', 'TECH') else None
+                return await answer_system_question(
+                    {'kind': action, 'sector': sector},
+                    retriever=self.retriever, prices=self.prices, budget=self.budget, context=context,
+                )
+            if action == 'OUT_OF_SCOPE':
+                return dict(
+                    request_id=str(uuid.uuid4()), query_id=None, execution_mode='LIVE',
+                    b1_decision='UNSUPPORTED', status='UNSUPPORTED', reason_code='INTENT_OUT_OF_SCOPE',
+                    message=OUT_OF_SCOPE_MESSAGE, scope=copy.deepcopy(context or {}),
+                    evidence_pack=None, errors=[],
+                )
+            if allow_company_rewrite and action in _CANONICAL_QUESTION and not _TIME_REFERENCE.search(norm):
+                sym = nlu.get('symbol')
+                known_syms = set(TICKERS) | set(registered_symbols())
+                ctx_syms = (context or {}).get('companies') or []
+                if sym is None and len(ctx_syms) == 1:
+                    sym = ctx_syms[0]
+                if sym and sym in known_syms:
+                    rewritten = _CANONICAL_QUESTION[action].format(sym)
+                    return await self._answer_turn(
+                        rewritten, session_id, {'companies': [sym]},
+                        previous_result=previous_result, today=today, _nlu_rewritten=True,
+                    )
+            return None
+
         content_scope=None if analysis_followup or market_price else content_fallback_scope(interpreted,text_decision)
         if content_scope is not None:
-            return await self._answer_content_question(interpreted,content_scope)
+            from .system_help import _mentions_specific_company
+            if not _mentions_specific_company(norm):
+                nlu_result = await _try_semantic_nlu(allow_company_rewrite=True)
+                if nlu_result is not None:
+                    return nlu_result
+            content_res = await self._answer_content_question(interpreted, content_scope)
+            if content_res.get('status') in ('NO_DATA', 'SYSTEM_UNAVAILABLE') and _mentions_specific_company(norm):
+                nlu_result = await _try_semantic_nlu(allow_company_rewrite=True)
+                if nlu_result is not None:
+                    return nlu_result
+            return content_res
         content_companies=text_decision['scope'].get('companies') or []
         if len(content_companies)>1 and not analysis_followup:
             single=copy.deepcopy(text_decision)
@@ -1802,6 +1987,17 @@ class LiveResearchService:
         if intent is not None:
             decision, intent_trace = await self._apply_intent(intent, interpreted, decision, context, today)
         scope = decision['scope']
+        # Layer-2 Semantic NLU fallback: when all deterministic rules fell through to a
+        # topic-less clarification on a natural sentence, ask the LLM to understand intent
+        # (never to invent financial numbers) and route back into verified pipelines.
+        if (not _nlu_rewritten and self.provider is not None
+                and decision['decision'] == 'ASK_CLARIFICATION'
+                and decision['reason_code'] in ('MISSING_METRIC', 'MISSING_COMPANY_AND_METRIC', 'MISSING_INTENT', 'NO_COMPANY_OR_METRIC')
+                and not scope.get('metric_code') and not scope.get('_pending_metric')
+                and len(norm.split()) >= 3):
+            nlu_result = await _try_semantic_nlu(allow_company_rewrite=True)
+            if nlu_result is not None:
+                return nlu_result
         result = dict(request_id=str(uuid.uuid4()), query_id=None, execution_mode='LIVE',
                       b1_decision=decision['decision'], status=decision['decision'],
                       reason_code=decision['reason_code'], message=decision['message'], scope=scope,
@@ -1903,9 +2099,14 @@ class LiveResearchService:
     async def _answer_conditional_assessment(self, assessment, today):
         from .conditional_assessment import attach_assessment,recover_source_facts
         if assessment['blocked']:
+            reason_code=assessment.get('block_reason') or 'ASSESSMENT_LIMIT'
+            message=('FinMind không đưa ra khuyến nghị mua/bán cá nhân. Tôi có thể tổng hợp dữ kiện tài chính, '
+                     'biến động giá lịch sử và rủi ro có nguồn của mã này nếu bạn muốn phân tích.'
+                     if reason_code=='UNSUPPORTED_ADVICE'
+                     else 'Tôi có thể đánh giá dữ kiện và rủi ro có điều kiện, chưa đưa mức phân bổ tiền, giá mục tiêu hoặc cam kết lợi nhuận.')
             return dict(request_id=str(uuid.uuid4()),query_id=None,execution_mode='LIVE',
-                b1_decision='UNSUPPORTED',status='UNSUPPORTED',reason_code='ASSESSMENT_LIMIT',
-                message='Tôi có thể đánh giá dữ kiện và rủi ro có điều kiện, chưa đưa mức phân bổ tiền, giá mục tiêu hoặc cam kết lợi nhuận.',
+                b1_decision='UNSUPPORTED',status='UNSUPPORTED',reason_code=reason_code,
+                message=message,
                 scope={'companies':assessment['companies']},evidence_pack=None,errors=[])
         if len(assessment['companies'])!=1:
             return dict(request_id=str(uuid.uuid4()),query_id=None,execution_mode='LIVE',
@@ -1966,7 +2167,8 @@ class LiveResearchService:
         request=result['scope'].get('_market_request')or{}
         companies=result['scope'].get('companies')or[]
         if (self.prices is not None and result['scope'].get('source_type')=='PRICE'
-                and request.get('kind')=='QUOTE' and request.get('day') and len(companies)==1):
+                and request.get('kind')=='QUOTE' and request.get('day') and not request.get('current')
+                and len(companies)==1):
             # A dated quote has one authoritative source, even when the user's
             # wording missed the analytics parser. Never switch price bases to
             # a cached/vendor quote for the same issuer and trading day.
@@ -2012,6 +2214,35 @@ class LiveResearchService:
                           message='Chưa lấy được dữ liệu giá hoặc tin mới hợp lệ. Vui lòng thử lại sau.')
             return result
         result.update(market)
+        if (market.get('status') == 'SYSTEM_UNAVAILABLE'
+                and market.get('reason_code') == 'PRICE_UNAVAILABLE'
+                and result['scope'].get('source_type') == 'PRICE'
+                and self.prices is not None
+                and hasattr(self.prices, 'latest_quote')
+                and len(companies) == 1
+                and request.get('action') != 'RANGE'):
+            try:
+                requested_day = date.fromisoformat(request['day']) if request.get('day') else None
+            except ValueError:
+                requested_day = None
+            if self.intraday_reader is not None and request.get('current', True):
+                try:
+                    live_bar = await asyncio.wait_for(
+                        self.intraday_reader(companies[0], today=requested_day),
+                        timeout=min(self.retrieval_timeout, 8),
+                    )
+                except Exception:
+                    live_bar = None
+                if live_bar is not None and hasattr(self.prices, 'format_intraday_quote'):
+                    intraday_reply = self.prices.format_intraday_quote(live_bar)
+                    if intraday_reply.get('answering'):
+                        intraday_reply['answering']['budget'] = self.budget.snapshot()
+                    return intraday_reply
+            stored_quote = await self.prices.latest_quote(companies[0], today=requested_day)
+            if stored_quote is not None:
+                if stored_quote.get('answering'):
+                    stored_quote['answering']['budget'] = self.budget.snapshot()
+                return stored_quote
         if market.get('analysis_issues'):
             result['scope']['_analysis_issues'] = copy.deepcopy(market['analysis_issues'])
         result['retrieval_backend'] = pack.get('retrieval_backend','shared_market_feed') if pack else 'shared_market_feed'
@@ -2128,7 +2359,7 @@ def vietnamese_numbers(text):
 def render_live_response(result):
     answering = result.get('answering') or {}
     if answering.get('status') == 'DRAFT_READY':
-        if (answering.get('manifest') or {}).get('response_mode') in ('PRICE_ANALYTICS', 'MARKET_QUOTE', 'NEWS_LIST'):
+        if (answering.get('manifest') or {}).get('response_mode') in ('PRICE_ANALYTICS', 'MARKET_QUOTE', 'NEWS_LIST', 'COMPOUND'):
             return answering['draft']
         return vietnamese_numbers(answering['draft'])
     if (answering.get('reason_code') == 'NOT_STATED_IN_SOURCE'

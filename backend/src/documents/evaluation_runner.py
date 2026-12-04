@@ -35,16 +35,25 @@ class EvaluationStore:
         with self.metrics.connect() as conn:
             conn.executescript('''CREATE TABLE IF NOT EXISTS eval_runs(
                 id TEXT PRIMARY KEY,created_at TEXT NOT NULL,updated_at TEXT NOT NULL,actor TEXT NOT NULL,
-                status TEXT NOT NULL,total INTEGER NOT NULL,done INTEGER NOT NULL DEFAULT 0,summary TEXT NOT NULL DEFAULT '{}');
+                status TEXT NOT NULL,total INTEGER NOT NULL,done INTEGER NOT NULL DEFAULT 0,summary TEXT NOT NULL DEFAULT '{}',
+                second_reviewer TEXT DEFAULT NULL,adjudication TEXT NOT NULL DEFAULT '{}');
                 CREATE TABLE IF NOT EXISTS eval_results(
                 id INTEGER PRIMARY KEY AUTOINCREMENT,run_id TEXT NOT NULL,position INTEGER NOT NULL,qid TEXT NOT NULL,
                 data TEXT NOT NULL);
                 CREATE INDEX IF NOT EXISTS eval_results_run_idx ON eval_results(run_id,position);''')
+            cols = {r[1] for r in conn.execute("PRAGMA table_info(eval_runs)").fetchall()}
+            if 'second_reviewer' not in cols:
+                conn.execute("ALTER TABLE eval_runs ADD COLUMN second_reviewer TEXT DEFAULT NULL")
+            if 'adjudication' not in cols:
+                conn.execute("ALTER TABLE eval_runs ADD COLUMN adjudication TEXT NOT NULL DEFAULT '{}'")
 
     # -- runs ------------------------------------------------------------------------------
     def _effective(self, row):
         run = dict(row)
         run['summary'] = json.loads(run['summary'])
+        raw_adj = run.get('adjudication')
+        run['adjudication'] = json.loads(raw_adj) if isinstance(raw_adj, str) and raw_adj else (raw_adj or {})
+        run['second_reviewer'] = run.get('second_reviewer')
         if run['status'] == 'RUNNING' and _age(run['updated_at']) > STALE_SECONDS:
             run['status'] = 'INTERRUPTED'
         return run
@@ -54,23 +63,37 @@ class EvaluationStore:
             rows = conn.execute("SELECT * FROM eval_runs WHERE status='RUNNING'").fetchall()
         return next((r for r in map(self._effective, rows) if r['status'] == 'RUNNING'), None)
 
-    def create(self, actor, total):
+    def create(self, actor, total, *, second_reviewer=None):
+        if second_reviewer is not None and str(second_reviewer).strip() == str(actor).strip():
+            raise ValueError('SECOND_REVIEWER_MUST_BE_INDEPENDENT')
         ident = str(uuid.uuid4())
         with self.metrics.connect() as conn:
             rows = conn.execute("SELECT * FROM eval_runs WHERE status='RUNNING'").fetchall()
             if any(self._effective(row)['status'] == 'RUNNING' for row in rows):
                 raise ValueError('EVALUATION_ALREADY_RUNNING')
-            conn.execute('INSERT INTO eval_runs(id,created_at,updated_at,actor,status,total) VALUES(?,?,?,?,?,?)',
-                         (ident, _now(), _now(), actor, 'RUNNING', total))
+            conn.execute('INSERT INTO eval_runs(id,created_at,updated_at,actor,status,total,second_reviewer) VALUES(?,?,?,?,?,?,?)',
+                         (ident, _now(), _now(), actor, 'RUNNING', total, second_reviewer))
         return ident
 
     def update(self, ident, **fields):
-        allowed = {'status', 'done', 'summary'}
+        allowed = {'status', 'done', 'summary', 'second_reviewer', 'adjudication'}
         assert set(fields) <= allowed
-        values = {k: (json.dumps(v) if k == 'summary' else v) for k, v in fields.items()}
         with self.metrics.connect() as conn:
+            if 'second_reviewer' in fields and fields['second_reviewer'] is not None:
+                row = conn.execute('SELECT actor FROM eval_runs WHERE id=?', (ident,)).fetchone()
+                if not row:
+                    raise ValueError('EVALUATION_NOT_FOUND')
+                if str(fields['second_reviewer']).strip() == str(row['actor']).strip():
+                    raise ValueError('SECOND_REVIEWER_MUST_BE_INDEPENDENT')
+            values = {k: (json.dumps(v) if k in ('summary', 'adjudication') else v) for k, v in fields.items()}
             conn.execute('UPDATE eval_runs SET updated_at=?,' + ','.join(f'{k}=?' for k in values) + ' WHERE id=?',
                          (_now(), *values.values(), ident))
+
+    def assign_second_reviewer(self, ident, reviewer, adjudication=None):
+        if not reviewer or not str(reviewer).strip():
+            raise ValueError('SECOND_REVIEWER_REQUIRED')
+        self.update(ident, second_reviewer=str(reviewer).strip(), adjudication=adjudication or {})
+        return self.get(ident)
 
     def status(self, ident):
         with self.metrics.connect() as conn:

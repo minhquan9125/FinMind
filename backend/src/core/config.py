@@ -69,6 +69,8 @@ class Settings(BaseSettings):
     # S5 05.1/07.2: Nhân's v2 intent classifier plus the Gemini fallback; false keeps the rules-only chat.
     intent_router_v2: bool = True
     research_warmup_timeout_seconds: float = Field(default=180.0, gt=0, le=600, allow_inf_nan=False)
+    openai_model: str = 'gpt-6.1-terra'
+    gemini_failover_timeout_seconds: int = Field(default=30, ge=1, le=120)
     gemini_api_key: SecretStr = SecretStr('')
     # Extra keys of this team, comma or newline separated (GEMINI_API_KEYS). Used for failover
     # rotation together with gemini_api_key; see b1_answering/providers/key_pool.py.
@@ -103,8 +105,14 @@ class Settings(BaseSettings):
     refresh_token_days: int = 7
 
     # Rate limiting & Account Lockout
+    google_client_id: str = ""
     auth_max_failed_attempts: int = 5
     auth_lockout_minutes: int = 15
+    chat_max_concurrent_turns: int = Field(default=3, ge=1, le=20)
+    chat_rate_limit_per_minute: int = Field(default=30, ge=1, le=600)
+    chat_daily_quota_per_user: int = Field(default=300, ge=1, le=10000)
+    chat_session_creates_per_hour: int = Field(default=60, ge=1, le=1000)
+    chat_max_sessions_per_user: int = Field(default=200, ge=1, le=2000)
     smtp_host: str = "smtp.gmail.com"
     smtp_port: int = 587
     smtp_username: str = ""

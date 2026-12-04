@@ -3,6 +3,7 @@ import AppIcon from "../../shared/ui/AppIcon.jsx";
 import { useCallback, useEffect, useRef, useState } from "react";
 import AdminLayout from "./AdminLayout.jsx";
 import NewsGraphPanel from "./NewsGraphPanel.jsx";
+import JobError from './JobError.jsx';
 import { Button, EmptyState, StatusBadge, Modal } from "../../shared/ui";
 import { authorizedHeaders } from "../../shared/api/authorization.js";
 import { staleFirst } from "../../shared/api/responseCache.js";
@@ -248,15 +249,18 @@ export default function AdminIngestionPage() {
         {j.kind === "OCR" && j.details.article_id && <Button variant="secondary" onClick={() => openSource(j.details.article_id)}>Xem bản đã đọc để duyệt</Button>}
         {j.kind === "RECHECK" && <section className="space-y-2"><p className="text-sm">Đã kiểm tra {j.details.completed || 0}/{j.details.total || j.details.article_ids.length} bài · Đã đọc PDF/OCR: {j.details.extracted || 0} · Đạt điều kiện: {j.details.approved || 0} · Lỗi: {j.details.errors?.length || 0}</p>
           {(j.details.results || []).filter(r => r.article_id).map(r => <Button key={r.article_id} variant="secondary" onClick={() => openSource(r.article_id)}>Xem bản đã đọc: {r.title}</Button>)}
-          {(j.details.errors || []).map(e => <div key={e.article_id} className="rounded bg-red-50 p-2 text-sm"><p className="text-red-700">{e.error}</p><Button variant="secondary" onClick={() => openSource(e.article_id)}>Mở bài bị lỗi</Button></div>)}
+          {(j.details.errors || []).map(e => <div key={e.article_id} className="text-sm"><JobError details={e}/><Button variant="secondary" onClick={() => openSource(e.article_id)}>Mở bài bị lỗi</Button></div>)}
         </section>}
         {j.details.total_documents > 0 && <div><p className="text-sm">Đã tạo vector: {j.details.completed_documents || 0}/{j.details.total_documents} bài · {PHASE[j.details.phase] || j.details.phase}</p><progress className="h-2 w-full" value={j.details.completed_documents || 0} max={j.details.total_documents} /></div>}
-        {j.details.error && <p className="text-sm text-red-700">{j.details.error === "WORKER_STOPPED" ? "Worker đã dừng giữa chừng. Hàng đợi đã được mở lại; bấm Tiếp tục / chạy lại để xử lý phần còn thiếu." : `Mã lỗi: ${j.details.error}`}</p>}
+        <JobError details={j.details}/>
         {["QUEUED", "RUNNING"].includes(j.status) && <Button disabled={busy} variant="secondary" onClick={() => {
           if (window.confirm("Ngắt job này? Bước đang thực hiện có thể cần hoàn tất trước khi dừng. Bạn có thể tạo lại job sau đó."))
             action(() => api(`/jobs/${j.id}/interrupt`, "POST"), "Đã yêu cầu ngắt job; phiên dữ liệu đang phục vụ được giữ nguyên.");
         }}>Ngắt / giải phóng job bị treo</Button>}
-        {j.kind !== "RECHECK" && j.details.errors?.length > 0 && <p className="text-sm text-red-700">{j.details.errors.length} bài thu thập lỗi; xem lại lượt chạy.</p>}
+        {j.kind !== "RECHECK" && j.details.errors?.length > 0 && <details><summary className="cursor-pointer text-sm text-red-700">{j.details.errors.length} lỗi thu thập / xử lý — xem chi tiết</summary>
+          <ul className="space-y-2">{j.details.errors.map((error, index) => <li key={`${error.provider_id || error.article_id || 'listing'}-${index}`}>
+            {(error.provider_id || error.article_id) && <p className="break-all text-xs">Bài nguồn: {error.provider_id || error.article_id}</p>}
+            <JobError details={error}/></li>)}</ul></details>}
         {pipelineResult(j) && <p className="text-sm text-slate-700">{pipelineResult(j).text}</p>}
         {j.details.corpus_version_id && <p className="break-all text-xs">Corpus mới: {j.details.corpus_version_id}</p>}
         {j.status === "ACTIVE" && <div className="flex flex-wrap gap-3"><input aria-label="Câu hỏi tìm thử phiên mới" className="min-w-64 flex-1 rounded border p-2 text-sm" placeholder="Nhập câu hỏi để tìm thử trên phiên mới…" value={question} onChange={e => setQuestion(e.target.value)} />

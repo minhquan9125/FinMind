@@ -187,7 +187,7 @@ async def filtered_search(
             logging.getLogger("uvicorn.error").warning("retrieval_trace_unavailable")
 
 
-@router.post("", response_model=SearchResponse, dependencies=[Depends(require_roles("RESEARCHER", "FINANCIAL_ANALYST", "EVALUATOR", "ADMINISTRATOR"))])
+@router.post("", response_model=SearchResponse, dependencies=[Depends(require_roles(*READ_ROLES))])
 async def search(
     payload: SearchRequest,
     settings: Settings = Depends(get_settings),

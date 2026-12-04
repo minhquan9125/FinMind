@@ -39,13 +39,19 @@ class ChatRepository:
                                     uuid.UUID(owner), uuid.UUID(sid))
         if [m['position'] for m in messages] != list(range(len(messages))):
             raise ChatError(503, 'Dữ liệu phiên không hợp lệ.')
+        raw_bytes = (
+            sum(len(m['payload'].encode('utf-8')) for m in messages)
+            + (len(row['metadata'].encode('utf-8')) if isinstance(row['metadata'], str) else 0)
+            if all(isinstance(m['payload'], str) for m in messages)
+            else None
+        )
         doc = dict(schema_version=row['schema_version'], session_id=str(row['conversation_id']), owner=str(row['user_id']),
                    revision=row['revision'], started_at=row['started_at'].isoformat(), saved_at=row['saved_at'].isoformat(),
                    metadata=_json(row['metadata']), messages=[_json(m['payload']) for m in messages])
         if doc['owner'] != owner: raise ChatError(404, 'Phiên không tồn tại.')
         try:
             _validate(doc)
-            validate_size(doc)
+            validate_size(doc, raw_payload_bytes=raw_bytes)
         except (ValueError, TypeError) as exc:
             raise ChatError(503, 'Dữ liệu phiên không hợp lệ.') from exc
         return doc
