@@ -170,3 +170,34 @@ def test_existing_replacements_are_migrated_without_changing_human_rejections(tm
     assert migrated.article(aid)['reviews'][-1]['actor'] == 'system:ocr-status-correction'
     migrated.review(revision, 'REJECTED', 'Người duyệt từ chối nội dung', 'human')
     assert Queue(tmp_path).article(revision)['status'] == 'REJECTED'
+
+
+def test_recheck_approves_quarantined_ocr_revision_with_valid_extracted_text(tmp_path):
+    q = Queue(tmp_path)
+    crawl, _ = q.create_job('CRAWL', 'admin')
+    q.update_job(crawl, 'RUNNING')
+    extracted_text = 'Ngân hàng TMCP Kỹ thương Việt Nam thông báo quyết định sửa đổi nội dung vốn điều lệ. ' * 3
+    payload = {
+        'title': 'TCB: Thông báo quyết định của NHNN về việc sửa đổi vốn điều lệ',
+        'content': 'Xem tệp đính kèm\n\n[report.pdf — trang 1]\n' + extracted_text,
+        'source': 'fireant',
+        'url': 'https://fireant.vn/bai-viet/tcb-thong-bao/999',
+        'published_at': '2026-12-03T16:46:01+07:00',
+        'symbols': ['TCB'],
+        'raw': {'type': 1, 'postID': 999, 'files': [{'fileName': 'report.pdf', 'fileContentUrl': 'https://mobiv2.fireant.vn/file/999'}]},
+        'extraction': {
+            'parent_article_id': 'parent-999',
+            'requires_review': True,
+            'files': [{'name': 'report.pdf', 'pages': [{'page_number': 1, 'text': extracted_text, 'method': 'pdf_text'}]}],
+        },
+    }
+    aid, _ = q.save_article(crawl, payload)
+    q.update_job(crawl, 'COMPLETED')
+    q.review(aid, 'QUARANTINED', 'source-quality-v2: OCR_REVIEW_REQUIRED', 'auto:initial')
+
+    job, _ = q.create_job('RECHECK', 'admin')
+    ocr.recheck_job(q, job)
+    result = q.get_job(job)
+    assert result['status'] == 'COMPLETED'
+    assert result['details']['approved'] == 1
+    assert q.article(aid)['status'] == 'APPROVED'

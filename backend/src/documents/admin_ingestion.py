@@ -36,6 +36,19 @@ def source_attachments(payload):
     return result
 
 
+def _extracted_text_ready(payload):
+    extraction = payload.get('extraction')
+    if not isinstance(extraction, dict):
+        return False
+    files = extraction.get('files') or []
+    pages = [
+        p for f in files if isinstance(f, dict)
+        for p in (f.get('pages') or []) if isinstance(p, dict)
+    ]
+    total_chars = sum(len((p.get('text') or '').strip()) for p in pages)
+    return bool(pages) and total_chars >= 40
+
+
 def auto_review_reasons(payload):
     """Source-quality checks only; never asserts that financial claims are true."""
     reasons = []
@@ -59,7 +72,7 @@ def auto_review_reasons(payload):
         or re.search(r'(?:chi tiet|noi dung|so lieu|tai lieu|thong tin).{0,50}(?:trong|tai)\s+(?:hinh|anh)', folded)) if isinstance(raw, dict) else False
     if '<img' in raw_html.lower() and not payload.get('extraction') and image_text_required:
         reasons.append('OCR_REQUIRED')
-    elif attachments and (len(body) < 80 or (len(body) < 300 and re.search(r'nhu sau\s*[:.]?$|(?:xem|chi tiet).*(?:dinh kem|file|tai lieu)', folded))):
+    elif attachments and not payload.get('extraction') and (len(body) < 80 or (len(body) < 300 and re.search(r'nhu sau\s*[:.]?$|(?:xem|chi tiet).*(?:dinh kem|file|tai lieu)', folded))):
         reasons.append('ATTACHMENT_TEXT_REQUIRED')
     elif len(body) < 80 or len(body.split()) < 10:
         reasons.append('SHORT_OR_EMPTY_BODY')
@@ -410,10 +423,18 @@ class Queue:
     def auto_review(self, actor, article_ids=None, recheck_previous=False, include_current=False):
         with self.connect() as c:
             if recheck_previous:
-                rows = c.execute("""SELECT a.id,a.payload FROM articles a JOIN reviews r ON r.id=
-                    (SELECT max(id) FROM reviews WHERE article_id=a.id)
-                    WHERE a.status='QUARANTINED' AND r.actor LIKE 'auto:%'
-                    AND (r.note LIKE 'source-quality-v1:%' OR ?) ORDER BY a.created_at LIMIT 500""", (include_current,)).fetchall()
+                if article_ids is not None and not article_ids:
+                    return {'approved': 0, 'quarantined': 0}
+                ids = sorted(article_ids) if article_ids is not None else None
+                id_clause = ('AND a.id IN (' + ','.join('?' for _ in ids) + ') ') if ids is not None else ''
+                v1_clause = '' if include_current else "AND r.note LIKE 'source-quality-v1:%' "
+                rows = c.execute(
+                    "SELECT a.id,a.payload FROM articles a JOIN reviews r ON r.id="
+                    "(SELECT max(id) FROM reviews WHERE article_id=a.id) "
+                    "WHERE a.status='QUARANTINED' AND r.actor LIKE 'auto:%' "
+                    + id_clause + v1_clause + "ORDER BY a.created_at LIMIT 500",
+                    tuple(ids) if ids is not None else (),
+                ).fetchall()
             elif article_ids is not None:
                 if not article_ids: return {'approved':0,'quarantined':0}
                 ids = sorted(article_ids)
@@ -424,7 +445,10 @@ class Queue:
             result = {'approved': 0, 'quarantined': 0}
             for row in rows:
                 if article_ids is not None and row['id'] not in article_ids: continue
-                reasons = auto_review_reasons(json.loads(row['payload']))
+                payload = json.loads(row['payload'])
+                reasons = auto_review_reasons(payload)
+                if reasons == ['OCR_REVIEW_REQUIRED'] and _extracted_text_ready(payload):
+                    reasons = []
                 decision = 'QUARANTINED' if reasons else 'APPROVED'
                 note = 'source-quality-v2: ' + (','.join(reasons) if reasons else 'PROVIDER_BODY_DATE_CHECKS_PASSED')
                 c.execute('INSERT INTO reviews(article_id,actor,decision,note,created_at) VALUES(?,?,?,?,?)',
