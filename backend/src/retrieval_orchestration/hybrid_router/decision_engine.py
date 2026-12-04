@@ -36,16 +36,80 @@ def _normalize(text: str) -> str:
     return " ".join(aliases.get(token, token) for token in text.split())
 
 
+_SUBROLE_DIRECTOR_QUALIFIERS = (
+    r"(?:khoi|tai chinh|cong nghe|ky thuat|van hanh|nhan su|thong tin|tiep thi|"
+    r"marketing|quan tri|rui ro|du lieu|tri tue|chien luoc|ngan hang|dau tu|"
+    r"ban le|chi nhanh|ban|trung tam|kinh doanh|phap che|kiem toan|san xuat|"
+    r"thuong mai|du an)"
+)
+_BRANCH_DIRECTOR_WORDS = r"\b(?:tp|ha noi|ho chi minh|da nang|chi nhanh|mien|khu vuc)\b"
+
+_SPECIFIC_ROLE_PATTERNS = (
+    ("AUDIT_CHAIR", r"\bchu tich\s+uy ban kiem toan\b"),
+    ("DEPUTY_BOARD_CHAIR", r"\bpho\s+chu tich\b"),
+    ("DEPUTY_SUPERVISORY_CHAIR", r"\bpho\s+truong\s+(?:ban kiem soat|bks)\b"),
+    ("SUPERVISORY_CHAIR", r"(?<!\bpho )\b(?:truong|chu tich)\s+(?:ban kiem soat|bks)\b"),
+    ("BOARD_CHAIR", r"(?<!\bpho )(?<!\btruong )\bchu tich(?!\s+(?:uy ban kiem toan|ban kiem soat|bks))\b"),
+    ("INDEPENDENT_BOARD_MEMBER", r"\b(?:thanh vien|uy vien)(?:\s+(?:hdqt|hoi dong quan tri))?\s+doc lap\b"),
+    ("BOARD_MEMBER", r"\b(?:thanh vien|uy vien)\s+(?:hdqt|hoi dong quan tri)(?!\s+doc lap)\b"),
+    ("SUPERVISORY_MEMBER", r"\b(?:thanh vien|uy vien)(?:\s+chuyen trach|\s+n)?\s+(?:ban kiem soat|bks)\b"),
+    ("DEPUTY_CEO", r"\bpho\s+tong giam doc\b|\bptgd\b|\bpho\s+giam doc(?!\s+" + _SUBROLE_DIRECTOR_QUALIFIERS + r"\b)\b"),
+    ("CFO", r"\bgiam doc(?:\s+khoi)?\s+tai chinh\b|(?<!\bma )\bcfo\b"),
+    ("CTO", r"\bgiam doc(?:\s+khoi)?\s+(?:cong nghe|ky thuat)\b|(?<!\bma )\bcto\b"),
+    ("COO", r"\bgiam doc(?:\s+khoi)?\s+van hanh\b|(?<!\bma )\bcoo\b"),
+    ("CHRO", r"\bgiam doc(?:\s+khoi)?\s+nhan su\b|(?<!\bma )\bchro\b"),
+    ("CIO", r"\bgiam doc(?:\s+khoi)?\s+thong tin\b|(?<!\bma )\bcio\b"),
+    ("CMO", r"\bgiam doc(?:\s+khoi)?\s+(?:tiep thi|marketing)\b|(?<!\bma )\bcmo\b"),
+    ("CRO", r"\bgiam doc(?:\s+khoi)?\s+(?:quan tri\s+)?rui ro\b|(?<!\bma )\bcro\b"),
+    ("DATA_DIRECTOR", r"\bgiam doc(?:\s+khoi)?\s+(?:du lieu|tri tue nhan tao)\b"),
+    ("STRATEGY_DIRECTOR", r"\bgiam doc(?:\s+khoi)?\s+chien luoc\b"),
+    ("INVESTMENT_DIRECTOR", r"\bgiam doc(?:\s+khoi)?\s+(?:ngan hang\s+)?dau tu\b"),
+    ("RETAIL_DIRECTOR", r"\bgiam doc(?:\s+khoi)?\s+(?:ngan hang\s+)?ban le\b"),
+    ("CHIEF_ACCOUNTANT", r"\bke toan truong\b|(?<!\bma )\bktt\b"),
+    ("COMPANY_SECRETARY", r"\bthu ky\s+(?:cong ty|hdqt|hoi dong quan tri)\b"),
+    ("GOVERNANCE_OFFICER", r"\b(?:nguoi\s+)?phu trach\s+quan tri(?:\s+(?:cong ty|ngan hang))?\b"),
+    ("LEGAL_REPRESENTATIVE", r"\bnguoi\s+dai dien(?:\s+theo)?\s+phap luat\b"),
+    ("SPOKESPERSON", r"\bnguoi(?:\s+duoc uy quyen)?\s+cong bo thong tin\b|\bnguoi\s+phat ngon\b"),
+    ("CEO", r"(?<!\bpho )\btong giam doc\b|(?<!\bma )\bceo\b|(?<!\bpho )\bgiam doc\s+dieu hanh\b"),
+)
+
+
+def extract_position_codes(text: str, *, is_stored_position: bool = False) -> list[str]:
+    codes: list[str] = []
+    for code, pattern in _SPECIFIC_ROLE_PATTERNS:
+        if re.search(pattern, text) and code not in codes:
+            codes.append(code)
+    # Other qualified divisional/branch director phrases ("giám đốc khối quản lý tín dụng", etc.)
+    if not any(c.endswith("_DIRECTOR") or c in {"CFO", "CTO", "COO", "CHRO", "CIO", "CMO", "CRO"} for c in codes):
+        sub_dir = re.search(
+            r"\b((?:quyen\s+|pho\s+)?giam doc\s+(?:khoi|chi nhanh|ban|trung tam)\s+[a-z0-9]+(?:\s+[a-z0-9]+){0,4})\b",
+            text,
+        )
+        if sub_dir:
+            spec = f"SPECIFIC_ROLE:{sub_dir.group(1)}"
+            if spec not in codes:
+                codes.append(spec)
+    # Standalone "giám đốc" (not "phó giám đốc", not "ban giám đốc", not a divisional/branch director) -> CEO
+    if "CEO" not in codes and not any(c.startswith("SPECIFIC_ROLE:") for c in codes):
+        for m in re.finditer(r"(?<!\bpho )(?<!\bban )(?<!\btong )\bgiam doc\b", text):
+            tail = text[m.end():].strip()
+            if re.match(r"^(?:dieu hanh\b)", tail):
+                codes.append("CEO")
+                break
+            if re.match(r"^" + _SUBROLE_DIRECTOR_QUALIFIERS + r"\b", tail):
+                continue
+            if is_stored_position and re.search(_BRANCH_DIRECTOR_WORDS, tail):
+                codes.append(f"SPECIFIC_ROLE:giam doc {tail[:40]}".strip())
+                break
+            codes.append("CEO")
+            break
+    if is_stored_position and not codes:
+        if re.search(r"\b(?:thanh vien|uy vien)(?:\s+n)?\s+ban dieu hanh\b|\bban dieu hanh\b", text):
+            codes.append("EXECUTIVE_BOARD")
+    return codes
+
+
 def personnel_filters(text: str) -> dict:
-    positions = (
-        ("DEPUTY_BOARD_CHAIR", "pho chu tich"),
-        ("AUDIT_CHAIR", "chu tich uy ban kiem toan"),
-        ("BOARD_CHAIR", "chu tich"),
-        ("DEPUTY_CEO", "pho tong giam doc"),
-        ("CEO", "tong giam doc"), ("CEO", "ceo"),
-        ("CFO", "giam doc tai chinh"),
-        ("BOARD", "thanh vien hdqt"),
-    )
     events = (
         ("RESIGNATION_REQUESTED", "REQUESTS_RESIGNATION", r"xin tu nhiem|don (?:xin )?tu nhiem"),
         ("DISMISSED", "DISMISSES", r"mien nhiem|bai nhiem"),
@@ -54,24 +118,53 @@ def personnel_filters(text: str) -> dict:
         ("NOMINATED", "NOMINATED", r"de cu|ung cu"),
     )
     result = {}
-    for code, phrase in positions:
-        if re.search(rf"\b{phrase}\b", text):
-            result.update(position_code=code, relation_types=["HOLDS_ROLE"])
-            break
+    matched_codes = extract_position_codes(text, is_stored_position=False)
+    # Prioritize specific requested role over incidental group mentions in the same sentence.
+    if matched_codes:
+        # When user explicitly asks for a specific officer besides BOARD_MEMBER (e.g. "Tổng giám đốc kiêm thành viên HĐQT"),
+        # keep the first matched specific code.
+        preferred = next((c for c in matched_codes if c != "BOARD_MEMBER"), matched_codes[0])
+        # "thành viên HĐQT" without "độc lập" is collective BOARD lookup unless asking a specific chair/officer.
+        result.update(
+            position_code="BOARD" if preferred == "BOARD_MEMBER" else preferred,
+            relation_types=["HOLDS_ROLE"],
+        )
     if not result and re.search(r"\b(?:hdqt|hoi dong quan tri)\b", text):
         result.update(position_code="BOARD", relation_types=["HOLDS_ROLE"])
-    if not result and re.search(r'\bban dieu hanh\b',text):
-        result.update(position_code='EXECUTIVE_BOARD',relation_types=['HOLDS_ROLE'])
-    if not result and re.search(r'\b(?:ban lanh dao|nhan su|nhung nguoi giu chuc vu)\b',text):
-        result.update(relation_types=['HOLDS_ROLE'])
+    if not result and re.search(r"\b(?:ban kiem soat|bks)\b", text):
+        result.update(position_code="SUPERVISORY_BOARD", relation_types=["HOLDS_ROLE"])
+    if not result and re.search(r"\b(?:ban dieu hanh|ban giam doc)\b", text):
+        result.update(position_code="EXECUTIVE_BOARD", relation_types=["HOLDS_ROLE"])
+    if not result and re.search(r"\b(?:ai|nguoi nao)\s+(?:dang\s+)?dieu hanh\b", text):
+        result.update(position_code="CEO", relation_types=["HOLDS_ROLE"])
+    if not result and re.search(r"\b(?:ban lanh dao|doi ngu lanh dao|nhan su|nhung nguoi giu chuc vu)\b", text):
+        result.update(relation_types=["HOLDS_ROLE"])
     for stage, relation, pattern in events:
         if re.search(rf"\b(?:{pattern})\b", text):
             result.update(event_type=stage, relation_types=[relation])
             break
     # A name is a search mention, never an assertion that this person holds a role.
-    person = re.fullmatch(r"(?:(?:ong|ba) )?([a-z]+(?: [a-z]+){1,5}) la ai", text)
-    if person and not re.search(r"\b(?:chu tich|giam doc|ceo|cong ty|nhan su|co dong|thi truong|doi tac)\b", person[1]):
-        result.update(person_name=person[1], relation_types=["HOLDS_ROLE"])
+    if not result.get("position_code"):
+        person = re.fullmatch(
+            r"(?:(?:theo ban|cho (?:toi |minh )?hoi|ban oi)\s+)?"
+            r"(?:(?:ong|ba|anh|chi)\s+)?([a-z]+(?: [a-z]+){1,4})\s+"
+            r"(?:la ai|giu chuc(?: vu)? gi|lam chuc(?: vu)? gi|co vai tro gi)"
+            r"(?:\s+(?:tai|o|cua|trong)\s+[a-z0-9 ]{2,30})?"
+            r"(?:\s+(?:vay|the|nhi|a|ban|ad))?",
+            text,
+        )
+        if person and not re.search(
+            r"\b(?:chu tich|giam doc|ceo|cfo|cto|ke toan|thu ky|kiem soat|cong ty|ngan hang|"
+            r"tap doan|nhan su|co dong|thi truong|doi tac|thanh vien|uy vien|ban lanh dao|hdqt|ai|nguoi nao)\b",
+            person[1],
+        ):
+            candidate_name = person[1].strip()
+            known_company_only = (
+                candidate_name in DEFAULT_COMPANIES
+                and candidate_name not in {"truong gia binh", "nguyen thanh nam"}
+            )
+            if not known_company_only:
+                result.update(person_name=candidate_name, relation_types=["HOLDS_ROLE"])
     if not result.get('relation_types'):
         for pattern, relation in ((r'co dong|so huu|cam nhieu co phieu', 'OWNS_SHARES'),
                                   (r'cong ty con', 'HAS_SUBSIDIARY'),
@@ -88,14 +181,33 @@ def personnel_filters(text: str) -> dict:
 
 
 def position_matches(position, requested, code=None):
+    if not requested:
+        return True
     norm = _normalize(position or '')
-    code = code or personnel_filters(norm).get('position_code')
+    codes = set(extract_position_codes(norm, is_stored_position=True))
+    if code:
+        codes.add(code)
     if requested == 'BOARD':
-        return code in {'BOARD', 'BOARD_CHAIR', 'DEPUTY_BOARD_CHAIR', 'BOARD_MEMBER'}
+        return bool(codes & {'BOARD', 'BOARD_CHAIR', 'DEPUTY_BOARD_CHAIR', 'BOARD_MEMBER', 'INDEPENDENT_BOARD_MEMBER'})
+    if requested == 'SUPERVISORY_BOARD':
+        return bool(
+            codes & {'SUPERVISORY_BOARD', 'SUPERVISORY_CHAIR', 'DEPUTY_SUPERVISORY_CHAIR', 'SUPERVISORY_MEMBER'}
+            or re.search(r'\b(?:ban kiem soat|bks)\b', norm)
+        )
     if requested == 'EXECUTIVE_BOARD':
-        return bool(code in {'CEO','DEPUTY_CEO','CFO','CHIEF_ACCOUNTANT','EXECUTIVE_BOARD'}
-                    or re.search(r'\b(?:tong giam doc|giam doc|ke toan truong|ban dieu hanh)\b',norm))
-    return not requested or code == requested
+        return bool(
+            codes & {
+                'CEO', 'DEPUTY_CEO', 'CFO', 'CTO', 'COO', 'CHRO', 'CIO', 'CMO', 'CRO',
+                'DATA_DIRECTOR', 'STRATEGY_DIRECTOR', 'INVESTMENT_DIRECTOR', 'RETAIL_DIRECTOR',
+                'CHIEF_ACCOUNTANT', 'EXECUTIVE_BOARD',
+            }
+            or any(c.startswith('SPECIFIC_ROLE:') for c in codes)
+            or re.search(r'\b(?:tong giam doc|giam doc|ke toan truong|ban dieu hanh)\b', norm)
+        )
+    if isinstance(requested, str) and requested.startswith('SPECIFIC_ROLE:'):
+        phrase = requested.partition(':')[2].strip()
+        return bool(phrase and phrase in norm)
+    return requested in codes
 
 
 def reporting_filters(text: str, periods: list[str], metric: str | None) -> dict:
@@ -319,6 +431,7 @@ NON_COMPANY_CODES = {
     "TPHCM", "ATM", "SME", "NHNN", "CPI", "FDI", "IPO", "ESG", "NIM", "NPL", "CASA",
     "ATM", "PGD", "SWIFT", "VSDC", "ESG", "SME", "AI", "CNTT",
     "CRM", "UBCK", "UBCKNN", "BLQ", "CBTT", "HDQT", "NQ", "III",
+    "CTO", "COO", "CHRO", "CMO", "CRO", "CIO", "CDO", "CSO", "KTT", "TGD", "PTGD", "BKS",
 }
 
 METRICS = {
@@ -406,7 +519,7 @@ class ScopeResolver:
                                          "AMBIGUOUS_COMPANY", "Tên này chỉ nhiều công ty. Bạn muốn hỏi công ty nào?")
                 candidate_hits.extend((match.start(), company_id) for company_id in company_ids)
         from ..input_normalization import company_token_text
-        for ticker_match in re.finditer(r"(?<![A-Za-z0-9])[A-Z][A-Z0-9]{2,4}(?![A-Za-z0-9])", company_token_text(question)):
+        for ticker_match in re.finditer(r"(?<!\w)[A-Z][A-Z0-9]{2,4}(?!\w)", company_token_text(question)):
             ticker = ticker_match.group(0)
             if (ticker not in NON_COMPANY_CODES and len(ticker) == 3
                     and ticker.lower() not in TICKER_STOP_WORDS

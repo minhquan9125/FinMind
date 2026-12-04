@@ -500,11 +500,39 @@ class WebChatRouter:
         trace['vector_calls'] += 1
         trace['recovery']={'from':'GRAPH','to':source,'reason':'NO_VERIFIED_RELATIONS'}
         lookup_question=question
-        if scope.get('position_code')=='BOARD_CHAIR':
+        role_code = scope.get('position_code')
+        role_labels = {
+            'BOARD_CHAIR': 'Chủ tịch hội đồng quản trị',
+            'DEPUTY_BOARD_CHAIR': 'Phó Chủ tịch hội đồng quản trị',
+            'AUDIT_CHAIR': 'Chủ tịch Ủy ban kiểm toán',
+            'CEO': 'Tổng giám đốc',
+            'DEPUTY_CEO': 'Phó Tổng giám đốc',
+            'CFO': 'Giám đốc tài chính',
+            'CTO': 'Giám đốc công nghệ',
+            'COO': 'Giám đốc vận hành',
+            'CHRO': 'Giám đốc nhân sự',
+            'CIO': 'Giám đốc thông tin',
+            'CMO': 'Giám đốc tiếp thị',
+            'CRO': 'Giám đốc quản trị rủi ro',
+            'CHIEF_ACCOUNTANT': 'Kế toán trưởng',
+            'SUPERVISORY_CHAIR': 'Trưởng Ban kiểm soát',
+            'DEPUTY_SUPERVISORY_CHAIR': 'Phó Trưởng Ban kiểm soát',
+            'SUPERVISORY_BOARD': 'Thành viên Ban kiểm soát',
+            'INDEPENDENT_BOARD_MEMBER': 'Thành viên Hội đồng quản trị độc lập',
+            'COMPANY_SECRETARY': 'Thư ký công ty',
+            'GOVERNANCE_OFFICER': 'Người phụ trách quản trị công ty',
+            'LEGAL_REPRESENTATIVE': 'Người đại diện theo pháp luật',
+            'SPOKESPERSON': 'Người công bố thông tin',
+        }
+        if role_code in role_labels:
             from .followup_scope import company_continuation
             from .hybrid_router.decision_engine import DEFAULT_COMPANIES
-            if company_continuation(question,scope['companies'],DEFAULT_COMPANIES):
-                lookup_question='Ai là Chủ tịch hội đồng quản trị '+', '.join(scope['companies'])+'?'
+            if company_continuation(question, scope['companies'], DEFAULT_COMPANIES):
+                lookup_question = f"Ai là {role_labels[role_code]} {', '.join(scope['companies'])}?"
+            elif role_code == 'CEO':
+                raw_fold = ''.join(c for c in unicodedata.normalize('NFD', question.lower().replace('đ', 'd')) if unicodedata.category(c) != 'Mn')
+                if 'tong giam doc' not in raw_fold and 'ceo' not in raw_fold:
+                    lookup_question = re.sub(r'(?i)\bgiám\s+đốc\b|\bgiam\s+doc\b', 'Tổng giám đốc', question)
         try:
             lookup=self.content_retriever.retrieve(lookup_question,content_scope)
             content = await asyncio.wait_for(lookup, min(self.timeout,20))
