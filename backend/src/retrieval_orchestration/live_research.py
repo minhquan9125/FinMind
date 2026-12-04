@@ -1483,7 +1483,9 @@ class LiveResearchService:
         worker = copy.copy(self)
         worker.limits = self._current_limits()
         worker.budget = Budget(worker.limits, daily_budget_gate=self.daily_budget_gate)
+        raw_question = question
         question = normalize_user_text(question, context)
+        from .small_talk import refusal_suggestions
         from .conversational_followups import price_followup,source_unit_reply
         unit_reply=source_unit_reply(question,context,previous_result)
         if unit_reply is not None:return unit_reply
@@ -1524,12 +1526,15 @@ class LiveResearchService:
                     message='Câu trước đang nói đến nhiều công ty. Bạn muốn xem riêng mã mới hay so sánh với công ty nào?',
                     scope=copy.deepcopy(context),evidence_pack=None,errors=[])
         question = company_switch_question(question, context) or question
+        worker._raw_question = raw_question
         result = await worker._answer_turn(question, session_id, context,
             previous_result=previous_result, today=today)
+        if (result.get('status') == 'UNSUPPORTED' or result.get('reason_code') == 'UNRECOGNIZED_QUESTION') and not result.get('suggestions'):
+            result['suggestions'] = refusal_suggestions(question, result.get('scope') or context or {})
         # An empty scope is a reset ("/new"): nothing from the old conversation is carried into it.
         if result.get('scope') and (context or {}).get('_investor_focus'):
             result['scope'].setdefault('_investor_focus', copy.deepcopy(context['_investor_focus']))
-        if result.get('scope'):
+        if result.get('scope') and result.get('status') != 'GREETING':
             # Kept for the next turn's "còn <công ty> thì sao?"; a clarification keeps the question it clarifies.
             last = (context or {}).get('_last_question') if result.get('status') == 'ASK_CLARIFICATION' else question
             if last:
@@ -1703,7 +1708,32 @@ class LiveResearchService:
                 return rerouted, trace
         return decision, trace
 
-    async def _answer_turn(self, question, session_id, context=None, *, previous_result=None, today=None, _nlu_rewritten=False):
+    async def _answer_turn(self, question, session_id, context=None, *, previous_result=None, today=None, _nlu_rewritten=False, _allow_split=True):
+        if _allow_split and not _nlu_rewritten:
+            from .small_talk import small_talk_reply, strip_leading_courtesy
+            pending = bool((context or {}).get('_clarification_state'))
+            raw_q = getattr(self, '_raw_question', None)
+            self._raw_question = None
+            candidates = (raw_q, question) if raw_q and raw_q != question and normalize_user_text(raw_q, context) == question else (question,)
+            for candidate_q in candidates:
+                chat = small_talk_reply(candidate_q, session_id, context, pending_clarification=pending)
+                if chat is not None:
+                    return chat
+            stripped = strip_leading_courtesy(question) or (strip_leading_courtesy(raw_q) if raw_q in candidates else None)
+            if stripped:
+                question = normalize_user_text(stripped, context)
+            if not pending:
+                from .compound_questions import merge_compound, split_compound
+                parts = split_compound(question, set(TICKERS) | set(registered_symbols()))
+                if len(parts) > 1:
+                    parts_results = []
+                    for part in parts:
+                        part_res = await self._answer_turn(
+                            part, session_id, context,
+                            previous_result=previous_result, today=today, _allow_split=False,
+                        )
+                        parts_results.append((part, part_res))
+                    return merge_compound(parts_results, render_live_response, self.budget.snapshot())
         context = question_context(question, context, today or date.today())
         interpreted = normalize_user_text(question, context)
         # CONTENT has a source-bound user question, not a metric/role slot.
@@ -2318,7 +2348,7 @@ def vietnamese_numbers(text):
 def render_live_response(result):
     answering = result.get('answering') or {}
     if answering.get('status') == 'DRAFT_READY':
-        if (answering.get('manifest') or {}).get('response_mode') in ('PRICE_ANALYTICS', 'MARKET_QUOTE', 'NEWS_LIST'):
+        if (answering.get('manifest') or {}).get('response_mode') in ('PRICE_ANALYTICS', 'MARKET_QUOTE', 'NEWS_LIST', 'COMPOUND'):
             return answering['draft']
         return vietnamese_numbers(answering['draft'])
     if (answering.get('reason_code') == 'NOT_STATED_IN_SOURCE'

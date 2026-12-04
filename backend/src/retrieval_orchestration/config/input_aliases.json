@@ -53,7 +53,14 @@
     "ln": "loi nhuan", "lnst": "loi nhuan sau thue", "lntt": "loi nhuan truoc thue",
     "lnstctm": "loi nhuan sau thue thuoc co dong cong ty me",
     "dtt": "doanh thu thuan", "tts": "tong tai san", "npt": "no phai tra",
-    "vcsh": "von chu so huu", "vdl": "von dieu le"
+    "vcsh": "von chu so huu", "vdl": "von dieu le",
+    "hnay": "hom nay", "homnay": "hom nay", "bgio": "bay gio",
+    "cty": "cong ty", "ctcp": "cong ty co phan",
+    "hdqt": "hoi dong quan tri", "tgd": "tong giam doc",
+    "ldao": "lanh dao", "kqkd": "ket qua kinh doanh",
+    "bnhiu": "bao nhieu", "khum": "khong", "thui": "thoi",
+    "zay": "vay", "dzay": "vay", "lun": "luon",
+    "cx": "cung", "nma": "nhung ma", "vd": "vi du"
   },
   "contextual_aliases": {
     "cp": ["co phieu", "chi phi"], "dt": ["doanh thu", "dau tu"],
