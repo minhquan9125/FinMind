@@ -1,0 +1,26 @@
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 TOKENIZERS_PARALLELISM=false OMP_NUM_THREADS=2
+WORKDIR /app/backend
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    curl libgomp1 tesseract-ocr tesseract-ocr-vie poppler-utils fonts-dejavu-core \
+    && rm -rf /var/lib/apt/lists/*
+COPY backend/requirements.txt backend/requirements.docker.constraints.txt ./
+RUN pip install --no-cache-dir torch==2.6.0 --index-url https://download.pytorch.org/whl/cpu \
+    && pip install --no-cache-dir -r requirements.txt -c requirements.docker.constraints.txt
+
+COPY backend/src ./src
+COPY backend/scripts ./scripts
+COPY backend/resources ./resources
+COPY models /app/models
+COPY data_pipeline/ScrapersOHLCV/ohlcv /app/data_pipeline/ScrapersOHLCV/ohlcv
+COPY data_pipeline/ScrapersOHLCV/config/calendar.live.json /app/data_pipeline/ScrapersOHLCV/config/calendar.live.json
+COPY data_pipeline/scrapers /app/data_pipeline/scrapers
+COPY data_pipeline/annual_reports/OCR_annuals.py /app/data_pipeline/annual_reports/OCR_annuals.py
+COPY outputs/s5_intent_v2_20261113/artifact-v2 /app/outputs/s5_intent_v2_20261113/artifact-v2
+
+EXPOSE 8000
+HEALTHCHECK --interval=20s --timeout=5s --start-period=30s --retries=5 \
+    CMD curl -fsS http://127.0.0.1:8000/api/health || exit 1
+CMD ["uvicorn", "src.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]

@@ -1,0 +1,57 @@
+name: finmind-app
+services:
+  backend:
+    image: finmind-backend:local
+    build:
+      context: .
+      dockerfile: backend/Dockerfile.production
+    restart: unless-stopped
+    env_file:
+      - ${FINMIND_BASE_ENV_FILE:-./.env}
+      - ${FINMIND_RUNTIME_ENV_FILE:-./backend/.env}
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Set the existing database connection}
+      ADMIN_INGEST_DATABASE_URL: ${ADMIN_INGEST_DATABASE_URL:?Set the existing writer connection}
+      ADMIN_STATE_DATABASE_URL: ${ADMIN_STATE_DATABASE_URL:?Set the existing admin-state connection}
+      NEO4J_URI: ${NEO4J_URI:?Set the existing graph connection}
+      FRONTEND_ORIGIN: ${FINMIND_PUBLIC_ORIGIN:-http://localhost:5173}
+      FRONTEND_URL: ${FINMIND_PUBLIC_ORIGIN:-http://localhost:5173}
+      ADMIN_JOBS_DIRECTORY: /state/jobs
+      ADMIN_INGESTION_DIRECTORY: /state/news
+      HF_HOME: /models
+      HF_HUB_CACHE: /models/hub
+      EMBEDDING_DEVICE: cpu
+      EMBEDDING_BATCH_SIZE: "1"
+      # Stored-price endpoints remain available; the retired v4 SDK is not bundled.
+      FINMIND_LIVE_ENABLED: ${FINMIND_LIVE_ENABLED:-0}
+      TOKENIZERS_PARALLELISM: "false"
+      OMP_NUM_THREADS: "2"
+      TESSERACT_CMD: /usr/bin/tesseract
+      PDFTOPPM_CMD: /usr/bin/pdftoppm
+    ports:
+      - "127.0.0.1:${FINMIND_API_PORT:-18000}:8000"
+    volumes:
+      - app_state:/state
+      - type: bind
+        source: ${FINMIND_MODEL_CACHE:?Set the Hugging Face hub cache directory}
+        target: /models/hub
+        read_only: true
+      - type: bind
+        source: ${FINMIND_RETRIEVAL_CACHE:?Set the retrieval-cache directory}
+        target: /app/backend/src/vector_retrieval/.cache
+    mem_limit: 4g
+  frontend:
+    image: finmind-frontend:local
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.production
+      args:
+        VITE_GOOGLE_CLIENT_ID: ${VITE_GOOGLE_CLIENT_ID:-}
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${FINMIND_WEB_PORT:-5173}:80"
+volumes:
+  app_state:
