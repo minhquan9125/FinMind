@@ -454,7 +454,12 @@ def analyze_live(text, context=None, *, today=None):
         scope.pop('_pending_quarter', None)
         scope.pop('_pending_ytd', None)
         return finish('ASK_CLARIFICATION', 'AMBIGUOUS_PERIOD', 'Bạn muốn xem quý nào? Vui lòng nêu một kỳ hợp lệ từ quý 1 đến quý 4.')
-    companies = [s for s in (*TICKERS, 'SSI', 'CTR', 'VNM', 'MSN', 'NLG') if re.search(r'\b'+s.lower()+r'\b', norm)]
+    from .input_normalization import company_token_text
+    company_norm = _fold(_resolve_relative_periods(company_token_text(text), today))
+    company_norm = resolve_reply(company_norm, context)
+    company_norm = re.sub(r'\bquy\s+(mot|hai|ba|bon|tu)\b',
+                          lambda match: 'quy ' + quarter_words[match[1]], company_norm)
+    companies = [s for s in (*TICKERS, 'SSI', 'CTR', 'VNM', 'MSN', 'NLG') if re.search(r'\b'+s.lower()+r'\b', company_norm)]
     reserved = {'BCTC', 'BCTN', 'YTD', 'VND', 'USD', 'EUR', 'UBND', 'CTCP', 'TNHH',
                 'NEWS', 'CASH', 'TOTAL', 'CAFEF', 'LNST', 'LNTT', 'HDQT', 'HDTV', 'BKS', 'BGD', 'BDH'}
     ticker_stop = STOP_WORDS | {'mot', 'cuoi', 'thuan', 'nhat', 'rieng', 'hop', 'ngan', 'dai',
@@ -471,7 +476,7 @@ def analyze_live(text, context=None, *, today=None):
     # or an abbreviation given in brackets after the phrase it abbreviates ("... trên cổ phiếu (EPS)").
     from .hybrid_router.decision_engine import DEFAULT_COMPANIES, NON_COMPANY_CODES
     explicit_tickers={token.upper()for token in re.findall(
-        r'\b(?:gia|co phieu|ma ck|ma|cong ty)\s+([a-z]{3,5})\b',norm)
+        r'\b(?:gia|co phieu|ma ck|ma|cong ty)\s+([a-z]{3,5})\b',company_norm)
         if token.upper()in registered}
     glosses, initialisms = set(), set()
     for before, token in re.findall(r'((?:\S+\s+){1,6})\(\s*([A-Z]{2,6})\s*\)', text):
@@ -480,13 +485,12 @@ def analyze_live(text, context=None, *, today=None):
         # abbreviation of that phrase even when the same letters happen to be a listed symbol.
         if ''.join(word[0] for word in _fold(before).split()[-len(token):]).upper() == token:
             initialisms.add(token)
-    from .input_normalization import company_token_text
     companies += [s for s in re.findall(r'\b[A-Z]{3,5}\b', company_token_text(text))
                   if s not in reserved and s not in companies and (s not in NON_COMPANY_CODES or s in explicit_tickers) and s not in initialisms
                   and (s in registered or not (s in glosses or s.lower() in ticker_stop))]
     # Companies are also named by name ("Vinamilk", "Hòa Phát"); the router's name table is the shared source.
     for alias, symbols in DEFAULT_COMPANIES.items():
-        if (len(alias) > 3 or alias in ('cmc', 'mb')) and re.search(r'\b' + re.escape(alias) + r'\b', norm):
+        if (len(alias) > 3 or alias in ('cmc', 'mb')) and re.search(r'\b' + re.escape(alias) + r'\b', company_norm):
             ticker_stop |= set(alias.split())        # the words of a name are not a second, made-up symbol
             if symbols[0] not in companies:
                 companies.append(symbols[0])
@@ -501,19 +505,19 @@ def analyze_live(text, context=None, *, today=None):
     if (market_request or {}).get('query'):
         company_patterns = (r'\b(?:co phieu|ma ck|ma)\s+([a-z]{3})\b',)
     for pattern in company_patterns:
-        companies += [token.upper() for token in re.findall(pattern, norm)
+        companies += [token.upper() for token in re.findall(pattern, company_norm)
                       if token not in ticker_stop and token.upper() not in reserved]
     if market_request:
         for pattern in (r'\b(?:gia|tin tuc|news)\s+([a-z]{3})\b',
                         r'\b([a-z]{3})\s+(?:gia|hom nay|hien tai|moi nhat)\b'):
-            companies += [token.upper() for token in re.findall(pattern, norm)
+            companies += [token.upper() for token in re.findall(pattern, company_norm)
                           if token not in ticker_stop and token.upper() not in reserved]
     # Some valid exchange tickers are also ordinary Vietnamese words.  In a
     # causal phrase, "sao" belongs to "vì sao", not ticker SAO.
     if re.search(r'\bvi sao\b', norm):
         companies = [company for company in companies if company != 'SAO']
-    if not companies and re.fullmatch(r'(?:con |khong,? la |la )?[a-z]{3}', norm):
-        token = norm.split()[-1]
+    if not companies and re.fullmatch(r'(?:con |khong,? la |la )?[a-z]{3}', company_norm):
+        token = company_norm.split()[-1]
         if token not in ticker_stop | {'sau', 'nam', 'nay', 'cho', 'xem', 'moi'}:
             companies = [token.upper()]
     # Canonicalize after every extraction pass, including lowercase slot replies.

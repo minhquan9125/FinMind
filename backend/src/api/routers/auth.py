@@ -399,45 +399,35 @@ async def forgot_password(
     request: Request,
 ):
     _require_endpoint_rate("forgot_ip", _client_ip(request), limit=10, window_seconds=900)
-    user = await repository.find_user_by_email(get_pool(), payload.email)
-    if not user:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Email này chưa được đăng ký trong hệ thống.",
-        )
-    if not user["is_active"]:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Tài khoản của bạn đã bị khóa.",
-        )
-
-    message = "Đã gửi mã xác nhận 6 chữ số và nút đặt lại mật khẩu đến hộp thư của bạn."
+    message = "Nếu email đã đăng ký, bạn sẽ nhận được liên kết đặt lại mật khẩu."
     email_allowed, _ = auth_endpoint_limiter.allow(
         f"forgot_email:{payload.email}", limit=3, window_seconds=900
     )
     if not email_allowed:
         return {"success": True, "message": message}
 
-    settings = get_settings()
-    token = create_password_reset_token(
-        user["user_id"],
-        user["password_hash"],
-        settings,
-    )
-    otp_code = revocation.issue_reset_otp(user["email"], ttl_seconds=900)
-    base_url = _resolve_frontend_base_url(request, settings)
-    reset_url = (
-        f"{base_url}/reset-password?email={quote(user['email'])}"
-        f"#token={quote(token)}"
-    )
-    try:
-        accepts_otp = len(inspect.signature(send_reset_email).parameters) >= 3
-    except (TypeError, ValueError):
-        accepts_otp = False
-    if accepts_otp:
-        background_tasks.add_task(send_reset_email, user["email"], reset_url, otp_code)
-    else:
-        background_tasks.add_task(send_reset_email, user["email"], reset_url)
+    user = await repository.find_user_by_email(get_pool(), payload.email)
+    if user and user["is_active"]:
+        settings = get_settings()
+        token = create_password_reset_token(
+            user["user_id"],
+            user["password_hash"],
+            settings,
+        )
+        otp_code = revocation.issue_reset_otp(user["email"], ttl_seconds=900)
+        base_url = _resolve_frontend_base_url(request, settings)
+        reset_url = (
+            f"{base_url}/reset-password"
+            f"#token={quote(token)}"
+        )
+        try:
+            accepts_otp = len(inspect.signature(send_reset_email).parameters) >= 3
+        except (TypeError, ValueError):
+            accepts_otp = False
+        if accepts_otp:
+            background_tasks.add_task(send_reset_email, user["email"], reset_url, otp_code)
+        else:
+            background_tasks.add_task(send_reset_email, user["email"], reset_url)
 
     return {"success": True, "message": message}
 

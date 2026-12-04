@@ -34,7 +34,7 @@ export default function ForgotPasswordPage() {
       setOtpSent(true);
       setSuccessMessage(
         response.message ||
-          "Đã gửi mã xác nhận 6 chữ số và nút đặt lại mật khẩu đến hộp thư của bạn."
+          "Nếu email đã đăng ký, bạn sẽ nhận được liên kết đặt lại mật khẩu."
       );
     } catch (error) {
       setErrorMessage(
@@ -203,11 +203,11 @@ export default function ForgotPasswordPage() {
                 {loading ? (
                   <>
                     <LoaderCircle size={18} className="fm-recovery-spinner" aria-hidden="true" />
-                    Đang gửi mã xác nhận…
+                    Đang gửi hướng dẫn…
                   </>
                 ) : (
                   <>
-                    Gửi mã xác nhận
+                    Gửi hướng dẫn
                     <ArrowRight size={18} aria-hidden="true" />
                   </>
                 )}
