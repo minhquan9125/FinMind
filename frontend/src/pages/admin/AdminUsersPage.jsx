@@ -12,8 +12,22 @@ const ROLE_LABELS = {
   EVALUATOR: "Người đánh giá",
   RESEARCHER: "Người dùng",
 };
+const ROLE_DESCRIPTIONS = {
+  ADMINISTRATOR: "Toàn quyền hệ thống — đã bao gồm đầy đủ tất cả quyền quản trị, dữ liệu, đánh giá và Chat.",
+  DATA_ENGINEER: "Chỉ vào mục Thu thập & duyệt tin, Job dữ liệu, Phiên bản kho dữ liệu và trang Chat.",
+  EVALUATOR: "Chỉ vào mục Đánh giá chất lượng câu trả lời AI và trang Chat.",
+  RESEARCHER: "Tài khoản thông thường — chỉ dùng Chat AI và xem thị trường, không vào trang Quản trị.",
+};
 const ROLE_ORDER = ["ADMINISTRATOR", "DATA_ENGINEER", "EVALUATOR", "RESEARCHER"];
 const roleName = (role) => ROLE_LABELS[role] || role;
+const normalizeRoleSelection = (roles = []) => {
+  const sorted = sortRoles(Array.from(new Set(roles)));
+  return sorted.includes("ADMINISTRATOR") ? ["ADMINISTRATOR"] : sorted;
+};
+const formatUserRoles = (roles = []) => {
+  const normalized = normalizeRoleSelection(roles);
+  return normalized.map(roleName).join(", ") || "Chưa có vai trò";
+};
 const rolePriority = (role) => {
   const index = ROLE_ORDER.indexOf(role);
   return index === -1 ? ROLE_ORDER.length : index;
@@ -62,7 +76,7 @@ export default function AdminUsersPage() {
   useEffect(() => {
     const abort = new AbortController(); setSelected(null); setForm(null); setDetailError(""); setReason("");
     if (selectedId) usersRequest(`/${selectedId}`, abort.signal).then(data => {
-      if (!abort.signal.aborted) { setSelected(data); setForm({ is_active: data.is_active, roles: sortRoles(data.roles) }); }
+      if (!abort.signal.aborted) { setSelected(data); setForm({ is_active: data.is_active, roles: normalizeRoleSelection(data.roles) }); }
     }).catch(e => { if (!abort.signal.aborted) setDetailError(e.message); });
     return () => abort.abort();
   }, [selectedId, revision]);
@@ -81,8 +95,9 @@ export default function AdminUsersPage() {
     } catch (e) { setDetailError(e.message); } finally { setBusy(false); }
   }
   const self = selectedId === currentUser?.id;
+  const hasAdminRole = Boolean(form?.roles.includes("ADMINISTRATOR"));
   const primaryRole = form ? sortRoles(form.roles)[0] || "" : "";
-  const unchanged = selected && form && selected.is_active === form.is_active && JSON.stringify([...selected.roles].sort()) === JSON.stringify([...form.roles].sort());
+  const unchanged = selected && form && selected.is_active === form.is_active && JSON.stringify([...normalizeRoleSelection(selected.roles)].sort()) === JSON.stringify([...form.roles].sort()) && JSON.stringify([...selected.roles].sort()) === JSON.stringify([...form.roles].sort());
   return <AdminLayout>
     <header className="flex flex-wrap items-center justify-between gap-3"><div><h1 className="text-xl font-semibold">Người dùng & phân quyền</h1><p className="mt-2 text-sm text-slate-500">Tài khoản ứng dụng và liên kết tới cuộc trò chuyện, truy vấn của từng người.</p></div><Button variant="secondary" disabled={busy} onClick={() => setRevision(v => v + 1)}>Tải lại</Button></header>
     <form className="flex flex-wrap items-end gap-3" onSubmit={e => { e.preventDefault(); setQuery(search.trim()); setOffset(0); }}>
@@ -107,7 +122,7 @@ export default function AdminUsersPage() {
       {page && <Card title={`${page.total} người dùng`} description={roleFilter ? `Đang lọc theo chức năng: ${roleName(roleFilter)}` : "Tài khoản Quản trị viên luôn được ưu tiên hiển thị đầu danh sách"}>
         <ul className="space-y-2">{visibleItems.map(item => {
           const isAdmin = (item.roles || []).includes("ADMINISTRATOR");
-          const formattedRoles = sortRoles(item.roles).map(roleName).join(", ") || "Chưa có vai trò";
+          const formattedRoles = formatUserRoles(item.roles);
           return <li key={item.user_id}>
             <Link aria-current={selectedId === item.user_id ? "page" : undefined} className={`block rounded-lg border p-3 ${selectedId === item.user_id ? "border-blue-400 bg-blue-50" : isAdmin ? "border-amber-300 bg-amber-50/40 hover:bg-amber-50/70" : "hover:bg-slate-50"}`} to={`${ADMIN_LINKS.users}/${item.user_id}`}>
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -132,7 +147,7 @@ export default function AdminUsersPage() {
               <div>Tên người dùng: <strong className="font-bold text-slate-900">{selected.full_name || selected.email}</strong></div>
               <div className="flex flex-wrap items-center gap-2">
                 <span>Chức năng hiện tại:</span>
-                <strong className="font-bold text-slate-900">{sortRoles(selected.roles).map(roleName).join(", ") || "Chưa có vai trò"}</strong>
+                <strong className="font-bold text-slate-900">{formatUserRoles(selected.roles)}</strong>
                 {(selected.roles || []).includes("ADMINISTRATOR") && <span className="inline-flex items-center rounded-full border border-amber-300 bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-900">Quản trị viên</span>}
               </div>
               <div className="break-all">Email: {selected.email}</div>
@@ -158,7 +173,7 @@ export default function AdminUsersPage() {
                     if (!nextRole) return;
                     setForm(f => ({
                       ...f,
-                      roles: self ? sortRoles(Array.from(new Set(["ADMINISTRATOR", nextRole]))) : [nextRole],
+                      roles: self ? ["ADMINISTRATOR"] : [nextRole],
                     }));
                   }}
                 >
@@ -166,24 +181,38 @@ export default function AdminUsersPage() {
                   {availableRoleCodes.map(code => <option key={code} value={code}>{roleName(code)}</option>)}
                 </select>
               </label>
-              <div className="space-y-2">
+              <div className="space-y-2.5">
                 <p className="text-sm font-bold text-slate-900">Chức năng / Vai trò chi tiết</p>
-                {availableRoleCodes.map(roleCode => (
-                  <label key={roleCode} className="flex items-center gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      disabled={self && roleCode === "ADMINISTRATOR"}
-                      checked={form.roles.includes(roleCode)}
-                      onChange={e => setForm(f => ({
-                        ...f,
-                        roles: e.target.checked
-                          ? sortRoles(Array.from(new Set([...f.roles, roleCode])))
-                          : f.roles.filter(r => !(self && r === "ADMINISTRATOR") && r !== roleCode),
-                      }))}
-                    />
-                    <span className="font-bold text-slate-900">{roleName(roleCode)}</span>
-                  </label>
-                ))}
+                {availableRoleCodes.map(roleCode => {
+                  const isOtherWhenAdmin = hasAdminRole && roleCode !== "ADMINISTRATOR";
+                  return (
+                    <label key={roleCode} className={`flex items-start gap-2.5 text-sm ${isOtherWhenAdmin ? "opacity-55" : ""}`}>
+                      <input
+                        type="checkbox"
+                        className="mt-0.5"
+                        disabled={(self && roleCode === "ADMINISTRATOR") || isOtherWhenAdmin}
+                        checked={roleCode === "ADMINISTRATOR" ? hasAdminRole : !hasAdminRole && form.roles.includes(roleCode)}
+                        onChange={e => setForm(f => {
+                          if (roleCode === "ADMINISTRATOR") {
+                            if (e.target.checked) return { ...f, roles: ["ADMINISTRATOR"] };
+                            if (self) return { ...f, roles: ["ADMINISTRATOR"] };
+                            return { ...f, roles: ["RESEARCHER"] };
+                          }
+                          return {
+                            ...f,
+                            roles: e.target.checked
+                              ? sortRoles(Array.from(new Set([...f.roles.filter(r => r !== "ADMINISTRATOR"), roleCode])))
+                              : f.roles.filter(r => r !== roleCode),
+                          };
+                        })}
+                      />
+                      <span>
+                        <strong className="font-bold text-slate-900">{roleName(roleCode)}</strong>
+                        {ROLE_DESCRIPTIONS[roleCode] && <span className="block text-xs text-slate-500">{ROLE_DESCRIPTIONS[roleCode]}</span>}
+                      </span>
+                    </label>
+                  );
+                })}
               </div>
               {self && <p className="text-xs text-slate-500">Bạn không thể tự khóa hoặc gỡ quyền quản trị của chính mình.</p>}
               <label className="block text-sm">Lý do thay đổi<textarea required minLength={3} maxLength={1000} className="mt-1 block w-full rounded border p-2" value={reason} onChange={e => setReason(e.target.value)} /></label>
