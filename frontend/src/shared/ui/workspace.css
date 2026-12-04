@@ -147,7 +147,7 @@
 .fm-auth button[type=submit] { min-height: 44px; background: var(--fm-accent); font-weight: 500; border-radius: 8px; }
 .fm-auth :is(.rounded-2xl, .rounded-xl) { border-radius: 12px; }
 .fm-auth .text-slate-400 { color: var(--fm-muted); }
-.fm-auth iframe { max-width: 100%; }
+.fm-auth iframe { max-width: none; }
 .fm-auth-test-tools > summary { cursor: pointer; color: var(--fm-muted); font-size: 12px; padding: 8px 0; }
 .fm-auth-test-tools[open] > summary { margin-bottom: 12px; }
 
