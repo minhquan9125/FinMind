@@ -157,6 +157,33 @@ export async function apiForgotPassword(email) {
 }
 
 /**
+ * Xác minh mã OTP 6 chữ số nhận qua email và lấy token đặt lại mật khẩu
+ * @param {string} email
+ * @param {string} otpCode
+ * @returns {Promise<{recovery_token: string}>}
+ */
+export async function apiVerifyResetOtp(email, otpCode) {
+  const response = await fetch("/api/v1/auth/password/verify-otp", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      email: email.trim().toLowerCase(),
+      otp_code: otpCode.replace(/\D/g, ""),
+    }),
+  });
+
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok || !body?.data?.recovery_token) {
+    const detail = body?.detail;
+    const message = Array.isArray(detail)
+      ? detail.map((item) => item.msg).join(". ")
+      : detail;
+    throw new Error(message || "Mã xác nhận không đúng hoặc đã hết hạn.");
+  }
+  return body.data;
+}
+
+/**
  * Đặt lại mật khẩu bằng mã nhận qua email.
  */
 export async function apiResetPassword(token, newPassword, confirmPassword) {

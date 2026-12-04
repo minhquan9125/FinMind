@@ -8,6 +8,7 @@ import {
   apiRefreshSession,
   apiRegister,
   apiResetPassword,
+  apiVerifyResetOtp,
 } from "./authApi.js";
 
 const session = { access_token: "access-fixture", refresh_token: "refresh-fixture" };
@@ -27,6 +28,10 @@ const successCases = [
     new Response(null, { status: 204 }), null],
   ["password/forgot", () => apiForgotPassword(" Researcher@Example.Test "), { email },
     Response.json({ success: true }, { status: 202 }), { success: true }],
+  ["password/verify-otp", () => apiVerifyResetOtp(" Researcher@Example.Test ", "123 456"),
+    { email, otp_code: "123456" },
+    Response.json({ success: true, data: { recovery_token: "reset-jwt" } }),
+    { recovery_token: "reset-jwt" }],
   ["password/reset", () => apiResetPassword("code-fixture", "new-fixture", "new-fixture"),
     { recovery_code: "code-fixture", new_password: "new-fixture", confirm_password: "new-fixture" },
     new Response(null, { status: 204 }), { success: true, message: "Đặt lại mật khẩu thành công." }],

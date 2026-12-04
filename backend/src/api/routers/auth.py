@@ -1,6 +1,7 @@
 import hmac
+import inspect
 import os
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 import asyncpg
 import jwt
@@ -22,6 +23,7 @@ from ...auth.schemas import (
     RefreshRequest,
     RegisterRequest,
     ResetPasswordRequest,
+    VerifyResetOtpRequest,
 )
 from ...auth.service import (
     DUMMY_HASH,
@@ -368,6 +370,28 @@ async def login_with_google(payload: GoogleLoginRequest, request: Request):
         },
     }
 
+def _resolve_frontend_base_url(request: Request, settings) -> str:
+    configured = (settings.frontend_url or settings.frontend_origin or "http://localhost:5173").rstrip("/")
+    origin = (request.headers.get("origin") or "").strip()
+    if origin:
+        parsed = urlsplit(origin)
+        if parsed.scheme in ("http", "https") and parsed.netloc and not parsed.username and not parsed.password:
+            req_host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or "").split(",")[0].strip()
+            req_hostname = urlsplit(f"http://{req_host}").hostname if req_host else None
+            allowed_hosts = {
+                h
+                for h in (
+                    req_hostname,
+                    urlsplit(settings.frontend_url).hostname,
+                    urlsplit(settings.frontend_origin).hostname,
+                )
+                if h
+            }
+            if parsed.hostname in allowed_hosts:
+                return f"{parsed.scheme}://{parsed.netloc}"
+    return configured
+
+
 @router.post("/password/forgot", status_code=status.HTTP_202_ACCEPTED)
 async def forgot_password(
     payload: ForgotPasswordRequest,
@@ -387,7 +411,7 @@ async def forgot_password(
             detail="Tài khoản của bạn đã bị khóa.",
         )
 
-    message = "Đã gửi liên kết đặt lại mật khẩu đến hộp thư của bạn."
+    message = "Đã gửi mã xác nhận 6 chữ số và nút đặt lại mật khẩu đến hộp thư của bạn."
     email_allowed, _ = auth_endpoint_limiter.allow(
         f"forgot_email:{payload.email}", limit=3, window_seconds=900
     )
@@ -400,13 +424,41 @@ async def forgot_password(
         user["password_hash"],
         settings,
     )
+    otp_code = revocation.issue_reset_otp(user["email"], ttl_seconds=900)
+    base_url = _resolve_frontend_base_url(request, settings)
     reset_url = (
-        f"{settings.frontend_url.rstrip('/')}/reset-password"
+        f"{base_url}/reset-password?email={quote(user['email'])}"
         f"#token={quote(token)}"
     )
-    background_tasks.add_task(send_reset_email, user["email"], reset_url)
+    try:
+        accepts_otp = len(inspect.signature(send_reset_email).parameters) >= 3
+    except (TypeError, ValueError):
+        accepts_otp = False
+    if accepts_otp:
+        background_tasks.add_task(send_reset_email, user["email"], reset_url, otp_code)
+    else:
+        background_tasks.add_task(send_reset_email, user["email"], reset_url)
 
     return {"success": True, "message": message}
+
+
+@router.post("/password/verify-otp")
+async def verify_reset_otp(payload: VerifyResetOtpRequest, request: Request):
+    _require_endpoint_rate("verify_otp", _client_ip(request), limit=20, window_seconds=900)
+    invalid_message = "Mã xác nhận không đúng hoặc đã hết hạn."
+    if not revocation.verify_reset_otp(payload.email, payload.otp_code):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=invalid_message)
+
+    user = await repository.find_user_by_email(get_pool(), payload.email)
+    if not user or not user["is_active"]:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=invalid_message)
+
+    token = create_password_reset_token(
+        user["user_id"],
+        user["password_hash"],
+        get_settings(),
+    )
+    return {"success": True, "data": {"recovery_token": token}}
 
 
 @router.post("/password/reset", status_code=status.HTTP_204_NO_CONTENT)
