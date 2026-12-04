@@ -1,11 +1,23 @@
-"""Admin-set local cost estimates. Never a provider invoice or a spending lock."""
+"""Admin-set local cost estimates and HARD_STOP spending gate for paid API budgets."""
 from datetime import datetime,timezone
 from decimal import Decimal
 import json
+import threading
+import time
 import uuid
 from .research_metrics import ResearchMetrics,VN,utc_now
 
 DEFAULT={'mode':'unconfigured','period':'month','limit_usd':'10','warn_at':80,'rates':[]}
+
+_BUDGET_LOCK = threading.Lock()
+_BUDGET_EPOCH = 0
+
+
+def budget_changed() -> None:
+    """Notify cached budget gates that configuration or spend changed."""
+    global _BUDGET_EPOCH
+    with _BUDGET_LOCK:
+        _BUDGET_EPOCH += 1
 
 
 class ApiBudget:
@@ -29,6 +41,7 @@ class ApiBudget:
             if (current[0] if current else None)!=expected_version:raise ValueError('BUDGET_CONFIG_CHANGED')
             ident=str(uuid.uuid4())
             conn.execute('INSERT INTO budget_versions VALUES(?,?,?,?,?)',(ident,utc_now(),actor,reason,json.dumps(config)))
+        budget_changed()
         return ident
 
     def snapshot(self,at=None):
@@ -69,4 +82,37 @@ class ApiBudget:
             'warning':configured and pct>=cfg['warn_at'],'exceeded':configured and used>=limit,
             'unknown_calls':unknown,'unpriced_calls':unpriced,'complete':configured and not(unknown or unpriced),
             'by_model':[{'model':k,'estimated_usd':str(v)} for k,v in sorted(models.items())],
-            'enforcement':'WARN_ONLY','scope':'SHARED_LIVE_WEB_CHAT' if self.metrics.postgres else 'LOCAL_LIVE_WEB_CHAT'}}
+            'enforcement':'HARD_STOP','scope':'SHARED_LIVE_WEB_CHAT' if self.metrics.postgres else 'LOCAL_LIVE_WEB_CHAT'}}
+
+    def check_allowed(self, at=None):
+        """Return (allowed, usage_snapshot). Enforces HARD_STOP when a paid budget is exceeded."""
+        snap = self.snapshot(at)
+        cfg = snap['config']
+        usage = snap['usage']
+        if cfg.get('mode') == 'paid' and usage.get('exceeded'):
+            return False, usage
+        return True, usage
+
+
+class CachedBudgetGate:
+    """Thread-safe pre-Gemini HARD_STOP gate with short TTL and write-triggered invalidation."""
+
+    def __init__(self, root, ttl_seconds: float = 5.0):
+        self.root = root
+        self.ttl_seconds = ttl_seconds
+        self._lock = threading.Lock()
+        self._cached = None  # (epoch, expires_at, (allowed, usage))
+
+    def __call__(self):
+        now = time.monotonic()
+        epoch = _BUDGET_EPOCH
+        with self._lock:
+            if self._cached is not None and self._cached[0] == epoch and now < self._cached[1]:
+                return self._cached[2]
+        try:
+            result = ApiBudget(self.root).check_allowed()
+        except Exception:
+            return True, {'enforcement': 'HARD_STOP', 'status': 'unavailable'}
+        with self._lock:
+            self._cached = (_BUDGET_EPOCH, time.monotonic() + self.ttl_seconds, result)
+        return result

@@ -3,6 +3,8 @@ from uuid import UUID, uuid4
 
 import asyncpg
 
+from . import revocation
+
 
 DEFAULT_ROLE_CODE = "RESEARCHER"
 DEFAULT_ROLE_DESC = "Nha nghien cuu "
@@ -113,7 +115,8 @@ async def create_session(
     user_id: UUID,
     token_hash: str,
     refresh_token_days: int,
-) -> None:
+) -> UUID:
+    session_id = uuid4()
     expires_at = datetime.now(timezone.utc) + timedelta(
         days=refresh_token_days
     )
@@ -123,11 +126,12 @@ async def create_session(
             (session_id, user_id, token_hash, issued_at, expires_at)
         VALUES ($1, $2, $3, now(), $4)
         """,
-        uuid4(),
+        session_id,
         user_id,
         token_hash,
         expires_at,
     )
+    return session_id
 
 
 async def rotate_session(
@@ -150,7 +154,7 @@ async def rotate_session(
                   AND s.revoked_at IS NULL
                   AND s.expires_at > now()
                   AND u.is_active IS TRUE
-                RETURNING u.user_id, u.email, u.full_name
+                RETURNING s.session_id, u.user_id, u.email, u.full_name
                 """,
                 old_token_hash,
                 new_token_hash,
@@ -169,7 +173,45 @@ async def revoke_session(pool: asyncpg.Pool, token_hash: str) -> bool:
         """,
         token_hash,
     )
+    if revoked is not None:
+        revocation.revoke_session_id(revoked)
+        return True
+    return False
+
+
+async def revoke_session_by_id(pool: asyncpg.Pool, session_id: UUID) -> bool:
+    """Revoke a session directly by its session_id (e.g. from a Bearer JWT sid claim)."""
+    if not hasattr(pool, "fetchval"):
+        revocation.revoke_session_id(session_id)
+        return True
+    revoked = await pool.fetchval(
+        """
+        UPDATE public.sessions
+        SET revoked_at = now()
+        WHERE session_id = $1 AND revoked_at IS NULL
+        RETURNING session_id
+        """,
+        session_id,
+    )
+    revocation.revoke_session_id(session_id)
     return revoked is not None
+
+
+async def is_session_active(pool: asyncpg.Pool, session_id: UUID) -> bool:
+    """Return True if the session exists in DB and has not been revoked or expired."""
+    if not hasattr(pool, "fetchval"):
+        return True
+    row = await pool.fetchval(
+        """
+        SELECT 1
+        FROM public.sessions
+        WHERE session_id = $1
+          AND revoked_at IS NULL
+          AND expires_at > now()
+        """,
+        session_id,
+    )
+    return row is not None
 
 
 async def record_login(pool: asyncpg.Pool, user_id: UUID) -> None:
@@ -265,4 +307,5 @@ async def replace_password_if_current(
                 """,
                 user_id,
             )
+            revocation.revoke_user_tokens_before(user_id)
             return True

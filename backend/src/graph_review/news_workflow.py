@@ -26,7 +26,7 @@ def news_candidate(raw):
 
 
 async def evaluate_news(connection, actor, graph_id, raw):
-    require_role(actor, 'ADMINISTRATOR')
+    require_role(actor, 'ADMINISTRATOR', 'DATA_ENGINEER')
     candidate = news_candidate(raw)
     if not candidate['evidence'] or any(e['locator'].get('source_table') != 'news_articles'
             or e['locator'].get('doc_type') != 'NEWS' for e in candidate['evidence']):
@@ -35,7 +35,7 @@ async def evaluate_news(connection, actor, graph_id, raw):
 
 
 async def approve_news(connection, actor, graph_id, raw, note):
-    require_role(actor, 'ADMINISTRATOR')
+    require_role(actor, 'ADMINISTRATOR', 'DATA_ENGINEER')
     if not isinstance(note, str) or not note.strip():
         raise ValueError('REVIEW_NOTE_REQUIRED')
     candidate = news_candidate(raw)
@@ -74,7 +74,7 @@ async def publish_news(connection, actor, graph_id, graph_store_factory):
     from .gate import build_gate
     from .export import make_envelope
     from ..graph.wbs09_pipeline import build_graph_version
-    require_role(actor, 'ADMINISTRATOR')
+    require_role(actor, 'ADMINISTRATOR', 'DATA_ENGINEER')
     async with connection.transaction(isolation='repeatable_read'):
         status = await connection.fetchval('SELECT status FROM graph_versions WHERE graph_version_id=$1 FOR UPDATE', UUID(str(graph_id)))
         if status not in ('DRAFT', 'REVIEW', 'READY'):

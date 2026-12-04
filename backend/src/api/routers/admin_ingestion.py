@@ -11,12 +11,26 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from ...documents.admin_ingestion import DEFAULT
 from starlette.concurrency import run_in_threadpool
 
-from ...auth.authorization import require_roles
+from ...auth.authorization import Principal, require_roles
 from ...core.config import get_settings
 from ...documents.admin_ingestion import Queue, crawl_job
 from ...documents.admin_news_index import index_job, activate
 
-access = require_roles('ADMINISTRATOR')
+access = require_roles('ADMINISTRATOR', 'DATA_ENGINEER', 'EVALUATOR')
+
+
+def _require_from_access(*allowed: str):
+    async def check(principal: Principal = Depends(access)) -> Principal:
+        if not principal.roles.intersection(allowed):
+            raise HTTPException(status_code=403, detail='Insufficient role')
+        return principal
+
+    return check
+
+
+admin_only = _require_from_access('ADMINISTRATOR')
+data_ops = _require_from_access('ADMINISTRATOR', 'DATA_ENGINEER')
+eval_access = _require_from_access('ADMINISTRATOR', 'EVALUATOR')
 router = APIRouter(prefix='/api/v1/admin/ingestion', tags=['admin-ingestion'], dependencies=[Depends(access)])
 
 
@@ -30,7 +44,7 @@ def operation(fn):
         raise HTTPException(409, detail=str(exc)) from None
 
 
-@router.get('/overview')
+@router.get('/overview', dependencies=[Depends(data_ops)])
 async def overview(request: Request):
     from ...core.db import get_pool
     settings = get_settings()
@@ -68,7 +82,7 @@ async def overview(request: Request):
     return data
 
 
-@router.get('/audit')
+@router.get('/audit', dependencies=[Depends(admin_only)])
 async def audit_events(offset: int = Query(0, ge=0), limit: int = Query(30, ge=1, le=100),
                        category: Literal['operation', 'review'] | None = None):
     return await run_in_threadpool(lambda: queue().audit_page(offset, limit, category))
@@ -131,14 +145,14 @@ class BudgetConfig(BaseModel):
         return self
 
 
-@router.get('/budget')
+@router.get('/budget', dependencies=[Depends(admin_only)])
 async def budget():
     from ...documents.api_budget import ApiBudget
     return await run_in_threadpool(lambda:ApiBudget(get_settings().admin_ingestion_directory).snapshot())
 
 
 @router.put('/budget')
-async def configure_budget(payload: BudgetConfig,principal=Depends(access)):
+async def configure_budget(payload: BudgetConfig,principal=Depends(admin_only)):
     from ...documents.api_budget import ApiBudget
     def save():
         cfg=payload.model_dump(mode='json',exclude={'reason','expected_version'})
@@ -149,7 +163,7 @@ async def configure_budget(payload: BudgetConfig,principal=Depends(access)):
     return await run_in_threadpool(save)
 
 
-@router.get('/traces')
+@router.get('/traces', dependencies=[Depends(admin_only)])
 async def traces(offset: int=Query(0,ge=0),limit: int=Query(30,ge=1,le=100),
     outcome: Literal['SUCCESS','ERROR','INSUFFICIENT_EVIDENCE','CLARIFICATION','OTHER'] | None=None,
     company: str | None=Query(None,pattern=r'^[A-Z0-9]{1,15}$'),day: date | None=None,
@@ -160,7 +174,7 @@ async def traces(offset: int=Query(0,ge=0),limit: int=Query(30,ge=1,le=100),
         user_id=user_id,conversation_id=conversation_id))
 
 
-@router.get('/traces/{trace_id}')
+@router.get('/traces/{trace_id}', dependencies=[Depends(admin_only)])
 async def trace_detail(trace_id: uuid.UUID):
     from ...documents.research_metrics import ResearchMetrics
     item=await run_in_threadpool(lambda:ResearchMetrics(get_settings().admin_ingestion_directory).detail(str(trace_id)))
@@ -188,13 +202,13 @@ class Search(BaseModel):
     question: str = Field(min_length=3, max_length=500)
 
 
-@router.get('/source')
+@router.get('/source', dependencies=[Depends(data_ops)])
 async def source():
     return await run_in_threadpool(lambda: queue().config())
 
 
 @router.put('/source')
-async def configure(payload: SourceConfig, principal=Depends(access)):
+async def configure(payload: SourceConfig, principal=Depends(admin_only)):
     def save():
         q = queue(); value = q.config(payload.model_dump())
         q.audit(str(principal.user_id), 'SOURCE_CONFIG', 'fireant')
@@ -212,14 +226,14 @@ def create_crawl(q, actor, limit=None, symbol=None):
 
 
 @router.post('/crawl', status_code=202)
-async def crawl(tasks: BackgroundTasks, principal=Depends(access),
+async def crawl(tasks: BackgroundTasks, principal=Depends(data_ops),
                 limit: int | None=Query(None,ge=1,le=500),symbol: str | None=Query(None,pattern='^[A-Z]{3}$')):
     q = queue(); ident = create_crawl(q,principal.user_id,limit,symbol)
     tasks.add_task(crawl_job, q, ident)
     return {'job_id': ident, 'status': 'QUEUED'}
 
 
-@router.get('/corpus')
+@router.get('/corpus', dependencies=[Depends(data_ops)])
 async def corpus_versions():
     """Read-only list of corpus versions in the shared DB and which one chat is serving."""
     from ...core.db import get_pool
@@ -233,7 +247,7 @@ async def corpus_versions():
         raise HTTPException(503, detail='CORPUS_UNAVAILABLE') from None
 
 
-@router.get('/corpus/{corpus_id}/documents')
+@router.get('/corpus/{corpus_id}/documents', dependencies=[Depends(data_ops)])
 async def corpus_documents(corpus_id: uuid.UUID, offset: int = Query(0, ge=0), limit: int = Query(30, ge=1, le=100),
                            doc_type: str | None = Query(None, pattern='^[A-Z_]{1,40}$')):
     from ...core.db import get_pool
@@ -254,7 +268,7 @@ def _corpus_action_error(exc):
 
 
 @router.post('/corpus/{corpus_id}/serve')
-async def serve_corpus(corpus_id: uuid.UUID, principal=Depends(access)):
+async def serve_corpus(corpus_id: uuid.UUID, principal=Depends(data_ops)):
     """Switch Chat to an existing frozen corpus. Only moves the serving pointer; nothing is rewritten."""
     from ...core.db import get_pool
     from ...documents.admin_corpus import CorpusActionError, switch_serving
@@ -300,12 +314,12 @@ async def _archive(corpus_id, principal, archived):
 
 
 @router.post('/corpus/{corpus_id}/archive')
-async def archive_corpus(corpus_id: uuid.UUID, principal=Depends(access)):
+async def archive_corpus(corpus_id: uuid.UUID, principal=Depends(data_ops)):
     return await _archive(corpus_id, principal, True)
 
 
 @router.post('/corpus/{corpus_id}/restore')
-async def restore_corpus(corpus_id: uuid.UUID, principal=Depends(access)):
+async def restore_corpus(corpus_id: uuid.UUID, principal=Depends(data_ops)):
     return await _archive(corpus_id, principal, False)
 
 
@@ -355,14 +369,14 @@ def _key_view():
             'store': {'usable': store.usable, 'limit': MAX_KEYS}}
 
 
-@router.get('/gemini-keys')
+@router.get('/gemini-keys', dependencies=[Depends(admin_only)])
 async def gemini_keys():
     """Key rotation state and the keys managed on the admin page. Never returns a key."""
     return await run_in_threadpool(_key_view)
 
 
 @router.post('/gemini-keys', status_code=201)
-async def add_gemini_key(request: Request, principal=Depends(access)):
+async def add_gemini_key(request: Request, principal=Depends(admin_only)):
     """Add a key. It is checked with Google first (no content is generated), then stored encrypted."""
     from ...b1_answering.providers.gemini import probe_key
     from ...b1_answering.providers.key_pool import active_status
@@ -389,7 +403,7 @@ async def add_gemini_key(request: Request, principal=Depends(access)):
     return {'item': item, 'verification': outcome, 'restart_needed': not active_status()['configured']}
 
 
-@router.post('/gemini-keys/{key_id}/test')
+@router.post('/gemini-keys/{key_id}/test', dependencies=[Depends(admin_only)])
 async def test_gemini_key(key_id: uuid.UUID):
     """Ask Google whether a stored key still works. Reads the key inside the backend only."""
     from ...b1_answering.providers.gemini import probe_key
@@ -403,7 +417,7 @@ async def test_gemini_key(key_id: uuid.UUID):
 
 
 @router.patch('/gemini-keys/env/{env_id}')
-async def toggle_env_gemini_key(env_id: str, request: Request, principal=Depends(access)):
+async def toggle_env_gemini_key(env_id: str, request: Request, principal=Depends(admin_only)):
     """Switch a key from backend/.env off or on without editing the file. The last working key cannot be switched off."""
     from ...b1_answering.providers.key_store import env_key_id, fingerprint, refresh_active_source
     data = await _json_body(request)
@@ -433,7 +447,7 @@ async def toggle_env_gemini_key(env_id: str, request: Request, principal=Depends
 
 
 @router.patch('/gemini-keys/{key_id}')
-async def toggle_gemini_key(key_id: uuid.UUID, request: Request, principal=Depends(access)):
+async def toggle_gemini_key(key_id: uuid.UUID, request: Request, principal=Depends(admin_only)):
     from ...b1_answering.providers.key_store import refresh_active_source
     data = await _json_body(request)
     if not isinstance(data.get('enabled'), bool):
@@ -448,7 +462,7 @@ async def toggle_gemini_key(key_id: uuid.UUID, request: Request, principal=Depen
 
 
 @router.delete('/gemini-keys/{key_id}')
-async def delete_gemini_key(key_id: uuid.UUID, principal=Depends(access)):
+async def delete_gemini_key(key_id: uuid.UUID, principal=Depends(admin_only)):
     from ...b1_answering.providers.key_store import refresh_active_source
     try:
         label = await run_in_threadpool(lambda: _key_store().delete(str(key_id)))
@@ -465,7 +479,7 @@ def _openai_store():
     return KeyStore(settings.admin_ingestion_directory, settings.gemini_keys_secret.get_secret_value(), provider='openai')
 
 
-@router.get('/openai-keys')
+@router.get('/openai-keys', dependencies=[Depends(admin_only)])
 async def openai_keys():
     settings = get_settings()
     def view():
@@ -476,7 +490,7 @@ async def openai_keys():
 
 
 @router.post('/openai-keys', status_code=201)
-async def add_openai_key(request: Request, principal=Depends(access)):
+async def add_openai_key(request: Request, principal=Depends(admin_only)):
     from ...b1_answering.providers.key_store import validate_key, LABEL_FORMAT
     from ...b1_answering.providers.openai import probe_key
     data = await _json_body(request)
@@ -499,7 +513,7 @@ async def add_openai_key(request: Request, principal=Depends(access)):
 
 
 @router.post('/openai-keys/{key_id}/test')
-async def test_openai_key(key_id: uuid.UUID, principal=Depends(access)):
+async def test_openai_key(key_id: uuid.UUID, principal=Depends(admin_only)):
     from ...b1_answering.providers.openai import probe_key
     store = _openai_store()
     key = await run_in_threadpool(lambda: store.secret(str(key_id)))
@@ -510,7 +524,7 @@ async def test_openai_key(key_id: uuid.UUID, principal=Depends(access)):
 
 
 @router.patch('/openai-keys/{key_id}')
-async def toggle_openai_key(key_id: uuid.UUID, request: Request, principal=Depends(access)):
+async def toggle_openai_key(key_id: uuid.UUID, request: Request, principal=Depends(admin_only)):
     data = await _json_body(request)
     if type(data.get('enabled')) is not bool: raise HTTPException(422, detail='KEY_BODY_INVALID')
     try:
@@ -522,7 +536,7 @@ async def toggle_openai_key(key_id: uuid.UUID, request: Request, principal=Depen
 
 
 @router.delete('/openai-keys/{key_id}')
-async def delete_openai_key(key_id: uuid.UUID, principal=Depends(access)):
+async def delete_openai_key(key_id: uuid.UUID, principal=Depends(admin_only)):
     try:
         await run_in_threadpool(lambda: _openai_store().delete(str(key_id)))
     except ValueError as exc:
@@ -553,13 +567,13 @@ def _limits_view(root):
             'history': store.history()}
 
 
-@router.get('/limits')
+@router.get('/limits', dependencies=[Depends(admin_only)])
 async def limits():
     return await run_in_threadpool(lambda: _limits_view(get_settings().admin_ingestion_directory))
 
 
 @router.put('/limits')
-async def update_limits(payload: LimitsUpdate, principal=Depends(access)):
+async def update_limits(payload: LimitsUpdate, principal=Depends(admin_only)):
     """Save a new version of the answering limits. Applied from the next question, no restart."""
     from ...documents.limit_overrides import LimitOverrides
     root = get_settings().admin_ingestion_directory
@@ -578,7 +592,7 @@ class EvaluationRun(BaseModel):
     question_ids: list[str] = Field(min_length=1, max_length=40)
 
 
-@router.get('/evaluation/questions')
+@router.get('/evaluation/questions', dependencies=[Depends(eval_access)])
 async def evaluation_questions():
     from ...documents.evaluation_set import load_golden
     items = await run_in_threadpool(load_golden)
@@ -586,7 +600,7 @@ async def evaluation_questions():
 
 
 @router.post('/evaluation/runs', status_code=202)
-async def start_evaluation(payload: EvaluationRun, tasks: BackgroundTasks, principal=Depends(access)):
+async def start_evaluation(payload: EvaluationRun, tasks: BackgroundTasks, principal=Depends(eval_access)):
     """Ask the chosen golden questions through the live chat. Each one is a real chat request."""
     from ...documents.evaluation_runner import EvaluationStore, run_evaluation
     from ...documents.evaluation_set import load_golden
@@ -607,14 +621,14 @@ async def start_evaluation(payload: EvaluationRun, tasks: BackgroundTasks, princ
     return {'run_id': ident, 'status': 'RUNNING', 'total': len(chosen)}
 
 
-@router.get('/evaluation/runs')
+@router.get('/evaluation/runs', dependencies=[Depends(eval_access)])
 async def evaluation_runs():
     from ...documents.evaluation_runner import EvaluationStore
     store = EvaluationStore(get_settings().admin_ingestion_directory)
     return {'items': await run_in_threadpool(store.list)}
 
 
-@router.get('/evaluation/runs/{run_id}')
+@router.get('/evaluation/runs/{run_id}', dependencies=[Depends(eval_access)])
 async def evaluation_run(run_id: uuid.UUID):
     from ...documents.evaluation_runner import EvaluationStore
     run = await run_in_threadpool(lambda: EvaluationStore(get_settings().admin_ingestion_directory).get(str(run_id)))
@@ -623,7 +637,7 @@ async def evaluation_run(run_id: uuid.UUID):
 
 
 @router.post('/evaluation/runs/{run_id}/interrupt')
-async def interrupt_evaluation(run_id: uuid.UUID, principal=Depends(access)):
+async def interrupt_evaluation(run_id: uuid.UUID, principal=Depends(eval_access)):
     from ...documents.evaluation_runner import EvaluationStore
     store = EvaluationStore(get_settings().admin_ingestion_directory)
     try:
@@ -634,7 +648,7 @@ async def interrupt_evaluation(run_id: uuid.UUID, principal=Depends(access)):
 
 
 @router.post('/pipeline', status_code=202)
-async def pipeline(tasks: BackgroundTasks, principal=Depends(access),
+async def pipeline(tasks: BackgroundTasks, principal=Depends(data_ops),
                    limit: int | None=Query(None,ge=1,le=500),symbol: str | None=Query(None,pattern='^[A-Z]{3}$')):
     """Crawl now, then run the stages enabled in the source config (review, DB index, corpus switch)."""
     from ...documents.admin_pipeline import run_full
@@ -646,17 +660,17 @@ async def pipeline(tasks: BackgroundTasks, principal=Depends(access),
     return {'job_id': ident, 'status': 'QUEUED'}
 
 
-@router.get('/jobs')
+@router.get('/jobs', dependencies=[Depends(data_ops)])
 async def jobs():
     return {'items': await run_in_threadpool(lambda: queue().jobs())}
 
 
 @router.post('/jobs/{job_id}/interrupt')
-async def interrupt(job_id: uuid.UUID, principal=Depends(access)):
+async def interrupt(job_id: uuid.UUID, principal=Depends(data_ops)):
     return await run_in_threadpool(lambda: operation(lambda: queue().interrupt(str(job_id), str(principal.user_id))))
 
 
-@router.get('/articles')
+@router.get('/articles', dependencies=[Depends(data_ops)])
 async def articles(status: Literal['PENDING', 'APPROVED', 'REJECTED', 'QUARANTINED', 'INDEXED'] | None = None,
                    offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=100)):
     def page():
@@ -666,14 +680,14 @@ async def articles(status: Literal['PENDING', 'APPROVED', 'REJECTED', 'QUARANTIN
 
 
 @router.post('/articles/delete')
-async def delete_articles(payload: Deletion, principal=Depends(access)):
+async def delete_articles(payload: Deletion, principal=Depends(data_ops)):
     """Delete approved articles in bulk (one id works too). Indexed articles are refused."""
     return await run_in_threadpool(lambda: operation(
         lambda: queue().delete_articles(str(principal.user_id), [str(i) for i in payload.article_ids])))
 
 
 @router.delete('/articles/{article_id}')
-async def delete_article(article_id: uuid.UUID, principal=Depends(access)):
+async def delete_article(article_id: uuid.UUID, principal=Depends(data_ops)):
     result = await run_in_threadpool(lambda: operation(
         lambda: queue().delete_articles(str(principal.user_id), [str(article_id)])))
     if result['skipped']:
@@ -683,12 +697,12 @@ async def delete_article(article_id: uuid.UUID, principal=Depends(access)):
 
 
 @router.post('/auto-review')
-async def auto_review(principal=Depends(access)):
+async def auto_review(principal=Depends(data_ops)):
     return await run_in_threadpool(lambda: queue().auto_review(str(principal.user_id)))
 
 
 @router.post('/auto-review/recheck', status_code=202)
-async def recheck_review(tasks: BackgroundTasks, principal=Depends(access)):
+async def recheck_review(tasks: BackgroundTasks, principal=Depends(data_ops)):
     from ...documents.admin_news_ocr import recheck_job
     q = queue()
     ident, _ = operation(lambda: q.create_job('RECHECK', str(principal.user_id)))
@@ -696,12 +710,12 @@ async def recheck_review(tasks: BackgroundTasks, principal=Depends(access)):
     return {'job_id': ident, 'status': 'QUEUED'}
 
 
-@router.get('/articles/selection')
+@router.get('/articles/selection', dependencies=[Depends(data_ops)])
 async def article_selection():
     return await run_in_threadpool(lambda: queue().selection())
 
 
-@router.get('/articles/{article_id}/chunks')
+@router.get('/articles/{article_id}/chunks', dependencies=[Depends(data_ops)])
 async def article_chunks(article_id: uuid.UUID, offset: int = Query(0, ge=0), limit: int = Query(30, ge=1, le=100)):
     from ...core.db import get_pool
     from ...documents.admin_news_index import prepare
@@ -732,18 +746,18 @@ async def article_chunks(article_id: uuid.UUID, offset: int = Query(0, ge=0), li
         raise HTTPException(503, detail='PROCESSED_CHUNKS_UNAVAILABLE') from None
 
 
-@router.get('/articles/{article_id}')
+@router.get('/articles/{article_id}', dependencies=[Depends(data_ops)])
 async def article(article_id: uuid.UUID):
     return await run_in_threadpool(lambda: operation(lambda: queue().article(str(article_id))))
 
 
 @router.post('/articles/{article_id}/review')
-async def review(article_id: uuid.UUID, payload: Review, principal=Depends(access)):
+async def review(article_id: uuid.UUID, payload: Review, principal=Depends(data_ops)):
     return await run_in_threadpool(lambda: operation(lambda: _review(str(article_id), payload, str(principal.user_id))))
 
 
 @router.post('/articles/{article_id}/ocr', status_code=202)
-async def extract_source(article_id: uuid.UUID, tasks: BackgroundTasks, principal=Depends(access)):
+async def extract_source(article_id: uuid.UUID, tasks: BackgroundTasks, principal=Depends(data_ops)):
     from ...documents.admin_news_ocr import ocr_job
     q = queue()
     ident, _ = operation(lambda: q.create_job('OCR', str(principal.user_id), article_ids=[str(article_id)]))
@@ -757,7 +771,7 @@ def _review(ident, payload, actor):
 
 
 @router.post('/index', status_code=202)
-async def index(payload: Selection, tasks: BackgroundTasks, principal=Depends(access)):
+async def index(payload: Selection, tasks: BackgroundTasks, principal=Depends(data_ops)):
     settings = get_settings()
     if not settings.admin_ingest_database_url:
         raise HTTPException(503, detail='ADMIN_INGEST_DATABASE_URL_REQUIRED')
@@ -768,7 +782,7 @@ async def index(payload: Selection, tasks: BackgroundTasks, principal=Depends(ac
 
 
 @router.post('/jobs/{job_id}/activate')
-async def publish(job_id: uuid.UUID, principal=Depends(access)):
+async def publish(job_id: uuid.UUID, principal=Depends(data_ops)):
     q = queue()
     try:
         await activate(q, str(job_id), get_settings())
@@ -781,7 +795,7 @@ async def publish(job_id: uuid.UUID, principal=Depends(access)):
 
 
 @router.post('/jobs/{job_id}/retry', status_code=202)
-async def retry_index(job_id: uuid.UUID, tasks: BackgroundTasks, principal=Depends(access)):
+async def retry_index(job_id: uuid.UUID, tasks: BackgroundTasks, principal=Depends(data_ops)):
     q=queue()
     ident=operation(lambda: q.retry_index(str(job_id),str(principal.user_id)))
     tasks.add_task(index_job,q,ident,get_settings())
@@ -789,7 +803,7 @@ async def retry_index(job_id: uuid.UUID, tasks: BackgroundTasks, principal=Depen
 
 
 @router.post('/jobs/{job_id}/resume',status_code=202)
-async def resume_job(job_id: uuid.UUID,tasks: BackgroundTasks,principal=Depends(access)):
+async def resume_job(job_id: uuid.UUID,tasks: BackgroundTasks,principal=Depends(data_ops)):
     from ...documents.admin_news_ocr import ocr_job,recheck_job
     q=queue();ident=operation(lambda:q.resume_job(str(job_id),str(principal.user_id)))
     kind=q.get_job(ident)['kind']
@@ -801,7 +815,7 @@ async def resume_job(job_id: uuid.UUID,tasks: BackgroundTasks,principal=Depends(
     return {'job_id':ident,'status':q.get_job(ident)['status']}
 
 
-@router.post('/jobs/{job_id}/search')
+@router.post('/jobs/{job_id}/search', dependencies=[Depends(data_ops)])
 async def search(job_id: uuid.UUID, payload: Search):
     from ...core.db import get_pool
     from ...documents.embeddings import get_embedding_service

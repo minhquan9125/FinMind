@@ -158,6 +158,8 @@ class ResearchMetrics:
                  json.dumps((result.get('scope') or {}).get('companies', [])),
                  (answer.get('manifest') or {}).get('response_mode') or answer.get('reason_code'),
                  json.dumps(calls), *totals, unknown,json.dumps(details),user_id,conversation_id))
+        from .api_budget import budget_changed
+        budget_changed()
 
     def summary(self, at=None):
         at = (at or datetime.now(timezone.utc)).astimezone(VN)
@@ -261,6 +263,15 @@ class ObservedResearch:
             generation_calls.reset(token)
             request_stages.reset(stage_token)
             elapsed = round((time.perf_counter() - started) * 1000)
+            stage_summary = ' '.join(
+                f'{name}_ms={round(val * 1000)}' for name, val in sorted(stages['seconds'].items())
+            )
+            logging.getLogger('uvicorn.error').info(
+                'research_answer_timing total_ms=%d outcome=%s%s',
+                elapsed,
+                'ERROR' if failed else outcome(result),
+                (' ' + stage_summary) if stage_summary else '',
+            )
             write = lambda: self.metrics.record(ident, created, elapsed, result, calls, failed=failed,
                 question=args[0] if args else kwargs.get('question'),user_id=owner,conversation_id=conversation,stages=stages)
             if getattr(self, 'background', False):

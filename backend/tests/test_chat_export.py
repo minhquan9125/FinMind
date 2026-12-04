@@ -133,3 +133,50 @@ def test_summary_heading_shows_latest_period_in_words():
     from src.retrieval_orchestration.conversation_summary import period_text
     assert period_text(['LATEST_AVAILABLE_PERIOD']) == 'kỳ gần nhất'
     assert period_text(['2025', '2026-Q3']) == '2025, 2026-Q3'
+
+
+
+def test_fr20_pdf_and_xlsx_render_period_unit_locator_and_missing_data_notice():
+    rich = {
+        'session_id': 's-fr20-files',
+        'messages': [
+            {'role': 'user', 'content': 'Doanh thu FPT 2024?', 'timestamp': '2026-11-20T03:00:00+00:00'},
+            {'role': 'assistant', 'content': 'Doanh thu thuần 62.849 tỷ đồng. [1]',
+             'timestamp': '2026-11-20T03:00:05+00:00',
+             'result': {'status': 'EVIDENCE_READY',
+                        'scope': {'companies': ['FPT'], 'periods': ['FY2024'], 'unit': 'tỷ đồng'},
+                        'answering': {'status': 'DRAFT_READY', 'citations': [{
+                            'citation_number': 1, 'title': 'BCTC FPT 2024', 'source_type': 'BCTC',
+                            'period': 'FY2024', 'unit': 'tỷ đồng',
+                            'locator': {'page_number': 12, 'section': 'KQKD', 'table_id': 'IS-01',
+                                        'url': 'https://example.vn/fpt-2024.pdf'},
+                        }]}}},
+            {'role': 'user', 'content': 'Doanh thu FPT 2030?', 'timestamp': '2026-11-20T03:01:00+00:00'},
+            {'role': 'assistant', 'content': 'Chưa có dữ liệu năm 2030.',
+             'result': {'status': 'INSUFFICIENT_EVIDENCE',
+                        'scope': {'companies': ['FPT'], 'periods': ['2030']},
+                        'answering': {'status': 'INSUFFICIENT_EVIDENCE',
+                                      'reason_code': 'REQUESTED_PERIOD_NOT_IN_SOURCE',
+                                      'message': 'Chưa có báo cáo năm 2030.', 'citations': []}}},
+        ],
+    }
+    data = build_export(rich)
+    pdf_text = ' '.join(' '.join(p.extract_text().split()) for p in PdfReader(BytesIO(render_pdf(data))).pages)
+    for phrase in ('FY2024', 'tỷ đồng', 'Trang 12', 'KQKD', 'Bảng IS-01', 'Lưu ý thiếu dữ liệu', '2030'):
+        assert phrase in pdf_text
+
+    wb = load_workbook(BytesIO(render_xlsx(data)))
+    assert wb.sheetnames == ['Tóm tắt', 'Hỏi đáp', 'Nguồn']
+    assert wb['Tóm tắt']['B4'].value == 2
+    assert wb['Tóm tắt']['B7'].value == DISCLAIMER
+    summary_labels = {row[0]: row[1] for row in wb['Tóm tắt'].values}
+    assert 'FY2024' in summary_labels['Kỳ báo cáo']
+    assert 'tỷ đồng' in summary_labels['Đơn vị']
+    assert '2030' in summary_labels['Lưu ý thiếu dữ liệu']
+    turns_rows = list(wb['Hỏi đáp'].values)
+    assert turns_rows[0] == ('Lượt', 'Thời gian (GMT+7)', 'Câu hỏi', 'Trả lời', 'Kỳ báo cáo', 'Đơn vị', 'Lưu ý thiếu dữ liệu')
+    assert turns_rows[1][4] == 'FY2024' and turns_rows[1][5] == 'tỷ đồng'
+    assert '2030' in (turns_rows[2][6] or '')
+    sources_rows = list(wb['Nguồn'].values)
+    assert sources_rows[0] == ('Phần', 'Lượt', 'Số trích dẫn', 'Tên nguồn', 'URL', 'Kỳ báo cáo', 'Đơn vị', 'Vị trí trích dẫn')
+    assert any(r[5] == 'FY2024' and r[6] == 'tỷ đồng' and 'Trang 12' in (r[7] or '') for r in sources_rows[1:])

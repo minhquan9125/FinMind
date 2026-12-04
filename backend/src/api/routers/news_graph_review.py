@@ -10,7 +10,7 @@ from ...graph_review.models import Candidate
 from ...graph_review.repository import ReviewConflict
 from ...graph_review.news_workflow import approve_news, evaluate_news, publish_news
 
-access = require_roles('ADMINISTRATOR')
+access = require_roles('ADMINISTRATOR', 'DATA_ENGINEER')
 router = APIRouter(prefix='/api/v1/admin/news-graph', tags=['news-graph-review'])
 logger = logging.getLogger(__name__)
 

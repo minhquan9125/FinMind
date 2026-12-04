@@ -83,7 +83,12 @@ def assessment_request(question,context=None):
         return None  # Never substitute today's evidence for a historical request.
     sell=bool(re.search(r'\bbán\b',question,re.I) or re.search(r'\b(?:nen ban|can nhac ban|thoat hang|ra hang)\b',norm)
         or any(re.search(r'\bban\s+(?:co phieu\s+)?'+re.escape(s.lower())+r'\b',norm) for s in companies))
-    side='BUY' if re.search(r'\b(?:mua|xuong tien|vao hang)\b',norm) else 'SELL' if sell else None
+    # Avoid diacritic collision: "mưa" (rain) / "mùa" (season) fold to "mua" (buy).
+    has_exact_mua=bool(re.search(r'\bmua\b',question,re.I))
+    has_other_mua=bool(re.search(r'\b(?:mưa|mùa|múa|mửa|mữa)\b',question,re.I))
+    buy=bool(has_exact_mua or (not has_other_mua and re.search(r'\bmua\b',norm))
+             or re.search(r'\b(?:xuong tien|vao hang)\b',norm))
+    side='BUY' if buy else 'SELL' if sell else None
     if not side:return None
     decision=bool(re.search(r'\b(?:co nen|nen mua|nen ban|nen vao|nen xuong tien|can nhac mua|can nhac ban)\b',norm)
         or re.search(r'\b(?:mua|ban|vao hang|xuong tien|thoat hang|ra hang)\b.*\b(?:duoc|on|hop ly|chua|khong)\b',norm))

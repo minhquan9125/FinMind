@@ -300,6 +300,61 @@ class PriceAnalytics:
     async def symbols(self):
         return await self.store.symbols()
 
+    def format_intraday_quote(self, quote):
+        """Format an aggregated intraday OHLCV quote from Entrade with exact observation time."""
+        symbol = quote['symbol']
+        trading_day = quote['date']
+        observed = quote['observed_at']
+        fields = [f for f in DAY_ORDER if f != 'range']
+        parts = [f'{FIELD_NAME[f]} {_show(f, _value(quote, f))}' for f in fields]
+        latest_vnd = _num(Decimal(quote['close']) * Decimal(1000), 0)
+        lead = (
+            f'Giá khớp gần nhất của {symbol} trong phiên ngày {_day(trading_day)} '
+            f'(cập nhật lúc {observed:%H:%M}): {_num(quote["close"])} nghìn đồng ({latest_vnd} VND/cổ phiếu).'
+        )
+        detail = f'Tổng hợp trong phiên {_day(trading_day)}: ' + '; '.join(parts) + '.'
+        source_note = (
+            'Nguồn: dữ liệu nến 1 phút trong phiên từ ENTRADE '
+            '(giá đang giao dịch trong ngày, chưa phải giá đóng cửa chính thức cuối phiên).'
+        )
+        draft = f'{lead}\n{detail}\n\n{source_note}'
+        result = self._plain_reply('INTRADAY_PRICE_READY', draft, [symbol], ready=True)
+        result['retrieval_backend'] = 'entrade_intraday'
+        result['scope']['source_type'] = 'PRICE'
+        result['scope']['_market_request'] = {
+            'kind': 'QUOTE', 'day': trading_day.isoformat(), 'anchor_day': trading_day.isoformat(), 'current': True,
+        }
+        return result
+
+    async def latest_quote(self, symbol, *, today=None):
+        """Latest stored trading bar as a transparent fallback when live quotes are disabled/unavailable."""
+        today = today or self._today or date.today()
+        symbols = await self.symbols()
+        if symbol not in symbols:
+            return None
+        bars = await self.store.bars(symbol, today - timedelta(days=90), today + timedelta(days=1))
+        if not bars:
+            bars = await self.store.bars(symbol, WHOLE[0], today + timedelta(days=1))
+        if not bars:
+            return None
+        bar = bars[-1]
+        fields = [f for f in DAY_ORDER if f != 'range']
+        parts = [f'{FIELD_NAME[f]} {_show(f, _value(bar, f))}' for f in fields]
+        lead = (
+            f'Chưa có bảng điện trực tiếp hôm nay ({_day(today)}); '
+            f'phiên giao dịch gần nhất đã lưu trong cơ sở dữ liệu là ngày {_day(bar["date"])}.'
+            if bar['date'] != today
+            else f'Phiên giao dịch ngày {_day(bar["date"])} đã lưu trong cơ sở dữ liệu:'
+        )
+        detail = f'{symbol} phiên {_day(bar["date"])}: ' + '; '.join(parts) + '.'
+        draft = f'{lead}\n{detail}\n\n{SOURCE_LINE}'
+        result = self._plain_reply('LATEST_STORED_PRICE', draft, [symbol], ready=True)
+        result['scope']['source_type'] = 'PRICE'
+        result['scope']['_market_request'] = {
+            'kind': 'QUOTE', 'day': bar['date'].isoformat(), 'anchor_day': bar['date'].isoformat(),
+        }
+        return result
+
     async def answer(self, question, today=None):
         """A chat result for a price question, or None when the question is not one of these."""
         today = today or self._today or date.today()

@@ -1,6 +1,7 @@
-"""FastAPI router for authenticated web chat sessions."""
+# """FastAPI router for authenticated web chat sessions."""
 from __future__ import annotations
 
+import logging
 import jwt
 from datetime import datetime
 from typing import Literal, Optional
@@ -16,7 +17,17 @@ from ...core.config import get_settings
 from ...retrieval_orchestration.chat_types import ChatError
 from ...retrieval_orchestration.postgres_sessions import PostgresSessionStore
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/research/chat", tags=["research-chat"])
+
+
+def _log_failure(operation: str, exc: Exception) -> None:
+    """Log where an unexpected error happened without its message (it may hold DSNs, paths or user text)."""
+    tb = exc.__traceback__
+    while tb is not None and tb.tb_next is not None:
+        tb = tb.tb_next
+    where = f'{tb.tb_frame.f_code.co_filename.rsplit("src", 1)[-1]}:{tb.tb_lineno}' if tb is not None else 'unknown'
+    logger.error('research_chat_%s_failed type=%s at=%s', operation, type(exc).__name__, where)
 
 _bearer_scheme = HTTPBearer(auto_error=False)
 _market_services = (None, None)
@@ -86,10 +97,13 @@ def get_store() -> PostgresSessionStore:
         routed = WebChatRouter(get_router_engine, Neo4jChatRetriever(retriever, get_graph_reader, get_ticker_map),
                                retriever, timeout=min(settings.research_retrieval_timeout_seconds, 30))
         from ...documents.limit_overrides import BackgroundLimits as CachedLimits
+        from ...documents.api_budget import CachedBudgetGate
         from ...retrieval_orchestration.price_analytics import PriceAnalytics, PriceStore
+        from ...market_data.entrade_intraday import get_entrade_intraday_quote
         engine = LiveResearchService(
             retriever,
             provider=provider, limits=limits, limits_source=CachedLimits(settings.admin_ingestion_directory),
+            daily_budget_gate=CachedBudgetGate(settings.admin_ingestion_directory),
             retrieval_timeout=settings.research_retrieval_timeout_seconds,
             market=MarketResearch(FileMarketDataRepository(), services=lambda: (_market_services[0], None),
                                   trend_reader=lambda symbol: get_price_trend(get_pool(), symbol),
@@ -99,6 +113,7 @@ def get_store() -> PostgresSessionStore:
             admin_news=AdminNewsChat(get_pool(), get_embedding_service(), settings, retriever=retriever),
             hybrid_router=routed,
             prices=PriceAnalytics(PriceStore(get_pool())),
+            intraday_reader=get_entrade_intraday_quote,
             intent_classifier=_intent_classifier(get_embedding_service()) if settings.intent_router_v2 else None,
             route_runner=run_routed_chat_answer,
         )
@@ -156,7 +171,8 @@ async def create_session(
         return await store.create(owner)
     except ChatError as e:
         raise HTTPException(status_code=e.status, detail=e.message)
-    except Exception:
+    except Exception as exc:
+        _log_failure('create', exc)
         raise HTTPException(status_code=503, detail="Lỗi hệ thống. Vui lòng thử lại.")
 
 
@@ -171,7 +187,8 @@ async def list_sessions(
         return {"items": items}
     except ChatError as e:
         raise HTTPException(status_code=e.status, detail=e.message)
-    except Exception:
+    except Exception as exc:
+        _log_failure('list', exc)
         raise HTTPException(status_code=503, detail="Lỗi hệ thống. Vui lòng thử lại.")
 
 
@@ -186,7 +203,8 @@ async def get_session(
         return await store.get(owner, session_id)
     except ChatError as e:
         raise HTTPException(status_code=e.status, detail=e.message)
-    except Exception:
+    except Exception as exc:
+        _log_failure('get', exc)
         raise HTTPException(status_code=503, detail="Lỗi hệ thống. Vui lòng thử lại.")
 
 
@@ -204,7 +222,8 @@ async def send_message(
         return await while_connected(request, store.send(owner, session_id, body.text, body.revision))
     except ChatError as e:
         raise HTTPException(status_code=e.status, detail=e.message)
-    except Exception:
+    except Exception as exc:
+        _log_failure('send', exc)
         raise HTTPException(status_code=503, detail="Lỗi hệ thống. Vui lòng thử lại.")
 
 
@@ -219,7 +238,8 @@ async def resume_session(
         return await store.resume(owner, session_id)
     except ChatError as e:
         raise HTTPException(status_code=e.status, detail=e.message)
-    except Exception:
+    except Exception as exc:
+        _log_failure('resume', exc)
         raise HTTPException(status_code=503, detail="Lỗi hệ thống. Vui lòng thử lại.")
 
 
@@ -261,5 +281,6 @@ async def delete_session(session_id: str, owner: str = Depends(get_owner),
         await store.delete(owner, session_id)
     except ChatError as exc:
         raise HTTPException(status_code=exc.status, detail=exc.message)
-    except Exception:
+    except Exception as exc:
+        _log_failure('delete', exc)
         raise HTTPException(status_code=503, detail='Lỗi hệ thống. Vui lòng thử lại.')

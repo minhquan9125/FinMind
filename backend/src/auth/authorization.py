@@ -7,8 +7,8 @@ import jwt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-from . import repository
-from .service import read_access_token
+from . import repository, revocation
+from .service import read_access_token, read_access_token_claims
 from ..core.config import get_settings
 from ..core.db import get_pool
 
@@ -27,11 +27,28 @@ async def current_principal(
 ) -> Principal:
     if credentials is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required",headers={'WWW-Authenticate':'Bearer'})
+    token = credentials.credentials
+    if revocation.is_token_revoked(token):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Session revoked",headers={'WWW-Authenticate':'Bearer'})
+    settings = get_settings()
     try:
-        user_id = read_access_token(credentials.credentials, get_settings())
+        user_id = read_access_token(token, settings)
     except jwt.InvalidTokenError:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid access token",headers={'WWW-Authenticate':'Bearer'}) from None
+    try:
+        claims = read_access_token_claims(token, settings)
+    except jwt.InvalidTokenError:
+        claims = None
+    sid = claims.get("sid") if isinstance(claims, dict) else None
+    issued_at = claims.get("iat") if isinstance(claims, dict) else None
+    if revocation.is_revoked(token=token, session_id=sid, user_id=user_id, issued_at=issued_at):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Session revoked",headers={'WWW-Authenticate':'Bearer'})
     pool = get_pool()
+    if sid is not None:
+        active = await repository.is_session_active(pool, UUID(str(sid)))
+        if not active:
+            revocation.revoke_session_id(sid, ttl_seconds=settings.access_token_minutes * 60 + 60)
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Session revoked",headers={'WWW-Authenticate':'Bearer'})
     user = await repository.find_user_by_id(pool, user_id)
     if user is None or user["is_active"] is not True:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Inactive account",headers={'WWW-Authenticate':'Bearer'})

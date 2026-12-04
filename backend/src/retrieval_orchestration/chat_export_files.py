@@ -73,16 +73,32 @@ def render_pdf(data):
         add(f'Xuất lúc {data["exported_at"]} (GMT+7) · {data["turn_count"]} lượt hỏi đáp', note)
         if data['companies']:
             add('Doanh nghiệp · ' + ', '.join(data['companies']), note)
+        if data.get('periods'):
+            add('Kỳ báo cáo · ' + ', '.join(data['periods']), note)
+        if data.get('units'):
+            add('Đơn vị · ' + ', '.join(data['units']), note)
         add('Tóm tắt', heading)
         add(data['summary']['text'])
+        if data.get('missing_data_notices'):
+            for notice in data['missing_data_notices']:
+                add('Lưu ý thiếu dữ liệu · ' + notice, note)
         for source in _source_lines(data['summary']['sources']):
             add(source, note)
         add('Chi tiết hỏi đáp', heading)
         for number, turn in enumerate(data['turns'], 1):
             timestamp = f' · {turn["asked_at"]}' if turn['asked_at'] else ''
             add(f'Lượt {number}{timestamp}', heading)
+            meta_parts = []
+            if turn.get('period'):
+                meta_parts.append(f'Kỳ: {turn["period"]}')
+            if turn.get('unit'):
+                meta_parts.append(f'Đơn vị: {turn["unit"]}')
+            if meta_parts:
+                add(' · '.join(meta_parts), note)
             add('Hỏi · ' + turn['question'])
             add(f'Trả lời · {turn["answer"] or ""}')
+            if turn.get('missing_data_notice'):
+                add('Lưu ý thiếu dữ liệu · ' + turn['missing_data_notice'], note)
             for source in _source_lines(turn['sources']):
                 add(source, note)
         add(data['disclaimer'], note)
@@ -117,32 +133,63 @@ def render_xlsx(data):
     sources = workbook.create_sheet('Nguồn')
 
     _append(summary, ['Thông tin', 'Nội dung'])
-    for label, value in (
+    summary_rows = [
         ('Tiêu đề', data['title']), ('Xuất lúc (GMT+7)', data['exported_at']),
         ('Số lượt hỏi đáp', data['turn_count']), ('Doanh nghiệp', ', '.join(data['companies'])),
         ('Tóm tắt', data['summary']['text']), ('Lưu ý', data['disclaimer']),
-    ):
+    ]
+    if data.get('periods'):
+        summary_rows.append(('Kỳ báo cáo', ', '.join(data['periods'])))
+    if data.get('units'):
+        summary_rows.append(('Đơn vị', ', '.join(data['units'])))
+    if data.get('missing_data_notices'):
+        summary_rows.append(('Lưu ý thiếu dữ liệu', '\n'.join(data['missing_data_notices'])))
+    for label, value in summary_rows:
         if isinstance(value, int):
             _append(summary, [label, value])
         else:
             for part in _cell_parts(value):
                 _append(summary, [label, part])
 
-    _append(turns, ['Lượt', 'Thời gian (GMT+7)', 'Câu hỏi', 'Trả lời'])
-    _append(sources, ['Phần', 'Lượt', 'Số trích dẫn', 'Tên nguồn', 'URL'])
+    all_sources = list(data['summary']['sources']) + [
+        s for t in data['turns'] for s in (t.get('sources') or [])
+    ]
+    has_source_meta = any(s.get('period') or s.get('unit') or s.get('locator') for s in all_sources)
+
+    _append(turns, ['Lượt', 'Thời gian (GMT+7)', 'Câu hỏi', 'Trả lời', 'Kỳ báo cáo', 'Đơn vị', 'Lưu ý thiếu dữ liệu'])
+    source_headers = ['Phần', 'Lượt', 'Số trích dẫn', 'Tên nguồn', 'URL']
+    if has_source_meta:
+        source_headers += ['Kỳ báo cáo', 'Đơn vị', 'Vị trí trích dẫn']
+    _append(sources, source_headers)
 
     def append_sources(section, turn_number, rows):
         for source in rows:
-            for title_part, url_part in zip_longest(_cell_parts(source['title']), _cell_parts(source['url'])):
-                _append(sources, [section, turn_number, source['number'], title_part, url_part])
+            for idx, (title_part, url_part) in enumerate(zip_longest(_cell_parts(source['title']), _cell_parts(source['url']))):
+                row = [section, turn_number, source['number'], title_part, url_part]
+                if has_source_meta:
+                    row += [
+                        source.get('period') if idx == 0 else None,
+                        source.get('unit') if idx == 0 else None,
+                        source.get('locator') if idx == 0 else None,
+                    ]
+                _append(sources, row)
 
     append_sources('Tóm tắt', None, data['summary']['sources'])
     for number, turn in enumerate(data['turns'], 1):
-        for question, answer in zip_longest(_cell_parts(turn['question']), _cell_parts(turn['answer'])):
-            _append(turns, [number, turn['asked_at'], question, answer])
+        for idx, (question, answer) in enumerate(zip_longest(_cell_parts(turn['question']), _cell_parts(turn['answer']))):
+            _append(turns, [
+                number,
+                turn['asked_at'],
+                question,
+                answer,
+                turn.get('period') if idx == 0 else None,
+                turn.get('unit') if idx == 0 else None,
+                turn.get('missing_data_notice') if idx == 0 else None,
+            ])
         append_sources('Hỏi đáp', number, turn['sources'])
 
-    for sheet, widths in ((summary, [24, 100]), (turns, [9, 23, 48, 80]), (sources, [16, 9, 16, 48, 72])):
+    source_widths = [16, 9, 16, 48, 72] + ([18, 16, 40] if has_source_meta else [])
+    for sheet, widths in ((summary, [24, 100]), (turns, [9, 23, 48, 80, 18, 16, 44]), (sources, source_widths)):
         for cell, width in zip(sheet[1], widths):
             cell.font = Font(bold=True, color='FFFFFF')
             cell.fill = PatternFill('solid', fgColor='16365A')

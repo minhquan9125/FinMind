@@ -72,7 +72,8 @@ async def complete_retrieval(question, result, *, provider, limits=None, budget=
                               'Hiển thị đoạn nguồn đã kiểm tra trích dẫn; không phải bản diễn đạt của mô hình.', excerpt)
         if code in ('NO_EVIDENCE', 'INVALID_EVIDENCE', 'INVALID_CITATION', 'UNSUPPORTED_CLAIM'):
             return finish('INSUFFICIENT_EVIDENCE', code, 'Chưa đủ bằng chứng phù hợp để trả lời.')
-        if code in ('INPUT_LIMIT_EXCEEDED', 'CALL_LIMIT_EXCEEDED', 'BUDGET_EXCEEDED', 'OUTPUT_LIMIT_EXCEEDED', 'USAGE_LIMIT_EXCEEDED'):
+        if code in ('INPUT_LIMIT_EXCEEDED', 'CALL_LIMIT_EXCEEDED', 'BUDGET_EXCEEDED',
+                    'OUTPUT_LIMIT_EXCEEDED', 'USAGE_LIMIT_EXCEEDED', 'DAILY_BUDGET_EXCEEDED'):
             return finish('BUDGET_EXCEEDED', code, 'Yêu cầu đã chạm giới hạn cấu hình; không gọi lại tự động.')
         return finish('SYSTEM_UNAVAILABLE', code, 'Dịch vụ tạm thời chưa phản hồi hợp lệ; vui lòng thử lại sau.')
 
@@ -100,6 +101,11 @@ async def complete_retrieval(question, result, *, provider, limits=None, budget=
     snap = budget.snapshot()
     if snap['calls_used'] >= limits.max_generation_calls or limits.max_total_tokens - snap['tokens_reserved'] < limits.max_output_tokens:
         return failure('BUDGET_EXCEEDED')
+    try:
+        budget.check_daily_budget()
+    except PolicyError as exc:
+        trace.append({'event': 'daily_budget_hard_stop', 'enforcement': 'HARD_STOP', 'reason_code': exc.code})
+        return failure(exc.code)
     from ..providers.failover import generate_budgeted, FailoverProvider
     if isinstance(provider, FailoverProvider):
         manifest['billing_policy'] = 'PROVIDER_API_ACCOUNT'

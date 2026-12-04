@@ -21,7 +21,10 @@ def verify_password(password: str, stored_hash: str) -> bool:
 
 
 def create_access_token(
-    user_id: UUID, settings: Settings, roles: list[str] | None = None
+    user_id: UUID,
+    settings: Settings,
+    roles: list[str] | None = None,
+    session_id: UUID | str | None = None,
 ) -> str:
     now = datetime.now(timezone.utc)
     payload = {
@@ -31,6 +34,8 @@ def create_access_token(
         "iat": now,
         "exp": now + timedelta(minutes=settings.access_token_minutes),
     }
+    if session_id is not None:
+        payload["sid"] = str(session_id)
     return jwt.encode(
         payload,
         settings.jwt_secret_key.get_secret_value(),
@@ -38,7 +43,7 @@ def create_access_token(
     )
 
 
-def read_access_token(token: str, settings: Settings) -> UUID:
+def read_access_token_claims(token: str, settings: Settings) -> dict:
     payload = jwt.decode(
         token,
         settings.jwt_secret_key.get_secret_value(),
@@ -48,9 +53,20 @@ def read_access_token(token: str, settings: Settings) -> UUID:
     if payload.get("type") != "access":
         raise jwt.InvalidTokenError("Wrong token type")
     try:
-        return UUID(payload["sub"])
+        UUID(payload["sub"])
     except (ValueError, TypeError) as exc:
         raise jwt.InvalidTokenError("Invalid user ID") from exc
+    if "sid" in payload and payload["sid"] is not None:
+        try:
+            UUID(str(payload["sid"]))
+        except (ValueError, TypeError) as exc:
+            raise jwt.InvalidTokenError("Invalid session ID") from exc
+    return payload
+
+
+def read_access_token(token: str, settings: Settings) -> UUID:
+    payload = read_access_token_claims(token, settings)
+    return UUID(payload["sub"])
 
 
 def create_refresh_token() -> tuple[str, str]:

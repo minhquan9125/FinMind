@@ -17,9 +17,12 @@ def validate_input(text, revision):
     return text
 
 
-def validate_size(doc):
-    if len(doc.get('messages', [])) > MAX_MESSAGES:
+def validate_size(doc, *, raw_payload_bytes=None):
+    messages = doc.get('messages', [])
+    if len(messages) > MAX_MESSAGES:
         raise ChatError(422, 'Số lượng tin nhắn vượt quá giới hạn 2000.')
+    if raw_payload_bytes is not None and raw_payload_bytes < MAX_BYTES - 65536:
+        return
     if len(json.dumps(doc, ensure_ascii=False, allow_nan=False).encode('utf8')) > MAX_BYTES:
         raise ChatError(422, 'Kích thước phiên vượt quá 2 MiB.')
 
@@ -107,7 +110,11 @@ async def append_turn(doc, text, engine):
             content = render_response(result)
     except (TimeoutError, OSError) as exc:
         raise ChatError(503, 'Xử lý tạm thời không thành công. Vui lòng thử lại.') from exc
-    updated = copy.deepcopy(doc)
+    updated = {
+        **doc,
+        'messages': list(doc['messages']),
+        'metadata': copy.deepcopy(doc.get('metadata', {})),
+    }
     now = datetime.now(timezone.utc)
     stamp = now.isoformat()
     updated.update(revision=doc['revision']+1, saved_at=stamp)

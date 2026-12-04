@@ -4,12 +4,14 @@ from urllib.parse import quote
 
 import asyncpg
 import jwt
-from fastapi import APIRouter, BackgroundTasks, HTTPException, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response, status
+from fastapi.security import HTTPAuthorizationCredentials
 from google.auth.transport import requests as google_requests
 from google.oauth2 import id_token
 from starlette.concurrency import run_in_threadpool
 
-from ...auth import repository
+from ...auth import repository, revocation
+from ...auth.authorization import bearer
 from ...auth.email_service import send_reset_email
 from ...auth.rate_limiter import login_limiter
 from ...auth.schemas import (
@@ -29,6 +31,7 @@ from ...auth.service import (
     hash_password,
     hash_refresh_token,
     password_hash_version,
+    read_access_token_claims,
     read_password_reset_token,
     verify_password,
 )
@@ -55,10 +58,13 @@ async def refresh(payload: RefreshRequest):
         )
 
     roles = await repository.get_user_roles(get_pool(), user["user_id"])
+    session_id = user.get("session_id") if isinstance(user, dict) else (
+        user["session_id"] if "session_id" in user.keys() else None
+    )
     return {
         "success": True,
         "data": {
-            "access_token": create_access_token(user["user_id"], settings, roles),
+            "access_token": create_access_token(user["user_id"], settings, roles, session_id=session_id),
             "refresh_token": new_refresh_token,
             "token_type": "Bearer",
             "expires_in": settings.access_token_minutes * 60,
@@ -73,8 +79,25 @@ async def refresh(payload: RefreshRequest):
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
-async def logout(payload: LogoutRequest):
-    await repository.revoke_session(get_pool(), hash_refresh_token(payload.refresh_token))
+async def logout(
+    payload: LogoutRequest,
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
+):
+    pool = get_pool()
+    await repository.revoke_session(pool, hash_refresh_token(payload.refresh_token))
+    if credentials is not None and credentials.credentials:
+        settings = get_settings()
+        ttl = settings.access_token_minutes * 60 + 60
+        sid = None
+        try:
+            claims = read_access_token_claims(credentials.credentials, settings)
+            sid = claims.get("sid")
+        except jwt.InvalidTokenError:
+            claims = None
+        revocation.revoke_token(credentials.credentials, ttl_seconds=ttl, session_id=sid)
+        if sid is not None:
+            from uuid import UUID
+            await repository.revoke_session_by_id(pool, UUID(str(sid)))
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -172,7 +195,7 @@ async def login(payload: LoginRequest):
 
     # 5. Khởi tạo phiên và JWT token
     refresh_token, token_hash = create_refresh_token()
-    await repository.create_session(
+    session_id = await repository.create_session(
         pool, user["user_id"], token_hash, settings.refresh_token_days
     )
     await repository.record_login(pool, user["user_id"])
@@ -181,7 +204,7 @@ async def login(payload: LoginRequest):
         "success": True,
         "data": {
             "access_token": create_access_token(
-                user["user_id"], settings, user_roles
+                user["user_id"], settings, user_roles, session_id=session_id
             ),
             "refresh_token": refresh_token,
             "token_type": "Bearer",
@@ -236,7 +259,7 @@ async def login_with_google(payload: GoogleLoginRequest):
     # 3. Lấy quyền và cấp JWT của FinMind
     user_roles = await repository.get_user_roles(pool, user["user_id"])
     refresh_token, token_hash = create_refresh_token()
-    await repository.create_session(
+    session_id = await repository.create_session(
         pool, user["user_id"], token_hash, settings.refresh_token_days
     )
     await repository.record_login(pool, user["user_id"])
@@ -244,7 +267,7 @@ async def login_with_google(payload: GoogleLoginRequest):
     return {
         "success": True,
         "data": {
-            "access_token": create_access_token(user["user_id"], settings, user_roles),
+            "access_token": create_access_token(user["user_id"], settings, user_roles, session_id=session_id),
             "refresh_token": refresh_token,
             "token_type": "Bearer",
             "expires_in": settings.access_token_minutes * 60,

@@ -2,6 +2,7 @@
 import asyncio
 import logging
 import math
+import time
 import uuid
 
 from .chat_types import ChatError, validate_uuid
@@ -45,14 +46,25 @@ class PostgresSessionStore:
         text = validate_input(text, revision)
         timeout = self.engine.retrieval_timeout+self.engine.limits.read_timeout_seconds+5 if self.engine is not None else 10
         seconds = max(60, math.ceil(timeout)+30)
+        t0 = time.perf_counter()
         doc, lease = await self.repository.claim(owner, sid, revision, seconds)
+        t_claim = time.perf_counter()
         committed = False
         from ..documents.research_metrics import request_owner
         identity = request_owner.set((owner, sid))
         try:
             updated = await append_turn(doc, text, self.engine)
+            t_turn = time.perf_counter()
             await self.repository.commit(owner, sid, lease, revision, updated)
+            t_commit = time.perf_counter()
             committed = True
+            logging.getLogger('uvicorn.error').info(
+                'chat_turn_timing claim_ms=%d turn_ms=%d commit_ms=%d total_ms=%d',
+                round((t_claim - t0) * 1000),
+                round((t_turn - t_claim) * 1000),
+                round((t_commit - t_turn) * 1000),
+                round((t_commit - t0) * 1000),
+            )
             return await snapshot(updated)
         finally:
             request_owner.reset(identity)

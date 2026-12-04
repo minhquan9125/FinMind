@@ -102,6 +102,7 @@ class PolicyError(Exception):
 class Budget:
     """Thread-safe budget tracker for API calls."""
     limits: Limits
+    daily_budget_gate: Any = field(default=None, repr=False, compare=False)
     _calls_used: int = field(default=0, init=False)
     _tokens_reserved: int = field(default=0, init=False)
     _unknown_usage: int = field(default=0, init=False)
@@ -110,8 +111,17 @@ class Budget:
     _lock: threading.Lock = field(default_factory=threading.Lock, init=False)
     _next_ticket: int = field(default=1, init=False)
 
+    def check_daily_budget(self) -> None:
+        """Enforce configured paid daily/period API budget ceiling (HARD_STOP)."""
+        if self.daily_budget_gate is None:
+            return
+        allowed, _ = self.daily_budget_gate()
+        if not allowed:
+            raise PolicyError('DAILY_BUDGET_EXCEEDED')
+
     def reserve(self, input_tokens: int) -> int:
         """Reserve tokens for a call. Returns ticket number."""
+        self.check_daily_budget()
         with self._lock:
             # Validate input
             if type(input_tokens) is not int or input_tokens < 0:
