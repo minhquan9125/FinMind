@@ -22,6 +22,17 @@ def _secret_str_value(value: object) -> str:
     return str(value)
 
 
+def _normalize_smtp_password(smtp_host: str, raw_password: str) -> str:
+    cleaned = (raw_password or "").strip()
+    host_lower = (smtp_host or "").strip().lower()
+    if cleaned and ("gmail.com" in host_lower or "googlemail.com" in host_lower):
+        return "".join(cleaned.split())
+    return cleaned
+
+
+_RESERVED_NON_ROUTABLE_TLDS = (".test", ".invalid", ".example", ".localhost", ".local")
+
+
 def _normalize_recipients(to_emails: list[str] | tuple[str, ...]) -> list[str]:
     recipients: list[str] = []
     seen: set[str] = set()
@@ -30,6 +41,12 @@ def _normalize_recipients(to_emails: list[str] | tuple[str, ...]) -> list[str]:
             continue
         cleaned = raw.replace("\r", "").replace("\n", "").strip()
         if not cleaned or "@" not in cleaned or " " in cleaned:
+            continue
+        _, _, domain = cleaned.partition("@")
+        domain_lower = domain.lower()
+        if domain_lower in {"example.com", "example.org", "example.net"} or domain_lower.endswith(
+            _RESERVED_NON_ROUTABLE_TLDS
+        ):
             continue
         key = cleaned.lower()
         if key not in seen:
@@ -65,7 +82,10 @@ def send_admin_notification_email(
     smtp_host = str(getattr(settings, "smtp_host", "") or "").strip()
     smtp_port = getattr(settings, "smtp_port", 587) or 587
     smtp_username = str(getattr(settings, "smtp_username", "") or "").strip()
-    smtp_password = _secret_str_value(getattr(settings, "smtp_password", None)).strip()
+    smtp_password = _normalize_smtp_password(
+        smtp_host,
+        _secret_str_value(getattr(settings, "smtp_password", None)),
+    )
     smtp_from = str(getattr(settings, "smtp_from", "") or "").strip() or smtp_username
 
     if not smtp_host or not smtp_username or not smtp_password:
@@ -210,6 +230,9 @@ def send_reset_email(
         smtp.starttls()
         smtp.login(
             settings.smtp_username,
-            settings.smtp_password.get_secret_value(),
+            _normalize_smtp_password(
+                settings.smtp_host,
+                _secret_str_value(settings.smtp_password),
+            ),
         )
         smtp.send_message(message)

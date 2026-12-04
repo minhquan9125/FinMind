@@ -123,7 +123,14 @@ def _message_bodies(msg) -> tuple[str, str]:
 
 def test_recipient_lookup_queries_administrators_and_falls_back_gracefully(monkeypatch, tmp_path):
     cfg = make_smtp_settings(tmp_path, smtp_username="fallback.admin@finmind.vn")
-    pool = FakeAdminPool(["  admin.b@finmind.vn ", "admin.a@finmind.vn", "ADMIN.A@finmind.vn"])
+    pool = FakeAdminPool(
+        [
+            "admin.team.20261105@finmind.test",
+            "  admin.b@finmind.vn ",
+            "admin.a@finmind.vn",
+            "ADMIN.A@finmind.vn",
+        ]
+    )
 
     recipients = crawl_notifications.get_admin_recipient_emails(pool=pool, settings=cfg)
     assert recipients == ["admin.b@finmind.vn", "admin.a@finmind.vn"]

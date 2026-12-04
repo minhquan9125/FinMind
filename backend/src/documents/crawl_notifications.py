@@ -39,6 +39,9 @@ ORDER BY u.email
 _ADMIN_EMAILS_LEGACY_SQL = ADMIN_EMAILS_SQL.replace("r.role_code", "r.code")
 
 
+_RESERVED_NON_ROUTABLE_TLDS = (".test", ".invalid", ".example", ".localhost", ".local")
+
+
 def _is_valid_email(value: object) -> bool:
     if not isinstance(value, str):
         return False
@@ -46,7 +49,19 @@ def _is_valid_email(value: object) -> bool:
     if not cleaned or " " in cleaned or "@" not in cleaned:
         return False
     local, _, domain = cleaned.partition("@")
-    return bool(local and "." in domain and not domain.startswith(".") and not domain.endswith("."))
+    domain_lower = domain.lower()
+    if (
+        not local
+        or "." not in domain_lower
+        or domain_lower.startswith(".")
+        or domain_lower.endswith(".")
+    ):
+        return False
+    if domain_lower in {"example.com", "example.org", "example.net"} or domain_lower.endswith(
+        _RESERVED_NON_ROUTABLE_TLDS
+    ):
+        return False
+    return True
 
 
 def _extract_emails(rows: Iterable[Any] | None) -> list[str]:
