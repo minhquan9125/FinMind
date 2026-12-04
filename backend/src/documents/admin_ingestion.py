@@ -170,10 +170,16 @@ class Queue:
             row = c.execute('SELECT corpus_id FROM serving_corpus WHERE id=1').fetchone()
             return row[0] if row else default
 
-    def publish_corpus(self, corpus_id, index_id):
+    def publish_corpus(self, corpus_id, index_id, *, expected_previous=None, default_corpus=None) -> bool:
         with self.connect() as c:
+            if expected_previous is not None:
+                row = c.execute('SELECT corpus_id FROM serving_corpus WHERE id=1').fetchone()
+                current = row[0] if row else default_corpus
+                if str(current) != str(expected_previous):
+                    return False
             c.execute('INSERT INTO serving_corpus VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET corpus_id=excluded.corpus_id,index_id=excluded.index_id',
                       (str(uuid.UUID(corpus_id)), str(uuid.UUID(index_id))))
+        return True
 
     def finish_index(self, ident, details, *, corpus_id=None, default_corpus=None, expected_base=None):
         """Publish the serving pointer, job completion and article states together."""

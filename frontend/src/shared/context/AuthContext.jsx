@@ -13,7 +13,7 @@ import React, {
 
 import { apiLogin, apiRegister, apiGoogleLogin, apiForgotPassword, apiLogout } from "../api/authApi.js";
 import { primaryRole, normalizeAuthUser } from "./authRoles.js";
-import { refreshStoredSession, AUTH_CHANGED_EVENT } from "../api/authSession.js";
+import { refreshStoredSession, AUTH_CHANGED_EVENT, authChanged } from "../api/authSession.js";
 // ─── Key lưu phiên trong localStorage ────────────────────────────────────────
 // Lưu profile và token phiên làm việc; TUYỆT ĐỐI KHÔNG LƯU MẬT KHẨU
 const STORAGE_KEY = "finmind_auth_session";
@@ -209,6 +209,7 @@ export function AuthProvider({ children }) {
     const session = getStoredSession();
     // Clear immediately so a late refresh cannot restore a logged-out session.
     localStorage.removeItem(STORAGE_KEY);
+    authChanged();
     setUser(null);
     setIsSessionExpired(false);
     try {
@@ -221,6 +222,7 @@ export function AuthProvider({ children }) {
   // Hàm hỗ trợ test: làm hết hạn phiên ngay lập tức
   const expireSessionNow = useCallback(() => {
     localStorage.removeItem(STORAGE_KEY);
+    authChanged();
     setUser(null);
     setIsSessionExpired(true);
   }, []);

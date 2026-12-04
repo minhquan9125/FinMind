@@ -59,8 +59,8 @@ class RegisterRequest(BaseModel):
 class LoginRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    email: str
-    password: str
+    email: str = Field(min_length=1, max_length=255)
+    password: str = Field(min_length=1, max_length=256)
 
     @field_validator("email")
     @classmethod
@@ -68,7 +68,9 @@ class LoginRequest(BaseModel):
         return value.strip().lower()
 
 class GoogleLoginRequest(BaseModel):
-    credential: str
+    model_config = ConfigDict(extra="forbid")
+
+    credential: str = Field(min_length=1, max_length=8192)
 
 
 class RefreshRequest(BaseModel):

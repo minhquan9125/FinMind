@@ -4,7 +4,7 @@ from urllib.parse import quote
 
 import asyncpg
 import jwt
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response, status
 from fastapi.security import HTTPAuthorizationCredentials
 from google.auth.transport import requests as google_requests
 from google.oauth2 import id_token
@@ -13,7 +13,7 @@ from starlette.concurrency import run_in_threadpool
 from ...auth import repository, revocation
 from ...auth.authorization import bearer
 from ...auth.email_service import send_reset_email
-from ...auth.rate_limiter import login_limiter
+from ...auth.rate_limiter import auth_endpoint_limiter, login_limiter, rotated_token_tracker
 from ...auth.schemas import (
     ForgotPasswordRequest,
     GoogleLoginRequest,
@@ -41,26 +41,57 @@ from ...core.db import get_pool
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
 
 
+def _client_ip(request: Request) -> str:
+    real_ip = (request.headers.get("x-real-ip") or "").strip()
+    if real_ip:
+        return real_ip
+    return request.client.host if request.client else "unknown"
+
+
+def _require_endpoint_rate(scope: str, key: str, *, limit: int, window_seconds: int = 900) -> None:
+    allowed, retry = auth_endpoint_limiter.allow(
+        f"{scope}:{key}", limit=limit, window_seconds=window_seconds
+    )
+    if not allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"Bạn thao tác quá nhanh. Vui lòng thử lại sau {retry} giây.",
+            headers={"Retry-After": str(retry)},
+        )
+
+
 @router.post("/refresh")
-async def refresh(payload: RefreshRequest):
+async def refresh(payload: RefreshRequest, request: Request):
+    _require_endpoint_rate("refresh", _client_ip(request), limit=60, window_seconds=900)
     settings = get_settings()
+    pool = get_pool()
+    old_hash = hash_refresh_token(payload.refresh_token)
     new_refresh_token, new_token_hash = create_refresh_token()
     user = await repository.rotate_session(
-        get_pool(),
-        hash_refresh_token(payload.refresh_token),
+        pool,
+        old_hash,
         new_token_hash,
         settings.refresh_token_days,
     )
     if user is None:
+        compromised_sid = rotated_token_tracker.pop_compromised_session(old_hash)
+        if compromised_sid is not None:
+            from uuid import UUID
+            ttl = settings.access_token_minutes * 60 + 60
+            revocation.revoke_session_id(compromised_sid, ttl_seconds=ttl)
+            if hasattr(pool, "execute"):
+                await repository.revoke_session_by_id(pool, UUID(str(compromised_sid)))
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Phiên đăng nhập không hợp lệ hoặc đã hết hạn.",
         )
 
-    roles = await repository.get_user_roles(get_pool(), user["user_id"])
+    roles = await repository.get_user_roles(pool, user["user_id"])
     session_id = user.get("session_id") if isinstance(user, dict) else (
         user["session_id"] if "session_id" in user.keys() else None
     )
+    if session_id is not None:
+        rotated_token_tracker.record(old_hash, session_id, settings.refresh_token_days * 86400)
     return {
         "success": True,
         "data": {
@@ -102,7 +133,8 @@ async def logout(
 
 
 @router.post("/register", status_code=status.HTTP_201_CREATED)
-async def register(payload: RegisterRequest):
+async def register(payload: RegisterRequest, request: Request):
+    _require_endpoint_rate("register", _client_ip(request), limit=15, window_seconds=900)
     # Argon2 tốn tài nguyên; chạy trong threadpool để không chặn event loop.
     stored_hash = await run_in_threadpool(hash_password, payload.password)
 
@@ -139,10 +171,18 @@ async def register(payload: RegisterRequest):
 
 
 @router.post("/login")
-async def login(payload: LoginRequest):
+async def login(payload: LoginRequest, request: Request):
     settings = get_settings()
+    client_ip = _client_ip(request)
 
-    # 1. Kiểm tra giới hạn thử liên tiếp (Account Lockout)
+    # 1. Kiểm tra giới hạn thử liên tiếp (Account Lockout & IP Spraying Guard)
+    ip_locked, ip_remaining = login_limiter.is_locked(f"ip:{client_ip}")
+    if ip_locked:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"Quá nhiều lần đăng nhập sai từ địa chỉ mạng này. Vui lòng thử lại sau {ip_remaining} giây.",
+            headers={"Retry-After": str(ip_remaining)},
+        )
     is_locked, remaining_seconds = login_limiter.is_locked(payload.email)
     if is_locked:
         raise HTTPException(
@@ -170,6 +210,11 @@ async def login(payload: LoginRequest):
         or user["is_active"] is not True
         or not user["password_hash"]
     ):
+        login_limiter.record_failure(
+            f"ip:{client_ip}",
+            max_attempts=max(30, settings.auth_max_failed_attempts * 6),
+            lockout_seconds=settings.auth_lockout_minutes * 60,
+        )
         is_now_locked, remaining_or_lockout = login_limiter.record_failure(
             payload.email,
             max_attempts=settings.auth_max_failed_attempts,
@@ -219,7 +264,8 @@ async def login(payload: LoginRequest):
     }
 
 @router.post("/google")
-async def login_with_google(payload: GoogleLoginRequest):
+async def login_with_google(payload: GoogleLoginRequest, request: Request):
+    _require_endpoint_rate("google", _client_ip(request), limit=20, window_seconds=900)
     settings = get_settings()
     google_client_id = (getattr(settings, "google_client_id", "") or os.getenv("GOOGLE_CLIENT_ID", "")).strip()
     if not google_client_id:
@@ -307,8 +353,15 @@ async def login_with_google(payload: GoogleLoginRequest):
 async def forgot_password(
     payload: ForgotPasswordRequest,
     background_tasks: BackgroundTasks,
+    request: Request,
 ):
+    _require_endpoint_rate("forgot_ip", _client_ip(request), limit=10, window_seconds=900)
     message = "Nếu email đã đăng ký, bạn sẽ nhận được liên kết đặt lại mật khẩu."
+    email_allowed, _ = auth_endpoint_limiter.allow(
+        f"forgot_email:{payload.email}", limit=3, window_seconds=900
+    )
+    if not email_allowed:
+        return {"success": True, "message": message}
     user = await repository.find_user_by_email(get_pool(), payload.email)
 
     if user and user["is_active"]:
@@ -328,7 +381,8 @@ async def forgot_password(
 
 
 @router.post("/password/reset", status_code=status.HTTP_204_NO_CONTENT)
-async def reset_password(payload: ResetPasswordRequest):
+async def reset_password(payload: ResetPasswordRequest, request: Request):
+    _require_endpoint_rate("reset", _client_ip(request), limit=10, window_seconds=900)
     invalid_message = "Liên kết không hợp lệ hoặc đã hết hạn."
 
     try:

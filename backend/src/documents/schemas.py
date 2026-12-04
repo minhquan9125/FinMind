@@ -44,9 +44,9 @@ class VocabResponse(BaseModel):
 
 
 class SearchRequest(BaseModel):
-    document_id: str
-    query: str
-    top_k: int | None = None
+    document_id: str = Field(min_length=1, max_length=128)
+    query: str = Field(max_length=4000)
+    top_k: int | None = Field(default=None, ge=1, le=50)
 
 
 class SearchResultOut(BaseModel):

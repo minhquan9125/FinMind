@@ -58,23 +58,23 @@ class RouterContextTarget(BaseModel):
 
 class RouterContextPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    companies: list[str] = Field(default_factory=list)
-    periods: list[str] = Field(default_factory=list)
-    metric_code: str | None = None
-    detected_industry: str | None = None
-    entity_mentions: list[str] = Field(default_factory=list)
-    topic: str | None = None
-    source_type: str | None = None
-    operation: str | None = None
+    companies: list[str] = Field(default_factory=list, max_length=50)
+    periods: list[str] = Field(default_factory=list, max_length=50)
+    metric_code: str | None = Field(default=None, max_length=100)
+    detected_industry: str | None = Field(default=None, max_length=100)
+    entity_mentions: list[str] = Field(default_factory=list, max_length=50)
+    topic: str | None = Field(default=None, max_length=100)
+    source_type: str | None = Field(default=None, max_length=100)
+    operation: str | None = Field(default=None, max_length=100)
     route_hint: Literal["VECTOR", "GRAPH", "BOTH"] | None = None
-    reporting_entity: str | None = None
-    reporting_entities: list[Literal["CONSOLIDATED", "PARENT"]] = Field(default_factory=list)
-    targets: list[RouterContextTarget] = Field(default_factory=list)
-    measure_basis: str | None = None
-    person_name: str | None = None
-    position_code: str | None = None
-    event_type: str | None = None
-    relation_types: list[str] = Field(default_factory=list)
+    reporting_entity: str | None = Field(default=None, max_length=100)
+    reporting_entities: list[Literal["CONSOLIDATED", "PARENT"]] = Field(default_factory=list, max_length=10)
+    targets: list[RouterContextTarget] = Field(default_factory=list, max_length=50)
+    measure_basis: str | None = Field(default=None, max_length=100)
+    person_name: str | None = Field(default=None, max_length=255)
+    position_code: str | None = Field(default=None, max_length=100)
+    event_type: str | None = Field(default=None, max_length=100)
+    relation_types: list[str] = Field(default_factory=list, max_length=50)
     relation_direction: Literal['OUTGOING', 'INCOMING'] | None = None
 
     def to_session_scope(self) -> SessionScope:
@@ -87,7 +87,7 @@ class RouterContextPayload(BaseModel):
 
 class RouterTestRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    question: str = Field(min_length=1)
+    question: str = Field(min_length=1, max_length=4000)
     context: RouterContextPayload | None = None
     require_live: bool = False
 

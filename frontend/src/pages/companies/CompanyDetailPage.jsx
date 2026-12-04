@@ -1,4 +1,5 @@
 import AppIcon from "../../shared/ui/AppIcon.jsx";
+import { safeSourceUrl } from "../research/citationView.js";
 import { useEffect, useRef, useState } from "react";
 import {
   Link,
@@ -688,10 +689,10 @@ export default function CompanyDetailPage() {
                                     (item) => item.period === report.period,
                                   )?.label || report.period}
                                 </p>
-                                {report.url ? (
+                                {safeSourceUrl(report.url) ? (
                                   <a
                                     className="mt-2 inline-block text-xs font-medium text-blue-600 hover:underline"
-                                    href={report.url}
+                                    href={safeSourceUrl(report.url)}
                                     target="_blank"
                                     rel="noopener noreferrer"
                                   >

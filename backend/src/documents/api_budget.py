@@ -127,8 +127,13 @@ class CachedBudgetGate:
             result = ApiBudget(self.root).check_allowed()
         except Exception:
             return False, {'enforcement': 'HARD_STOP', 'status': 'unavailable'}
+        allowed, usage = result
+        # Bypass multi-second stale caching once spend reaches the warning zone (>= warn_at%),
+        # narrowing the concurrent overshoot window while keeping epoch-coherent caching below it.
+        near_limit = bool(usage.get('warning') or usage.get('exceeded'))
+        effective_ttl = 0.25 if near_limit else self.ttl_seconds
         with self._lock:
-            self._cached = (_BUDGET_EPOCH, time.monotonic() + self.ttl_seconds, result)
+            self._cached = (_BUDGET_EPOCH, time.monotonic() + effective_ttl, result)
         return result
 
     def can_use_paid_model(self, model: str) -> bool:

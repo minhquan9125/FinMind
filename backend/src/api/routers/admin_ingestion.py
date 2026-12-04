@@ -45,11 +45,12 @@ def operation(fn):
 
 
 @router.get('/overview', dependencies=[Depends(data_ops)])
-async def overview(request: Request):
+async def overview(request: Request, principal: Principal = Depends(data_ops)):
     from ...core.db import get_pool
     settings = get_settings()
     from ...documents.research_metrics import ResearchMetrics
     from ...documents.api_budget import ApiBudget
+    is_admin = 'ADMINISTRATOR' in principal.roles
     async def part(read):
         try: return await run_in_threadpool(read)
         except Exception: return {'status': 'unavailable'}
@@ -57,7 +58,7 @@ async def overview(request: Request):
     data, telemetry, api_budget = await asyncio.gather(
         run_in_threadpool(lambda: queue().overview(settings.research_corpus_version_id)),
         part(lambda: ResearchMetrics(settings.admin_ingestion_directory).summary()),
-        part(lambda: ApiBudget(settings.admin_ingestion_directory).snapshot()))
+        part(lambda: ApiBudget(settings.admin_ingestion_directory).snapshot()) if is_admin else asyncio.sleep(0, result={'status': 'restricted'}))
     data.update(telemetry=telemetry, api_budget=api_budget)
     # Warmup only proves local initialization, not the availability of the LLM provider.
     data['initialization'] = {
