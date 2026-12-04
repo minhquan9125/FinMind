@@ -47,12 +47,12 @@ function Documents({ corpusId }) {
     {error && <ErrorState message={error} onRetry={() => setRetry(v => v + 1)} />}
     {!page && !error && <Skeleton rows={5} />}
     {page && (page.items.length ? <div className="overflow-x-auto"><table className="w-full text-left text-sm">
-      <thead className="bg-slate-50"><tr><th className="p-2">Mã</th><th className="p-2">Tài liệu</th><th className="p-2">Loại</th><th className="p-2">Hash nguồn</th></tr></thead>
+      <thead className="bg-slate-50"><tr><th className="p-2">Mã</th><th className="p-2">Tài liệu</th><th className="p-2">Loại</th><th className="p-2">Toàn vẹn</th></tr></thead>
       <tbody>{page.items.map(item => <tr key={item.document_id} className="border-t">
         <td className="p-2 font-medium">{item.symbol || "—"}</td>
         <td className="max-w-md p-2">{item.title || "Không có tiêu đề"}<p className="break-all font-mono text-[11px] text-slate-400">{item.document_id}</p></td>
         <td className="p-2">{docTypeLabel(item.doc_type)}</td>
-        <td className="p-2">{item.hash_matches ? <StatusBadge tone="success">Khớp</StatusBadge> : <StatusBadge tone="error">Lệch hash</StatusBadge>}</td>
+        <td className="p-2">{item.hash_matches ? <StatusBadge tone="success">Khớp</StatusBadge> : <StatusBadge tone="error">Lệch</StatusBadge>}</td>
       </tr>)}</tbody></table></div> : <EmptyState title="Không có tài liệu phù hợp" />)}
     {page && <div className="mt-4 flex items-center justify-between gap-2 text-sm">
       <Button variant="secondary" disabled={offset === 0} onClick={() => setOffset(v => Math.max(0, v - PAGE))}>Trước</Button>
@@ -84,7 +84,6 @@ function Detail({ item, onChanged }) {
         <Row label="Trạng thái chỉ mục"><StatusBadge tone={indexTone(item.index_status)}>{indexStatusLabel(item.index_status)}</StatusBadge></Row>
         <Row label="Mô hình embedding">{item.embedding_model}</Row>
         <Row label="Chỉ mục tạo lúc">{localTime(item.built_at)}</Row>
-        <Row label="Manifest SHA-256"><span className="font-mono text-xs">{item.manifest_sha256}</span></Row>
         <Row label="Tổng số tài liệu">{Number(item.documents).toLocaleString("vi-VN")}</Row>
       </dl>
       {item.description && <p className="mt-3 text-sm text-slate-600">{item.description}</p>}

@@ -546,6 +546,9 @@ class Queue:
     def audit(self, actor, action, resource, note=None):
         with self.connect() as c:
             c.execute('INSERT INTO audit(actor,action,resource,at,note) VALUES(?,?,?,?,?)', (actor,action,resource,now(),note))
+        if action == 'AUTO_PIPELINE' and resource:
+            from .crawl_notifications import notify_admins_crawl_outcome
+            notify_admins_crawl_outcome(self, str(resource))
 
     def repair_legacy_source_approvals(self):
         """Keep old approvals in history, but never advertise unread sources as ready."""
@@ -610,8 +613,25 @@ def collect_fireant(limit, *, symbols=None, max_pages=5, include_market=True):
     return articles, errors
 
 
+def _called_from_run_full() -> bool:
+    import inspect
+    frame = inspect.currentframe()
+    try:
+        depth = 0
+        while frame is not None and depth < 8:
+            code = frame.f_code
+            if code.co_name == 'run_full' and 'admin_pipeline' in (code.co_filename or ''):
+                return True
+            frame = frame.f_back
+            depth += 1
+        return False
+    finally:
+        del frame
+
+
 @job_worker
-def crawl_job(queue, ident, collector=None, extractor=None):
+def crawl_job(queue, ident, collector=None, extractor=None, *, notify=None):
+    from_pipeline = _called_from_run_full()
     phase = 'COLLECTING'
     queue.update_job(ident, 'RUNNING', phase='COLLECTING')
     try:
@@ -674,3 +694,14 @@ def crawl_job(queue, ident, collector=None, extractor=None):
         if queue.get_job(ident)['status'] != 'INTERRUPTED':
             queue.update_job(ident, 'FAILED', phase=phase,
                              **failure_fields(exc, phase, job_id=ident, provider='fireant'))
+    finally:
+        should_notify = notify if notify is not None else (not from_pipeline)
+        if not should_notify and from_pipeline:
+            try:
+                if queue.get_job(ident)['status'] == 'INTERRUPTED':
+                    should_notify = True
+            except Exception:
+                pass
+        if should_notify:
+            from .crawl_notifications import notify_admins_crawl_outcome
+            notify_admins_crawl_outcome(queue, ident)

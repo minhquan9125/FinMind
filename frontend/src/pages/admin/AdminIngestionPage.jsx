@@ -221,7 +221,7 @@ export default function AdminIngestionPage() {
       }, "Đã bắt đầu đọc PDF / OCR. Khi hoàn tất, mở bản mới trong Chờ duyệt để kiểm tra.")}>Đọc PDF / OCR ảnh</Button>}
       {detail.payload.extraction && <section className="rounded border border-blue-200 bg-blue-50 p-3 text-sm"><p>Đã trích xuất bằng OCR sẵn có của dự án. Kiểm tra nội dung, đặc biệt số liệu, trước khi duyệt.</p>{detail.payload.extraction.files.map((file,i) => <p key={i}>{file.name} · {file.pages.length} trang · {file.pages.some(p => p.method === "tesseract") ? "Có OCR ảnh" : "Đọc lớp chữ PDF"}</p>)}</section>}
       {sourceLink(detail.payload.url) && <a className="text-sm text-blue-700 underline" href={sourceLink(detail.payload.url)} target="_blank" rel="noreferrer">Mở bài gốc</a>}
-      <p className="break-all text-xs text-slate-500">SHA256: {detail.digest}</p><pre className="max-h-96 overflow-auto whitespace-pre-wrap rounded bg-slate-50 p-4 font-sans text-sm">{detail.payload.content || "Thiếu nội dung"}</pre>
+      <pre className="max-h-96 overflow-auto whitespace-pre-wrap rounded bg-slate-50 p-4 font-sans text-sm">{detail.payload.content || "Thiếu nội dung"}</pre>
       <details><summary className="cursor-pointer text-sm">Payload gốc và metadata đã lưu</summary><pre className="max-h-64 overflow-auto whitespace-pre-wrap text-xs">{JSON.stringify(detail.payload, null, 2)}</pre></details>
       {["PENDING", "QUARANTINED"].includes(detail.status) && <><label className="block text-sm">Lý do quyết định<textarea className="mt-1 block w-full rounded border p-3" maxLength="2000" value={note} onChange={e => setNote(e.target.value)} /></label>
         {detail.quality_reasons?.some(code => ["OCR_REQUIRED", "ATTACHMENT_TEXT_REQUIRED"].includes(code)) && <p className="text-sm text-amber-800">Chưa thể duyệt: cần bấm Đọc PDF / OCR ảnh và kiểm tra nội dung trích xuất trước.</p>}
@@ -232,7 +232,7 @@ export default function AdminIngestionPage() {
         <Button disabled={chunksLoading} onClick={() => loadChunks(0)}>{chunksLoading ? "Đang tải chunk…" : "Xem chunk đã lưu trong DB"}</Button>
         {chunksError && <p role="alert" className="text-red-700">{chunksError}</p>}
         {chunks && <><p className="text-sm">Tổng {chunks.total} chunk</p>{chunks.versions.map(v => <p key={v.index_version_id} className="break-all font-mono text-xs">Index: {v.index_version_id} · {v.status === "ACTIVE" ? "Đã kích hoạt" : "Chờ kích hoạt"} · Corpus: {v.corpus_version_id || "—"}</p>)}
-          {chunks.items.map(c => <article key={c.chunk_id} className="space-y-2 rounded border p-3"><h4 className="font-medium">Chunk {c.position+1} · {c.token_count} từ</h4><p className="break-all font-mono text-xs">{c.chunk_id}</p><pre className="whitespace-pre-wrap font-sans text-sm">{c.text}</pre><p className="break-all font-mono text-xs text-slate-500">SHA256: {c.content_hash}</p></article>)}
+          {chunks.items.map(c => <article key={c.chunk_id} className="space-y-2 rounded border p-3"><h4 className="font-medium">Chunk {c.position+1} · {c.token_count} từ</h4><p className="break-all font-mono text-xs">{c.chunk_id}</p><pre className="whitespace-pre-wrap font-sans text-sm">{c.text}</pre></article>)}
           <div className="flex gap-2"><Button disabled={chunksLoading || !chunkOffset} onClick={() => loadChunks(Math.max(0,chunkOffset-30))}>Chunk trước</Button><Button disabled={chunksLoading || chunkOffset+30>=chunks.total} onClick={() => loadChunks(chunkOffset+30)}>Chunk sau</Button></div>
         </>}
       </section>}
@@ -270,7 +270,7 @@ export default function AdminIngestionPage() {
     </section>
     {searchResult && <section hidden={workspaceTab !== "runs"} className="space-y-3 rounded-xl border bg-white p-5"><h2 className="font-semibold">Bằng chứng từ phiên mới</h2><p className="break-all text-xs text-slate-500">Corpus: {searchResult.corpus_version_id}</p>
       {searchResult.items.length ? searchResult.items.map(hit => <article key={hit.chunk_id} className="space-y-2 border-t pt-3"><h3 className="font-medium">{hit.title}</h3><pre className="whitespace-pre-wrap font-sans text-sm">{hit.text}</pre>
-        {sourceLink(hit.source_url) && <a href={sourceLink(hit.source_url)} target="_blank" rel="noreferrer" className="text-sm text-blue-700 underline">Bài gốc</a>}<p className="break-all font-mono text-xs">{hit.content_hash}</p></article>) : <p>Không có kết quả phù hợp.</p>}
+        {sourceLink(hit.source_url) && <a href={sourceLink(hit.source_url)} target="_blank" rel="noreferrer" className="text-sm text-blue-700 underline">Bài gốc</a>}</article>) : <p>Không có kết quả phù hợp.</p>}
     </section>}
     <div hidden={workspaceTab !== "relations"} className="desk-relations-pane"><NewsGraphPanel /></div>
   </AdminLayout>;

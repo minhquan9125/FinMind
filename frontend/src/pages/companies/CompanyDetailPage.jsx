@@ -264,6 +264,9 @@ export default function CompanyDetailPage() {
     label: item.label,
   }));
   const periodStatus = verification(selectedFinancial?.status);
+  const visibleCompanySources = (company?.sources || []).filter(
+    (source) => typeof source === "string" && source.trim() && !/entrade/i.test(source),
+  );
   const graphAvailable = Boolean(company);
 
   const newsContent = (
@@ -473,14 +476,15 @@ export default function CompanyDetailPage() {
                               Đang tải lịch sử khoảng 6 tháng…
                             </p>
                           )}
-                          {marketData?.live && (
-                            <p
-                              role="status"
-                              className={`mb-3 text-xs ${["CLOSED", "BREAK"].includes(marketData.live.session_status) ? "text-slate-500" : marketData.live.stale ? "text-amber-700" : "text-slate-500"}`}
-                            >
-                              {marketData.live.reason}
-                            </p>
-                          )}
+                          {marketData?.live?.reason &&
+                            !/entrade/i.test(marketData.live.reason) && (
+                              <p
+                                role="status"
+                                className={`mb-3 text-xs ${["CLOSED", "BREAK"].includes(marketData.live.session_status) ? "text-slate-500" : marketData.live.stale ? "text-amber-700" : "text-slate-500"}`}
+                              >
+                                {marketData.live.reason}
+                              </p>
+                            )}
                           {marketError && marketData && (
                             <p
                               role="status"
@@ -587,8 +591,8 @@ export default function CompanyDetailPage() {
                                 {selectedFinancial.publishedAt
                                   ? ` · Công bố ${new Date(selectedFinancial.publishedAt).toLocaleDateString("vi-VN")}`
                                   : ""}
-                                {company.sources.length
-                                  ? ` · Nguồn số liệu: ${company.sources.join(", ")}`
+                                {visibleCompanySources.length
+                                  ? ` · Nguồn số liệu: ${visibleCompanySources.join(", ")}`
                                   : ""}
                               </span>
                             </div>

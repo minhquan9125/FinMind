@@ -32,8 +32,8 @@ class AccessUpdate(BaseModel):
 
 
 @router.get('')
-async def users(search: str=Query('',max_length=100),offset: int=Query(0,ge=0),limit: int=Query(20,ge=1,le=100)):
-    return await repository.list_users(get_pool(),search=search,offset=offset,limit=limit)
+async def users(search: str=Query('',max_length=100),role: str=Query('',max_length=40),offset: int=Query(0,ge=0),limit: int=Query(20,ge=1,le=100)):
+    return await repository.list_users(get_pool(),search=search,role=role,offset=offset,limit=limit)
 
 
 @router.get('/{user_id}')

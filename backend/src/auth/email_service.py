@@ -1,8 +1,119 @@
 import html
+import logging
+import os
 import smtplib
 from email.message import EmailMessage
 
 from ..core.config import get_settings
+
+logger = logging.getLogger(__name__)
+
+_STDLIB_SMTP = smtplib.SMTP
+_STDLIB_SMTP_INIT = smtplib.SMTP.__init__
+_STDLIB_SMTP_SEND = smtplib.SMTP.send_message
+
+
+def _secret_str_value(value: object) -> str:
+    if value is None:
+        return ""
+    getter = getattr(value, "get_secret_value", None)
+    if callable(getter):
+        return str(getter() or "")
+    return str(value)
+
+
+def _normalize_recipients(to_emails: list[str] | tuple[str, ...]) -> list[str]:
+    recipients: list[str] = []
+    seen: set[str] = set()
+    for raw in to_emails or []:
+        if not isinstance(raw, str):
+            continue
+        cleaned = raw.replace("\r", "").replace("\n", "").strip()
+        if not cleaned or "@" not in cleaned or " " in cleaned:
+            continue
+        key = cleaned.lower()
+        if key not in seen:
+            seen.add(key)
+            recipients.append(cleaned)
+    return recipients
+
+
+def send_admin_notification_email(
+    to_emails: list[str],
+    subject: str,
+    plain_body: str,
+    html_body: str,
+) -> bool:
+    """Send a multi-recipient admin notification email over STARTTLS SMTP.
+
+    Returns False quietly when SMTP is unconfigured, when no valid recipients
+    are provided, or when an SMTP/socket error occurs (logged without secrets).
+    """
+    recipients = _normalize_recipients(to_emails)
+    if not recipients:
+        return False
+
+    try:
+        settings = get_settings()
+    except Exception as exc:
+        logger.warning(
+            "admin_notification_settings_unavailable error_type=%s",
+            type(exc).__name__,
+        )
+        return False
+
+    smtp_host = str(getattr(settings, "smtp_host", "") or "").strip()
+    smtp_port = getattr(settings, "smtp_port", 587) or 587
+    smtp_username = str(getattr(settings, "smtp_username", "") or "").strip()
+    smtp_password = _secret_str_value(getattr(settings, "smtp_password", None)).strip()
+    smtp_from = str(getattr(settings, "smtp_from", "") or "").strip() or smtp_username
+
+    if not smtp_host or not smtp_username or not smtp_password:
+        return False
+
+    if (
+        os.environ.get("PYTEST_CURRENT_TEST")
+        and smtplib.SMTP is _STDLIB_SMTP
+        and getattr(smtplib.SMTP, "__init__", None) is _STDLIB_SMTP_INIT
+        and getattr(smtplib.SMTP, "send_message", None) is _STDLIB_SMTP_SEND
+    ):
+        return False
+
+    clean_subject = " ".join(str(subject or "").splitlines()).strip() or "[FinMind] Thông báo hệ thống"
+
+    message = EmailMessage()
+    message["Subject"] = clean_subject
+    message["From"] = smtp_from
+    message["To"] = ", ".join(recipients)
+    message.set_content(plain_body or "")
+    if html_body:
+        message.add_alternative(html_body, subtype="html")
+
+    try:
+        with smtplib.SMTP(
+            smtp_host,
+            int(smtp_port),
+            timeout=20,
+        ) as smtp:
+            smtp.starttls()
+            smtp.login(smtp_username, smtp_password)
+            smtp.send_message(message)
+        return True
+    except (smtplib.SMTPException, OSError, ValueError) as exc:
+        logger.warning(
+            "admin_notification_email_failed error_type=%s smtp_code=%s recipients=%d",
+            type(exc).__name__,
+            getattr(exc, "smtp_code", None),
+            len(recipients),
+        )
+        return False
+    except Exception as exc:
+        logger.warning(
+            "admin_notification_email_unexpected_error error_type=%s recipients=%d",
+            type(exc).__name__,
+            len(recipients),
+        )
+        return False
 
 
 def send_reset_email(

@@ -174,7 +174,6 @@ function JobDetail({ id }) {
         <div className="flex flex-wrap gap-3"><StatusBadge tone={data.mode === "fixture" ? "warning" : "neutral"}>{data.mode === "fixture" ? "Dữ liệu fixture" : "Toàn manifest"}</StatusBadge>
           <span>Chưa nghiệm thu</span><span>· {CHECKS[data.database_reconciliation]}</span></div>
         <dl className="mt-4 grid gap-3 text-slate-600"><div><dt className="font-medium">Corpus</dt><dd className="break-all font-mono">{data.corpus_version_id}</dd></div>
-          <div><dt className="font-medium">Manifest SHA256</dt><dd className="break-all font-mono">{data.manifest_sha256}</dd></div>
           <div><dt className="font-medium">Báo cáo cập nhật</dt><dd>{formatDate(data.reported_at)} (giờ Việt Nam)</dd></div></dl>
       </div>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">{Object.entries(LABELS).map(([status, label]) => <div key={status} className="rounded-xl border bg-white p-4"><p className="text-sm text-slate-500">{label}</p><p className="mt-2 text-2xl font-semibold text-slate-900">{data.counts[status]}</p></div>)}</div>

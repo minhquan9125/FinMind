@@ -377,7 +377,7 @@ class PriceAnalytics:
         )
         detail = f'Tổng hợp trong phiên {_day(trading_day)}: ' + '; '.join(parts) + '.'
         source_note = (
-            'Nguồn: dữ liệu nến 1 phút trong phiên từ ENTRADE '
+            'Nguồn: dữ liệu giao dịch trực tuyến trong phiên '
             '(giá đang giao dịch trong ngày, chưa phải giá đóng cửa chính thức cuối phiên).'
         )
         draft = f'{lead}\n{detail}\n\n{source_note}'
