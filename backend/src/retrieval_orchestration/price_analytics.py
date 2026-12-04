@@ -292,24 +292,68 @@ def _stat_field(fields, op):
 class PriceStore:
     """Reads the daily bars; a replaceable seam, so tests need no database."""
 
-    def __init__(self, pool, *, ttl=600.0, clock=time.monotonic):
+    def __init__(self, pool, *, ttl=600.0, clock=time.monotonic, supplement_recent: bool = False):
         self.pool, self.ttl, self.clock, self._symbols = pool, ttl, clock, None
+        self.supplement_recent = supplement_recent
 
     async def symbols(self):
         if self._symbols is None or self.clock() - self._symbols[0] > self.ttl:
-            async with self.pool.acquire() as conn:
-                rows = await conn.fetch('SELECT DISTINCT c.symbol FROM public.companies c '
-                                        'JOIN public.price_bars p USING(company_id)')
-            self._symbols = (self.clock(), {r['symbol'] for r in rows})
+            try:
+                async with self.pool.acquire() as conn:
+                    rows = await conn.fetch('SELECT DISTINCT c.symbol FROM public.companies c '
+                                            'JOIN public.price_bars p USING(company_id)')
+                self._symbols = (self.clock(), {r['symbol'] for r in rows})
+            except Exception:
+                if not self.supplement_recent:
+                    raise
+                from ..market_data.universe import BACKGROUND_SYMBOLS
+                self._symbols = (self.clock(), set(BACKGROUND_SYMBOLS))
         return self._symbols[1]
 
     async def bars(self, symbol, start, end):
-        async with self.pool.acquire() as conn:
-            rows = await conn.fetch(
-                'SELECT p.trade_date AS date, p.open, p.high, p.low, p.close, p.volume '
-                'FROM public.price_bars p JOIN public.companies c USING(company_id) '
-                'WHERE c.symbol=$1 AND p.trade_date>=$2 AND p.trade_date<$3 ORDER BY p.trade_date', symbol, start, end)
-        return [dict(r) for r in rows]
+        import asyncio
+        db_rows = None
+        max_db_date = None
+        try:
+            async with self.pool.acquire() as conn:
+                rows = await conn.fetch(
+                    'SELECT p.trade_date AS date, p.open, p.high, p.low, p.close, p.volume '
+                    'FROM public.price_bars p JOIN public.companies c USING(company_id) '
+                    'WHERE c.symbol=$1 AND p.trade_date>=$2 AND p.trade_date<$3 ORDER BY p.trade_date', symbol, start, end)
+                if self.supplement_recent:
+                    max_db_date = await conn.fetchval(
+                        'SELECT max(p.trade_date) FROM public.price_bars p '
+                        'JOIN public.companies c USING(company_id) WHERE c.symbol=$1', symbol)
+            db_rows = [dict(r) for r in rows]
+        except Exception:
+            if not self.supplement_recent:
+                raise
+
+        if not self.supplement_recent:
+            return db_rows
+
+        from ..market_data.entrade_daily import closed_through, fetch_entrade_daily_bars
+        cutoff = closed_through()
+        if db_rows is not None and max_db_date is not None and (end <= max_db_date + timedelta(days=1) or max_db_date >= cutoff):
+            return db_rows
+
+        daily = await asyncio.to_thread(fetch_entrade_daily_bars, symbol, days=420)
+        if not daily or not daily.get('bars'):
+            return db_rows or []
+
+        by_date = {r['date']: r for r in (db_rows or [])}
+        for bar in daily['bars']:
+            d = date.fromisoformat(bar['date'])
+            if start <= d < end and d <= cutoff and (max_db_date is None or d > max_db_date):
+                by_date[d] = {
+                    'date': d,
+                    'open': Decimal(bar['open']),
+                    'high': Decimal(bar['high']),
+                    'low': Decimal(bar['low']),
+                    'close': Decimal(bar['close']),
+                    'volume': int(bar['volume']),
+                }
+        return [by_date[d] for d in sorted(by_date)]
 
 
 class PriceAnalytics:

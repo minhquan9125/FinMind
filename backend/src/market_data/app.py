@@ -70,6 +70,7 @@ async def lifespan(app):
 @asynccontextmanager
 async def market_lifespan(app):
     app.state.live = None
+    app.state.entrade_supplement = False
     root = Path(os.getenv("FINMIND_DATA_ROOT") or Path(__file__).resolve().parents[3]).resolve()
     news_fetch = FireAntNews()
     app.state.news = NewsService(news_fetch, FileMarketDataRepository(root))
@@ -80,6 +81,7 @@ async def market_lifespan(app):
             news_fetch.close()
             app.state.news = None
         return
+    app.state.entrade_supplement = os.getenv("FINMIND_ENTRADE_SUPPLEMENT", "1") != "0"
     collector_lock = CollectorLock(root / ".agent-state/market-live/collector.lock")
     collector_lock.acquire()
     sdk = BatchSDKClient(root, timeout=90)  # a cold SDK start alone takes about 30 seconds

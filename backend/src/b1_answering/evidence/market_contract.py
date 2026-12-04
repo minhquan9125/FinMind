@@ -18,6 +18,7 @@ PRICE_PROVIDERS = {
     'vnstock_js_vci': 'vnstock-js/Vietcap',
     'vnstock_fhsc': 'vnstock/FHSC',
     'vnstock_tcbs': 'vnstock/TCBS',
+    'ENTRADE': 'DNSE/Entrade',
 }
 
 

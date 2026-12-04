@@ -374,6 +374,90 @@ async def _stored_stocks(conn, symbols) -> dict:
 
 
 
+def detect_corporate_action_adjustment(window: list[dict], candidate_rows: list[dict]) -> str | None:
+    """Return latest cumulative adjustment factor string when differences come solely from
+    retroactive dividend/split price scaling (volumes identical, intra-day OHLC scaled uniformly).
+    """
+    if len(window) < 5 or not candidate_rows:
+        return None
+    try:
+        cand_by_day = {date.fromisoformat(r["trade_date"]): r for r in candidate_rows}
+    except (KeyError, TypeError, ValueError):
+        return None
+    if any(r["trade_date"] not in cand_by_day for r in window):
+        return None
+    factors: list[Decimal] = []
+    for old in window:
+        cand = cand_by_day[old["trade_date"]]
+        if int(old["volume"]) != int(cand["volume"]):
+            return None
+        old_c = Decimal(str(old["close"]))
+        cand_c = Decimal(str(cand["close"]))
+        if old_c <= 0 or cand_c <= 0:
+            return None
+        factor = cand_c / old_c
+        if not (Decimal("0.1") <= factor <= Decimal("2.0")):
+            return None
+        for field in OHLC:
+            old_v = Decimal(str(old[field]))
+            cand_v = Decimal(str(cand[field]))
+            if abs(cand_v - old_v * factor) > Decimal("0.03"):
+                return None
+        factors.append(factor)
+    # Cumulative back-adjustment factors stay constant between ex-dates and step toward 1.0.
+    for prev_f, next_f in zip(factors, factors[1:]):
+        if abs(next_f - prev_f) > Decimal("0.004") and not (
+            (prev_f < Decimal("1") and prev_f <= next_f <= Decimal("1.002"))
+            or (prev_f > Decimal("1") and Decimal("0.998") <= next_f <= prev_f)
+        ):
+            return None
+    return format(factors[-1].quantize(Decimal(".000001"), rounding=ROUND_HALF_UP), "f")
+
+
+async def _append_post_corporate_action(conn, symbol: str, last_stored_date: date, new_rows: list[dict], candidate_path: Path) -> None:
+    await conn.execute("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", f"price-append:{symbol}")
+    companies = await conn.fetch("SELECT company_id FROM public.companies WHERE symbol=$1", symbol)
+    if len(companies) != 1:
+        raise ValueError(f"{symbol}: unknown or ambiguous company")
+    company_id = companies[0]["company_id"]
+    current_max = await conn.fetchval(
+        "SELECT max(trade_date) FROM public.price_bars WHERE company_id=$1",
+        company_id,
+    )
+    if current_max != last_stored_date:
+        raise ValueError(f"{symbol}: latest stored trade_date changed since snapshot")
+    cleaned = [_clean(r) for r in new_rows]
+    payload_id = await ingest.store_payload(
+        conn,
+        Path(candidate_path).resolve(),
+        cleaned[0]["source_name"],
+        "MARKET_DATA",
+        "Post-corporate-action daily OHLCV append",
+        [r["raw"] for r in cleaned],
+        len(cleaned),
+        immutable=True,
+    )
+    await conn.executemany(
+        """INSERT INTO public.price_bars
+             (price_id, company_id, payload_id, trade_date, is_adjusted, price_scale,
+              open, high, low, close, volume)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)""",
+        [
+            (
+                ingest.stable_id("price", symbol, r["trade_date"], r["is_adjusted"]),
+                company_id,
+                payload_id,
+                r["trade_date"],
+                r["is_adjusted"],
+                r["price_scale"],
+                *(r[field] for field in OHLC),
+                r["volume"],
+            )
+            for r in cleaned
+        ],
+    )
+
+
 async def _write(conn, plans: list, index_plans: dict) -> None:
     await conn.execute("SET LOCAL lock_timeout = '5s'")
     tables='public.price_bars, public.market_index_bars' if index_plans else 'public.price_bars'
@@ -381,7 +465,16 @@ async def _write(conn, plans: list, index_plans: dict) -> None:
     for plan in plans:
         if not plan["missing"]:
             continue
-        await append_missing(conn, plan["existing"], plan["candidate"], plan["receipt"])
+        if plan.get("post_corporate_action_rows") is not None:
+            await _append_post_corporate_action(
+                conn,
+                plan["symbol"],
+                plan["last_stored_date"],
+                plan["post_corporate_action_rows"],
+                plan["candidate"],
+            )
+        else:
+            await append_missing(conn, plan["existing"], plan["candidate"], plan["receipt"])
         # Wilder RSI carries the whole history, so indicators come from every stored close.
         closes = await conn.fetch(
             """SELECT b.price_id, b.trade_date, b.close FROM public.price_bars b
@@ -468,7 +561,33 @@ async def run(apply: bool, *, now: datetime | None = None, fetch=_fetch_entrade,
             report["stocks"][symbol] = {"status": comparison["status"], "counts": comparison["counts"],
                                         "new_dates": missing, "differences": comparison["differences"][:4]}
             if comparison["status"] != "compatible":
-                # A re-adjusted history (e.g. after a dividend) blocks this symbol only.
+                ca_factor = detect_corporate_action_adjustment(window, rows)
+                last_stored_date = window[-1]["trade_date"]
+                post_rows = (
+                    [r for r in rows if date.fromisoformat(r["trade_date"]) > last_stored_date]
+                    if ca_factor is not None
+                    else []
+                )
+                if ca_factor is not None:
+                    post_dates = [r["trade_date"] for r in post_rows]
+                    report["stocks"][symbol].update(
+                        status="compatible_post_corporate_action",
+                        corporate_action_factor=ca_factor,
+                        new_dates=post_dates,
+                    )
+                    if post_rows:
+                        plans.append({
+                            "symbol": symbol,
+                            "existing": existing,
+                            "candidate": candidate,
+                            "receipt": None,
+                            "missing": set(post_dates),
+                            "last_stored_date": last_stored_date,
+                            "post_corporate_action_rows": post_rows,
+                        })
+                    await asyncio.sleep(1)
+                    continue
+                # A non-uniform mismatch still blocks this symbol only.
                 report["stocks"][symbol].update(new_dates=[], blocked="stored bars differ from the source")
                 await asyncio.sleep(1)
                 continue
