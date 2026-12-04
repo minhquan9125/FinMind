@@ -44,15 +44,15 @@ export function availableActions(item) {
   const actions = [];
   if (!item.serving && item.servable) {
     actions.push({ id: "serve", label: "Chuyển Chat sang phiên này", tone: "primary",
-      confirm: `Chuyển Chat sang phiên ${shortId(item.corpus_version_id)}? Mọi người dùng chung backend này sẽ hỏi trên dữ liệu của phiên đó. Có thể chuyển lại bất cứ lúc nào.` });
+      confirm: "Chuyển Chat sang phiên dữ liệu đã chọn? Mọi người dùng chung backend này sẽ hỏi trên dữ liệu của phiên đó. Có thể chuyển lại bất cứ lúc nào." });
   }
   if (item.status === "FROZEN" && !item.serving) {
     actions.push({ id: "archive", label: "Lưu trữ", tone: "secondary",
-      confirm: `Lưu trữ phiên ${shortId(item.corpus_version_id)}? Phiên đã lưu trữ không thể phục vụ Chat cho tới khi khôi phục.` });
+      confirm: "Lưu trữ phiên dữ liệu này? Phiên đã lưu trữ không thể phục vụ Chat cho tới khi khôi phục." });
   }
   if (item.status === "ARCHIVED") {
     actions.push({ id: "restore", label: "Khôi phục", tone: "secondary",
-      confirm: `Khôi phục phiên ${shortId(item.corpus_version_id)} về trạng thái đã đóng băng?` });
+      confirm: "Khôi phục phiên dữ liệu này về trạng thái đã đóng băng?" });
   }
   return actions;
 }
@@ -70,7 +70,7 @@ export const actionErrorMessage = (code, status) =>
   ACTION_ERRORS[code] || (status === 401 ? "Phiên đăng nhập hết hạn." : status === 403 ? "Tài khoản không có quyền quản trị." : "Thao tác không thành công.");
 
 export function actionSuccessMessage(id, result) {
-  if (id === "serve") return `Chat đã chuyển sang phiên ${shortId(result?.corpus_version_id)}${result?.warmed ? "" : ". Câu hỏi đầu tiên có thể chậm hơn vì còn nạp bộ nhớ tìm kiếm"}.`;
-  if (id === "archive") return `Đã lưu trữ phiên ${shortId(result?.corpus_version_id)}.`;
-  return `Đã khôi phục phiên ${shortId(result?.corpus_version_id)}.`;
+  if (id === "serve") return `Chat đã chuyển sang phiên dữ liệu đã chọn${result?.warmed ? "" : ". Câu hỏi đầu tiên có thể chậm hơn vì còn nạp bộ nhớ tìm kiếm"}.`;
+  if (id === "archive") return "Đã lưu trữ phiên dữ liệu.";
+  return "Đã khôi phục phiên dữ liệu.";
 }

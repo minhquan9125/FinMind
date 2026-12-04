@@ -231,8 +231,8 @@ export default function AdminIngestionPage() {
       {detail.status === "INDEXED" && <section className="space-y-3 border-t pt-4"><h3 className="font-semibold">Chunk đã lưu và phiên index</h3>
         <Button disabled={chunksLoading} onClick={() => loadChunks(0)}>{chunksLoading ? "Đang tải chunk…" : "Xem chunk đã lưu trong DB"}</Button>
         {chunksError && <p role="alert" className="text-red-700">{chunksError}</p>}
-        {chunks && <><p className="text-sm">Tổng {chunks.total} chunk</p>{chunks.versions.map(v => <p key={v.index_version_id} className="break-all font-mono text-xs">Index: {v.index_version_id} · {v.status === "ACTIVE" ? "Đã kích hoạt" : "Chờ kích hoạt"} · Corpus: {v.corpus_version_id || "—"}</p>)}
-          {chunks.items.map(c => <article key={c.chunk_id} className="space-y-2 rounded border p-3"><h4 className="font-medium">Chunk {c.position+1} · {c.token_count} từ</h4><p className="break-all font-mono text-xs">{c.chunk_id}</p><pre className="whitespace-pre-wrap font-sans text-sm">{c.text}</pre></article>)}
+        {chunks && <><p className="text-sm">Tổng {chunks.total} chunk</p>{chunks.versions.map(v => <p key={v.index_version_id} className="text-xs text-slate-600">Trạng thái chỉ mục: {v.status === "ACTIVE" ? "Đã kích hoạt phục vụ Chat" : "Chờ kích hoạt"}</p>)}
+          {chunks.items.map(c => <article key={c.chunk_id} className="space-y-2 rounded border p-3"><h4 className="font-medium">Chunk {c.position+1} · {c.token_count} từ</h4><pre className="whitespace-pre-wrap font-sans text-sm">{c.text}</pre></article>)}
           <div className="flex gap-2"><Button disabled={chunksLoading || !chunkOffset} onClick={() => loadChunks(Math.max(0,chunkOffset-30))}>Chunk trước</Button><Button disabled={chunksLoading || chunkOffset+30>=chunks.total} onClick={() => loadChunks(chunkOffset+30)}>Chunk sau</Button></div>
         </>}
       </section>}
@@ -242,8 +242,8 @@ export default function AdminIngestionPage() {
       {jobs.map(j => <details key={j.id} className="desk-run-record"><summary><span className="desk-run-kind">{KIND_LABELS[j.kind] || 'Tạo chỉ mục'}</span><span>{j.created_at ? new Date(j.created_at).toLocaleString('vi-VN') : 'Chưa rõ thời gian'}</span><StatusBadge tone={j.status === 'FAILED' ? 'error' : j.status === 'ACTIVE' ? 'success' : 'neutral'}>{STATUS[j.status] || j.status}</StatusBadge></summary><div className="space-y-3"><div className="flex flex-wrap items-center justify-between gap-3"><div><StatusBadge tone={j.status === "FAILED" ? "error" : "neutral"}>{STATUS[j.status] || j.status}</StatusBadge><span className="ml-3 text-sm">{j.kind === "CRAWL" ? "Thu thập nguồn" : j.kind === "RECHECK" ? "Kiểm tra lại & OCR" : j.kind === "OCR" ? "Đọc PDF / OCR ảnh" : "Chunk và vector"} · {PHASE[j.details.phase] || "Đang đợi"}</span></div>
         {canResume(j) && <Button disabled={busy || running} onClick={() => action(() => api(`/jobs/${j.id}/resume`, "POST"), "Đã nhận yêu cầu tiếp tục. Nếu đã lưu manifest, hệ thống tiếp tục bước hoàn tất; lần ghi dở dùng mã mới để tránh xung đột.")}>Tiếp tục / chạy lại</Button>}
         {canActivate(j) && <Button disabled={busy || running} onClick={() => action(() => api(`/jobs/${j.id}/activate`, "POST"), "Đã chuyển corpus. Chat dùng dữ liệu mới.")}>Chuyển corpus</Button>}</div>
-        {j.details.recovery_job_id && <p className="break-all text-xs text-slate-500">Đã chuyển sang lần chạy: {j.details.recovery_job_id}</p>}
-        <p className="break-all font-mono text-xs text-slate-500">{j.id}</p><p className="text-sm">Bài mới: {j.details.new_articles ?? "—"} · Trùng: {j.details.duplicates ?? "—"} · Chunk: {j.details.chunks ?? "—"}</p>
+        {j.details.recovery_job_id && <p className="text-xs text-slate-500">Đã chuyển sang lần chạy tiếp theo.</p>}
+        <p className="text-sm">Bài mới: {j.details.new_articles ?? "—"} · Trùng: {j.details.duplicates ?? "—"} · Chunk: {j.details.chunks ?? "—"}</p>
         {j.details.shared_chunk_count > 0 && <p className="text-sm text-blue-700">Dữ liệu tìm kiếm chung: {j.details.shared_chunk_count.toLocaleString("vi-VN")} chunk</p>}
         {j.kind === "OCR" && j.details.total > 0 && <p className="text-sm">Đã đọc {j.details.completed || 0}/{j.details.total} tệp</p>}
         {j.kind === "OCR" && j.details.article_id && <Button variant="secondary" onClick={() => openSource(j.details.article_id)}>Xem bản đã đọc để duyệt</Button>}
@@ -259,16 +259,16 @@ export default function AdminIngestionPage() {
         }}>Ngắt / giải phóng job bị treo</Button>}
         {j.kind !== "RECHECK" && j.details.errors?.length > 0 && <details><summary className="cursor-pointer text-sm text-red-700">{j.details.errors.length} lỗi thu thập / xử lý — xem chi tiết</summary>
           <ul className="space-y-2">{j.details.errors.map((error, index) => <li key={`${error.provider_id || error.article_id || 'listing'}-${index}`}>
-            {(error.provider_id || error.article_id) && <p className="break-all text-xs">Bài nguồn: {error.provider_id || error.article_id}</p>}
+            {error.provider_id && !/^[0-9a-f]{8}-/i.test(String(error.provider_id)) && <p className="break-all text-xs">Bài nguồn: {error.provider_id}</p>}
             <JobError details={error}/></li>)}</ul></details>}
         {pipelineResult(j) && <p className="text-sm text-slate-700">{pipelineResult(j).text}</p>}
-        {j.details.corpus_version_id && <p className="break-all text-xs">Corpus mới: {j.details.corpus_version_id}</p>}
+        {j.details.corpus_version_id && <p className="text-xs text-emerald-700">Đã tạo phiên Corpus mới sẵn sàng phục vụ.</p>}
         {j.status === "ACTIVE" && <div className="flex flex-wrap gap-3"><input aria-label="Câu hỏi tìm thử phiên mới" className="min-w-64 flex-1 rounded border p-2 text-sm" placeholder="Nhập câu hỏi để tìm thử trên phiên mới…" value={question} onChange={e => setQuestion(e.target.value)} />
           <Button disabled={busy || question.trim().length < 3} onClick={() => action(async () => setSearchResult(await api(`/jobs/${j.id}/search`, "POST", { question })), "Đã tìm trên corpus mới.")}>Tìm thử phiên mới</Button></div>}
       </div></details>)}
       {!jobs.length && <EmptyState title="Chưa có lần chạy" />}
     </section>
-    {searchResult && <section hidden={workspaceTab !== "runs"} className="space-y-3 rounded-xl border bg-white p-5"><h2 className="font-semibold">Bằng chứng từ phiên mới</h2><p className="break-all text-xs text-slate-500">Corpus: {searchResult.corpus_version_id}</p>
+    {searchResult && <section hidden={workspaceTab !== "runs"} className="space-y-3 rounded-xl border bg-white p-5"><h2 className="font-semibold">Bằng chứng từ phiên mới</h2>
       {searchResult.items.length ? searchResult.items.map(hit => <article key={hit.chunk_id} className="space-y-2 border-t pt-3"><h3 className="font-medium">{hit.title}</h3><pre className="whitespace-pre-wrap font-sans text-sm">{hit.text}</pre>
         {sourceLink(hit.source_url) && <a href={sourceLink(hit.source_url)} target="_blank" rel="noreferrer" className="text-sm text-blue-700 underline">Bài gốc</a>}</article>) : <p>Không có kết quả phù hợp.</p>}
     </section>}

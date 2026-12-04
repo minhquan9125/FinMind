@@ -67,7 +67,7 @@ function LimitsEditor() {
     </div>
     <div className="space-y-2">{view.history.map((item, index) => <details key={item.id} className="rounded-lg border p-3">
       <summary className="cursor-pointer text-sm">{localTime(item.created_at)} · {index === 0 ? "Đang áp dụng" : "Đã thay thế"} · {Object.keys(item.values).length ? `${Object.keys(item.values).length} giá trị ghi đè` : "Về mặc định"}</summary>
-      <p className="mt-2 break-all text-xs text-slate-500">{item.id} · {item.actor}</p><p className="mt-2 text-sm">{item.reason}</p>
+      <p className="mt-2 break-all text-xs text-slate-500">Người lưu: {item.actor}</p><p className="mt-2 text-sm">{item.reason}</p>
       <pre className="mt-2 overflow-auto whitespace-pre-wrap text-xs">{JSON.stringify(item.values, null, 2)}</pre></details>)}
       {!view.history.length && <p className="text-sm text-slate-500">Chưa có phiên bản ghi đè nào, đang dùng giá trị mặc định.</p>}</div>
   </form>;

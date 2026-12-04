@@ -37,7 +37,7 @@ export default function AdminConfigurationPage() {
     {error && <ErrorState message={error} />}{message && <p role="status" className="rounded-lg bg-green-50 p-4 text-green-800">{message}</p>}
     {!data && !error && <Skeleton rows={6} />}
     {data && form && <>
-      <Card title="Cấu hình đang hoạt động"><p className="break-all text-sm">Phiên bản: {data.version || "Chưa lưu cấu hình"}</p><p className="mt-2 text-xs text-slate-500">Lưu tạo phiên bản mới và áp dụng ngay cho phần thống kê ước tính. Không thay đổi gói thanh toán hay khóa API của nhà cung cấp.</p></Card>
+      <Card title="Cấu hình đang hoạt động"><p className="text-sm font-medium text-emerald-700">{data.version ? "Đang áp dụng cấu hình đã lưu" : "Chưa lưu cấu hình"}</p><p className="mt-2 text-xs text-slate-500">Lưu tạo phiên bản mới và áp dụng ngay cho phần thống kê ước tính. Không thay đổi gói thanh toán hay khóa API của nhà cung cấp.</p></Card>
       <section id="budget"><BudgetUsage data={data} /></section>
       <form onSubmit={save} className="space-y-5 rounded-xl border bg-white p-5">
         <h2 className="font-semibold">Ngưỡng cảnh báo ngân sách</h2>
@@ -61,7 +61,7 @@ export default function AdminConfigurationPage() {
       </form>
       <AdminLimitsPanel />
       <section className="grid items-start gap-5 lg:grid-cols-2">{READONLY_NOTES.map(([title, text]) => <Card key={title} title={title} action={<StatusBadge>Chưa có cấu hình</StatusBadge>}><p className="text-sm text-slate-600">{text}</p></Card>)}</section>
-      <Card title="Lịch sử phiên bản cấu hình"><div className="space-y-3">{data.history.map((version, index) => <details key={version.id} className="rounded-lg border p-3"><summary className="cursor-pointer text-sm">{localTime(version.created_at)} · {index === 0 ? "Đang áp dụng" : "Đã thay thế"} · {version.config.mode} · {money(version.config.limit_usd)}</summary><p className="mt-2 break-all text-xs text-slate-500">{version.id} · {version.actor}</p><p className="mt-2 text-sm">{version.reason}</p><pre className="mt-3 overflow-auto whitespace-pre-wrap text-xs">{JSON.stringify(version.config, null, 2)}</pre></details>)}{!data.history.length && <p className="text-sm text-slate-500">Chưa có phiên bản đã lưu.</p>}</div></Card>
+      <Card title="Lịch sử phiên bản cấu hình"><div className="space-y-3">{data.history.map((version, index) => <details key={version.id} className="rounded-lg border p-3"><summary className="cursor-pointer text-sm">{localTime(version.created_at)} · {index === 0 ? "Đang áp dụng" : "Đã thay thế"} · {version.config.mode} · {money(version.config.limit_usd)}</summary><p className="mt-2 break-all text-xs text-slate-500">Người lưu: {version.actor}</p><p className="mt-2 text-sm">{version.reason}</p><pre className="mt-3 overflow-auto whitespace-pre-wrap text-xs">{JSON.stringify(version.config, null, 2)}</pre></details>)}{!data.history.length && <p className="text-sm text-slate-500">Chưa có phiên bản đã lưu.</p>}</div></Card>
     </>}
   </AdminLayout>;
 }

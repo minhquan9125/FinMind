@@ -78,10 +78,9 @@ function IngestionJobs() {
     {notice && <p role="status" className="text-sm text-slate-700">{notice}</p>}
     <Result loading={state.loading} error={state.error}>{state.jobs?.length
       ? <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white"><table className="w-full text-left text-sm">
-        <thead className="bg-slate-50 text-slate-500"><tr>{["Job", "Loại", "Trạng thái", "Tạo lúc", "Cập nhật", ""].map((x, i) => <th className="p-4 font-medium" key={i}>{x}</th>)}</tr></thead>
+        <thead className="bg-slate-50 text-slate-500"><tr>{["Loại tiến trình", "Trạng thái", "Tạo lúc", "Cập nhật", ""].map((x, i) => <th className="p-4 font-medium" key={i}>{x}</th>)}</tr></thead>
         <tbody>{state.jobs.map(job => <tr key={job.id} className="border-t border-slate-100">
-          <td className="p-4 font-mono text-xs"><Link className="text-blue-700 hover:underline" to={`${ADMIN_LINKS.ingestion}?workspace=runs`}>{job.id}</Link></td>
-          <td className="p-4">{KIND_LABELS[job.kind] || job.kind}</td>
+          <td className="p-4 font-medium"><Link className="text-blue-700 hover:underline" to={`${ADMIN_LINKS.ingestion}?workspace=runs`}>{KIND_LABELS[job.kind] || job.kind}</Link></td>
           <td className="p-4"><StatusBadge tone={job.status === "FAILED" ? "error" : ["QUEUED", "RUNNING", "PARTIAL"].includes(job.status) ? "warning" : "neutral"}>{STATE_LABELS[job.status] || job.status}</StatusBadge>
             <JobError details={job.details}/></td>
           <td className="whitespace-nowrap p-4">{localTime(job.created_at)}</td><td className="whitespace-nowrap p-4">{localTime(job.updated_at)}</td>
@@ -106,8 +105,8 @@ function LaunchForm({ onLaunched }) {
         if (!parsed.ok) { setMessage(parsed.error); return; }
         body[kind] = parsed.value;
       }
-      const { job_id } = await jobsApi.launch(body);
-      setMessage(`Đã bắt đầu ${job_id}.`);
+      await jobsApi.launch(body);
+      setMessage("Đã bắt đầu chạy tiến trình mới.");
       form.reset(); setFiles({});
       onLaunched();
     } catch (error) { setMessage(launchErrorMessage(error.code, error.status)); }
@@ -147,9 +146,9 @@ function JobsList() {
     <Result loading={loading} error={error}>
       {data?.items.length ? <>
         <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white"><table className="w-full text-left text-sm">
-          <thead className="bg-slate-50 text-slate-500"><tr>{["Job", "Loại", "Đầu vào", "Cần theo dõi", "Trạng thái", "Báo cáo lúc"].map(x => <th className="p-4 font-medium" key={x}>{x}</th>)}</tr></thead>
-          <tbody>{data.items.map(item => <tr key={item.job_id} className="border-t border-slate-100">
-            <td className="p-4">{jobStatusView(item).linkable ? <Link className="font-medium text-blue-700 hover:underline" to={`${ADMIN_LINKS.jobs}/${encodeURIComponent(item.job_id)}`}>{item.job_id}</Link> : <span className="font-medium text-slate-700">{item.job_id}</span>}</td>
+          <thead className="bg-slate-50 text-slate-500"><tr>{["Lần chạy", "Loại", "Đầu vào", "Cần theo dõi", "Trạng thái", "Báo cáo lúc"].map(x => <th className="p-4 font-medium" key={x}>{x}</th>)}</tr></thead>
+          <tbody>{data.items.map((item, idx) => <tr key={item.job_id} className="border-t border-slate-100">
+            <td className="p-4">{jobStatusView(item).linkable ? <Link className="font-medium text-blue-700 hover:underline" to={`${ADMIN_LINKS.jobs}/${encodeURIComponent(item.job_id)}`}>Báo cáo #{offset + idx + 1} →</Link> : <span className="font-medium text-slate-700">Báo cáo #{offset + idx + 1}</span>}</td>
             <td className="p-4">{item.mode ? <StatusBadge tone={item.mode === "fixture" ? "warning" : "neutral"}>{item.mode === "fixture" ? "Fixture" : "Toàn manifest"}</StatusBadge> : "—"}</td>
             <td className="p-4">{item.total_articles ?? "—"}</td>
             <td className="p-4">{item.counts ? Object.entries(item.counts).filter(([key]) => key !== "NO_CANDIDATE").reduce((sum, [, n]) => sum + n, 0) : "—"}</td>
@@ -168,19 +167,19 @@ function JobDetail({ id }) {
   const { data, loading, error, reload } = useReport(id, offset);
   return <>
     <Link to={ADMIN_LINKS.jobs} className="text-sm text-blue-700 hover:underline">← Danh sách job</Link>
-    <div className="flex items-center justify-between gap-4"><h1 className="break-all text-2xl font-semibold text-slate-900">{id}</h1><Button onClick={reload} disabled={loading}>Làm mới</Button></div>
+    <div className="flex items-center justify-between gap-4"><h1 className="text-2xl font-semibold text-slate-900">Chi tiết báo cáo xử lý tin tức</h1><Button onClick={reload} disabled={loading}>Làm mới</Button></div>
     <Result loading={loading} error={error}>{data && <>
       <div className="rounded-xl border border-slate-200 bg-white p-5 text-sm">
         <div className="flex flex-wrap gap-3"><StatusBadge tone={data.mode === "fixture" ? "warning" : "neutral"}>{data.mode === "fixture" ? "Dữ liệu fixture" : "Toàn manifest"}</StatusBadge>
           <span>Chưa nghiệm thu</span><span>· {CHECKS[data.database_reconciliation]}</span></div>
-        <dl className="mt-4 grid gap-3 text-slate-600"><div><dt className="font-medium">Corpus</dt><dd className="break-all font-mono">{data.corpus_version_id}</dd></div>
+        <dl className="mt-4 grid gap-3 text-slate-600"><div><dt className="font-medium">Kho dữ liệu</dt><dd>{data.corpus_version_id ? "Đã liên kết phiên Corpus" : "Chưa liên kết"}</dd></div>
           <div><dt className="font-medium">Báo cáo cập nhật</dt><dd>{formatDate(data.reported_at)} (giờ Việt Nam)</dd></div></dl>
       </div>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">{Object.entries(LABELS).map(([status, label]) => <div key={status} className="rounded-xl border bg-white p-4"><p className="text-sm text-slate-500">{label}</p><p className="mt-2 text-2xl font-semibold text-slate-900">{data.counts[status]}</p></div>)}</div>
       <section className="space-y-4"><h2 className="text-lg font-semibold text-slate-900">Các bài cần theo dõi</h2>
         <p className="text-sm text-slate-500">“Cần kiểm tra” là hàng đợi cục bộ của runner. Trang này chưa ghi quyết định duyệt hoặc quarantine vào DB.</p>
-        {data.items.length ? <><div className="overflow-x-auto rounded-xl border bg-white"><table className="w-full text-left text-sm"><thead className="bg-slate-50"><tr><th className="p-4">Article ID</th><th className="p-4">Trạng thái</th><th className="p-4">Mã lý do</th></tr></thead>
-          <tbody>{data.items.map(item => <tr key={item.article_id} className="border-t"><td className="break-all p-4 font-mono">{item.article_id}</td><td className="p-4">{LABELS[item.status]}</td><td className="p-4">{item.reason || "—"}</td></tr>)}</tbody></table></div>
+        {data.items.length ? <><div className="overflow-x-auto rounded-xl border bg-white"><table className="w-full text-left text-sm"><thead className="bg-slate-50"><tr><th className="p-4">Thứ tự</th><th className="p-4">Trạng thái</th><th className="p-4">Mã lý do</th></tr></thead>
+          <tbody>{data.items.map((item, idx) => <tr key={item.article_id} className="border-t"><td className="p-4 font-medium">Bài #{offset + idx + 1}</td><td className="p-4">{LABELS[item.status]}</td><td className="p-4">{item.reason || "—"}</td></tr>)}</tbody></table></div>
           <Pager offset={offset} limit={50} total={data.total_issues} onChange={setOffset} /></> : <EmptyState title="Không có bài trong danh sách cần theo dõi" description="Các bài chưa tìm thấy ứng viên được đếm riêng; kết quả này chưa xác nhận chất lượng trích xuất." />}
       </section>
     </>}</Result>

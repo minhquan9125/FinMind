@@ -49,7 +49,8 @@ test('actions follow the real state of the corpus', async () => {
   assert.deepEqual(availableActions({ ...base, servable: false }).map(a => a.id), ['archive']);
   assert.deepEqual(availableActions({ ...base, status: 'ARCHIVED', servable: false }).map(a => a.id), ['restore']);
   assert.deepEqual(availableActions(null), []);
-  assert.match(availableActions(base)[0].confirm, /a530bc8a/);
+  assert.doesNotMatch(availableActions(base)[0].confirm, /a530bc8a/);
+  assert.match(availableActions(base)[0].confirm, /phiên dữ liệu đã chọn/);
 });
 
 test('error and success messages are readable', async () => {
@@ -59,6 +60,7 @@ test('error and success messages are readable', async () => {
   assert.equal(actionErrorMessage(undefined, 500), 'Thao tác không thành công.');
   assert.match(actionSuccessMessage('serve', { corpus_version_id: 'abcdefgh-1', warmed: false }), /chậm hơn/);
   assert.doesNotMatch(actionSuccessMessage('serve', { corpus_version_id: 'abcdefgh-1', warmed: true }), /chậm hơn/);
-  assert.match(actionSuccessMessage('archive', { corpus_version_id: 'abcdefgh-1' }), /Đã lưu trữ phiên abcdefgh/);
+  assert.doesNotMatch(actionSuccessMessage('archive', { corpus_version_id: 'abcdefgh-1' }), /abcdefgh/);
+  assert.match(actionSuccessMessage('archive', { corpus_version_id: 'abcdefgh-1' }), /Đã lưu trữ phiên dữ liệu/);
   assert.match(actionSuccessMessage('restore', { corpus_version_id: 'abcdefgh-1' }), /Đã khôi phục/);
 });

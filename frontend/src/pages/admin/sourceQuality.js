@@ -15,7 +15,11 @@ export function replacementArticleId(detail) {
   return [...(detail?.reviews || [])].reverse().map(r => r.note?.match(pattern)?.[1]).find(Boolean) || null;
 }
 export function reviewNote(note = "") {
-  if (!/^source-quality-v\d+: /.test(note)) return note;
-  return note.replace(/^source-quality-v\d+: /, "Tự động: ").split(",").map(part =>
+  const cleaned = String(note || "").replace(
+    /^Đã thay bằng bản trích xuất cần duyệt:\s*[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+    "Đã thay bằng bản trích xuất cần duyệt"
+  );
+  if (!/^source-quality-v\d+: /.test(cleaned)) return cleaned;
+  return cleaned.replace(/^source-quality-v\d+: /, "Tự động: ").split(",").map(part =>
     part.startsWith("Tự động: ") ? "Tự động: " + qualityLabel(part.slice(9)) : qualityLabel(part)).join("; ");
 }

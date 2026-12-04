@@ -461,9 +461,8 @@ def build_index_failure_email(
         else _extract_error_summary(details)
     )
     code = redact(reason_code or details.get("error") or "CORPUS_UPDATE_FAILED", 120)
-    short_id = str(job_id)[:8] if job_id else "thủ công"
 
-    subject = f"[CẢNH BÁO] FinMind · Không thể đưa tin tức mới lên Corpus ({short_id})"
+    subject = "[CẢNH BÁO] FinMind · Không thể đưa tin tức mới lên Corpus"
     headline = "Cảnh báo: Đưa tin tức mới lên Corpus thất bại"
     lead = (
         "Hệ thống FinMind gặp sự cố khi lập chỉ mục hoặc kích hoạt phiên bản Corpus mới. "
@@ -473,7 +472,6 @@ def build_index_failure_email(
     rows = [
         ("Thời gian (VN)", timestamp_str),
         ("Người thực hiện / Nguồn kích hoạt", _format_actor(resolved_actor)),
-        ("Mã tiến trình (Job ID)", str(job_id or "Chưa khởi tạo job")),
         ("Giai đoạn gặp sự cố", str(resolved_phase)),
         ("Số bài viết liên quan", str(resolved_count)),
         ("Mã lỗi", code),
@@ -618,19 +616,16 @@ def build_crawl_outcome_email(
             if pipeline.get("stage") == "INDEX":
                 idx_status = str(pipeline.get("index_status") or (index_job_record or {}).get("status") or "UNKNOWN")
                 auto_activate = bool(pipeline.get("auto_activate"))
-                corpus_ver = index_details.get("corpus_version_id")
                 indexed_articles = int(pipeline.get("articles", 0) or 0)
                 idx_err = _extract_error_summary(index_details)
 
                 if auto_activate and idx_status == "ACTIVE":
-                    ver_label = f" (Corpus ID: {corpus_ver})" if corpus_ver else ""
                     corpus_status_text = (
-                        f"ĐÃ KÍCH HOẠT LÊN CORPUS — {indexed_articles} bài viết đã được lập chỉ mục và phục vụ Chat{ver_label}"
+                        f"ĐÃ KÍCH HOẠT LÊN CORPUS — {indexed_articles} bài viết đã được lập chỉ mục và phục vụ Chat"
                     )
                 elif not auto_activate and idx_status in ("INDEXED", "ACTIVE"):
-                    ver_label = f" (Corpus dự thảo: {corpus_ver})" if corpus_ver else ""
                     corpus_status_text = (
-                        f"ĐÃ LẬP CHỈ MỤC CSDL ({idx_status}) — {indexed_articles} bài viết sẵn sàng, chờ kích hoạt Corpus{ver_label}"
+                        f"ĐÃ LẬP CHỈ MỤC CSDL ({idx_status}) — {indexed_articles} bài viết sẵn sàng, chờ kích hoạt Corpus"
                     )
                 else:
                     is_alert = True
@@ -680,7 +675,6 @@ def build_crawl_outcome_email(
 
     timestamp_str = _format_vn_timestamp(job.get("updated_at") or job.get("created_at"))
     actor_str = _format_actor(job.get("actor"), job.get("daily_key"))
-    short_id = str(crawl_job_id)[:8]
 
     if auto_review_ran:
         review_summary = f"Đã duyệt: {approved_count} · Tạm giữ (Quarantined): {quarantined_count}"
@@ -690,14 +684,14 @@ def build_crawl_outcome_email(
         review_summary += f" · Trích xuất OCR/PDF (chờ duyệt): {extracted}"
 
     if is_alert:
-        subject = f"[CẢNH BÁO] FinMind · Sự cố cào tin / cập nhật Corpus ({provider} · {short_id})"
+        subject = f"[CẢNH BÁO] FinMind · Sự cố cào tin / cập nhật Corpus ({provider})"
         headline = "Cảnh báo cào tin tức hoặc cập nhật Corpus không thành công"
         lead = (
             f"Hệ thống ghi nhận sự cố trong phiên cào tin {provider} hoặc không thể đưa tin tức mới lên Corpus. "
             "Vui lòng xem chi tiết bên dưới để xử lý kịp thời."
         )
     else:
-        subject = f"[FinMind] Hoàn tất cào tin {provider} ({new_articles} bài mới · {short_id})"
+        subject = f"[FinMind] Hoàn tất cào tin {provider} ({new_articles} bài mới)"
         headline = f"Báo cáo hoàn tất cào tin tức {provider}"
         lead = (
             f"Phiên cào tin tức từ nguồn {provider} đã hoàn tất ổn định. "
@@ -709,7 +703,7 @@ def build_crawl_outcome_email(
         ("Nguồn kích hoạt", actor_str),
         ("Nhà cung cấp nguồn", provider),
         ("Phạm vi thu thập", scope_desc),
-        ("Mã tiến trình (Job ID)", f"{crawl_job_id} ({crawl_status})"),
+        ("Trạng thái tiến trình", crawl_status),
         ("Bài viết thu thập / Mới / Trùng", f"{fetched} thu thập · {new_articles} bài mới · {duplicates} trùng lặp"),
         ("Kết quả kiểm duyệt chất lượng", review_summary),
         ("Trạng thái Corpus", corpus_status_text),

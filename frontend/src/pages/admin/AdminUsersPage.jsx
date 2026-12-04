@@ -136,7 +136,6 @@ export default function AdminUsersPage() {
                 {(selected.roles || []).includes("ADMINISTRATOR") && <span className="inline-flex items-center rounded-full border border-amber-300 bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-900">Quản trị viên</span>}
               </div>
               <div className="break-all">Email: {selected.email}</div>
-              <div className="break-all text-xs text-slate-500">{selected.user_id}</div>
               <div>Ngày tạo: {localTime(selected.created_at)}</div>
               <div>Đăng nhập gần nhất: {localTime(selected.last_login_at)}</div>
             </dl>

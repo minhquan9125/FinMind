@@ -219,7 +219,9 @@ def test_successful_pipeline_crawl_and_corpus_activation_notifies_all_admins_onc
         assert "2 thu thập" in body
         assert "Đã duyệt: 2" in body
         assert "ĐÃ KÍCH HOẠT LÊN CORPUS" in body
-        assert CORPUS_ID in body
+        assert CORPUS_ID not in body
+        assert str(crawl_id) not in body
+        assert "Job ID" not in body
 
 
 def test_crawl_failure_sends_sanitized_alert_email_to_admins(tmp_path, monkeypatch):
