@@ -3,8 +3,11 @@
 Metadata schema 1.0.0 is independent of extraction contract and graph UUID.
 Does not promote AI source verification to human APPROVED or publish Neo4j.
 """
-import hashlib,json,uuid
+import hashlib,json,re,uuid
 from datetime import datetime,timezone
+
+_ALLOWED_TABLES = frozenset({'versions', 'entities', 'assertions'})
+_IDENT_RE = re.compile(r'^[a-z_][a-z0-9_]{0,62}$')
 
 def digest(value):
  return hashlib.sha256(json.dumps(value,ensure_ascii=False,sort_keys=True,separators=(',',':'),allow_nan=False).encode()).hexdigest()
@@ -15,8 +18,11 @@ class GraphMetadataRepository:
  def __init__(self,connection): self.c=connection
 
  async def _immutable_insert(self,table,key,payload):
-  # Tables and identifiers are internal constants; values are always bound.
+  # Tables and identifiers are internal constants; assert whitelist before interpolation.
+  if table not in _ALLOWED_TABLES: raise ValueError(f'Disallowed metadata table: {table}')
   columns=list(payload)
+  if not columns or any(not _IDENT_RE.fullmatch(str(col)) for col in (*columns, *key)):
+   raise ValueError('Disallowed SQL identifier')
   values=[json.dumps(v,ensure_ascii=False) if isinstance(v,(dict,list)) else v for v in payload.values()]
   placeholders=[f'${i+1}::jsonb' if isinstance(v,(dict,list)) else f'${i+1}' for i,v in enumerate(payload.values())]
   await self.c.execute(f"INSERT INTO graph_metadata.{table} ({','.join(columns)}) VALUES({','.join(placeholders)}) ON CONFLICT DO NOTHING",*values)

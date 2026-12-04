@@ -20,6 +20,11 @@ def verify_password(password: str, stored_hash: str) -> bool:
     return password_hasher.verify(password, stored_hash)
 
 
+JWT_ISSUER = "finmind-api"
+ACCESS_AUDIENCE = "finmind-web"
+RESET_AUDIENCE = "finmind-password-reset"
+
+
 def create_access_token(
     user_id: UUID,
     settings: Settings,
@@ -30,6 +35,8 @@ def create_access_token(
     payload = {
         "sub": str(user_id),
         "type": "access",
+        "iss": JWT_ISSUER,
+        "aud": ACCESS_AUDIENCE,
         "roles": ["RESEARCHER"] if roles is None else roles,
         "iat": now,
         "exp": now + timedelta(minutes=settings.access_token_minutes),
@@ -48,10 +55,14 @@ def read_access_token_claims(token: str, settings: Settings) -> dict:
         token,
         settings.jwt_secret_key.get_secret_value(),
         algorithms=["HS256"],
-        options={"require": ["sub", "iat", "exp"]},
+        options={"require": ["sub", "iat", "exp"], "verify_aud": False},
     )
     if payload.get("type") != "access":
         raise jwt.InvalidTokenError("Wrong token type")
+    if "iss" in payload and payload["iss"] != JWT_ISSUER:
+        raise jwt.InvalidTokenError("Invalid token issuer")
+    if "aud" in payload and payload["aud"] != ACCESS_AUDIENCE:
+        raise jwt.InvalidTokenError("Invalid token audience")
     try:
         UUID(payload["sub"])
     except (ValueError, TypeError) as exc:
@@ -92,6 +103,8 @@ def create_password_reset_token(
         {
             "sub": str(user_id),
             "type": "password_reset",
+            "iss": JWT_ISSUER,
+            "aud": RESET_AUDIENCE,
             "pwd_ver": password_hash_version(password_hash),
             "iat": now,
             "exp": now + timedelta(minutes=15),
@@ -106,10 +119,14 @@ def read_password_reset_token(token: str, settings: Settings) -> tuple[UUID, str
         token,
         settings.jwt_secret_key.get_secret_value(),
         algorithms=["HS256"],
-        options={"require": ["sub", "type", "pwd_ver", "iat", "exp"]},
+        options={"require": ["sub", "type", "pwd_ver", "iat", "exp"], "verify_aud": False},
     )
     if payload["type"] != "password_reset":
         raise jwt.InvalidTokenError("Wrong token type")
+    if "iss" in payload and payload["iss"] != JWT_ISSUER:
+        raise jwt.InvalidTokenError("Invalid token issuer")
+    if "aud" in payload and payload["aud"] != RESET_AUDIENCE:
+        raise jwt.InvalidTokenError("Invalid token audience")
 
     try:
         return UUID(payload["sub"]), payload["pwd_ver"]

@@ -161,16 +161,22 @@ app.include_router(companies.router)
 
 @app.get("/")
 async def root() -> dict:
-    return {"message": "FinMind Backend API is running successfully!", "docs": "/docs", "health": "/api/health"}
+    return {"message": "FinMind Backend API is running successfully!", "health": "/api/health"}
+
+
+def _public_warmup_state(value: object) -> dict:
+    if isinstance(value, dict):
+        return {"status": str(value.get("status", "not_started"))}
+    return {"status": "not_started"}
 
 
 @app.get("/api/health")
 async def health() -> dict:
     return {
         "status": "ok",
-        "research_warmup": getattr(app.state, 'research_warmup', {'status': 'not_started'}),
-        "router_warmup": getattr(app.state, 'router_warmup', {'status': 'not_started'}),
-        "intent_warmup": getattr(app.state, 'intent_warmup', {'status': 'not_started'}),
+        "research_warmup": _public_warmup_state(getattr(app.state, 'research_warmup', None)),
+        "router_warmup": _public_warmup_state(getattr(app.state, 'router_warmup', None)),
+        "intent_warmup": _public_warmup_state(getattr(app.state, 'intent_warmup', None)),
     }
 
 
