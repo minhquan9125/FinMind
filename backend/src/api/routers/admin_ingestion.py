@@ -131,7 +131,7 @@ class ModelRate(BaseModel):
 class BudgetConfig(BaseModel):
     model_config=ConfigDict(extra='forbid')
     mode: Literal['unconfigured','free','paid']
-    period: Literal['day','month']
+    period: Literal['day','week','month']
     limit_usd: Decimal=Field(gt=0,le=1000000,max_digits=14,decimal_places=6,allow_inf_nan=False)
     warn_at: int=Field(ge=1,le=100)
     rates: list[ModelRate]=Field(default_factory=list,max_length=30)
@@ -637,6 +637,11 @@ async def evaluation_run(run_id: uuid.UUID):
     return run
 
 
+class EvaluationSecondReview(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    adjudication: dict = Field(default_factory=dict)
+
+
 @router.post('/evaluation/runs/{run_id}/interrupt')
 async def interrupt_evaluation(run_id: uuid.UUID, principal=Depends(eval_access)):
     from ...documents.evaluation_runner import EvaluationStore
@@ -646,6 +651,19 @@ async def interrupt_evaluation(run_id: uuid.UUID, principal=Depends(eval_access)
     except ValueError as exc:
         raise HTTPException(404 if str(exc) == 'EVALUATION_NOT_FOUND' else 409, detail=str(exc)) from None
     return {'run_id': str(run_id), 'status': 'INTERRUPTED'}
+
+
+@router.post('/evaluation/runs/{run_id}/second-review')
+async def second_review_evaluation(run_id: uuid.UUID, payload: EvaluationSecondReview, principal=Depends(eval_access)):
+    from ...documents.evaluation_runner import EvaluationStore
+    store = EvaluationStore(get_settings().admin_ingestion_directory)
+    try:
+        updated = await run_in_threadpool(
+            lambda: store.assign_second_reviewer(str(run_id), str(principal.user_id), payload.adjudication)
+        )
+    except ValueError as exc:
+        raise HTTPException(404 if str(exc) == 'EVALUATION_NOT_FOUND' else 409, detail=str(exc)) from None
+    return updated
 
 
 @router.post('/pipeline', status_code=202)

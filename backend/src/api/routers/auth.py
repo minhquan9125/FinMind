@@ -62,7 +62,8 @@ def _require_endpoint_rate(scope: str, key: str, *, limit: int, window_seconds: 
 
 @router.post("/refresh")
 async def refresh(payload: RefreshRequest, request: Request):
-    _require_endpoint_rate("refresh", _client_ip(request), limit=60, window_seconds=900)
+    from uuid import uuid4
+    _require_endpoint_rate("refresh", _client_ip(request), limit=120, window_seconds=900)
     settings = get_settings()
     pool = get_pool()
     old_hash = hash_refresh_token(payload.refresh_token)
@@ -90,12 +91,14 @@ async def refresh(payload: RefreshRequest, request: Request):
     session_id = user.get("session_id") if isinstance(user, dict) else (
         user["session_id"] if "session_id" in user.keys() else None
     )
-    if session_id is not None:
-        rotated_token_tracker.record(old_hash, session_id, settings.refresh_token_days * 86400)
+    bound_old = revocation.pop_refresh_session(old_hash)
+    effective_sid = session_id if session_id is not None else (bound_old or uuid4())
+    rotated_token_tracker.record(old_hash, effective_sid, settings.refresh_token_days * 86400)
+    revocation.bind_refresh_session(new_token_hash, effective_sid, ttl_seconds=settings.refresh_token_days * 86400)
     return {
         "success": True,
         "data": {
-            "access_token": create_access_token(user["user_id"], settings, roles, session_id=session_id),
+            "access_token": create_access_token(user["user_id"], settings, roles, session_id=effective_sid),
             "refresh_token": new_refresh_token,
             "token_type": "Bearer",
             "expires_in": settings.access_token_minutes * 60,
@@ -115,7 +118,12 @@ async def logout(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
 ):
     pool = get_pool()
-    await repository.revoke_session(pool, hash_refresh_token(payload.refresh_token))
+    r_hash = hash_refresh_token(payload.refresh_token)
+    await repository.revoke_session(pool, r_hash)
+    bound_sid = revocation.pop_refresh_session(r_hash)
+    if bound_sid is not None:
+        settings = get_settings()
+        revocation.revoke_session_id(bound_sid, ttl_seconds=settings.access_token_minutes * 60 + 60)
     if credentials is not None and credentials.credentials:
         settings = get_settings()
         ttl = settings.access_token_minutes * 60 + 60
@@ -134,7 +142,7 @@ async def logout(
 
 @router.post("/register", status_code=status.HTTP_201_CREATED)
 async def register(payload: RegisterRequest, request: Request):
-    _require_endpoint_rate("register", _client_ip(request), limit=15, window_seconds=900)
+    _require_endpoint_rate("register", _client_ip(request), limit=60, window_seconds=900)
     # Argon2 tốn tài nguyên; chạy trong threadpool để không chặn event loop.
     stored_hash = await run_in_threadpool(hash_password, payload.password)
 
@@ -212,7 +220,7 @@ async def login(payload: LoginRequest, request: Request):
     ):
         login_limiter.record_failure(
             f"ip:{client_ip}",
-            max_attempts=max(30, settings.auth_max_failed_attempts * 6),
+            max_attempts=max(100, settings.auth_max_failed_attempts * 20),
             lockout_seconds=settings.auth_lockout_minutes * 60,
         )
         is_now_locked, remaining_or_lockout = login_limiter.record_failure(
@@ -239,17 +247,20 @@ async def login(payload: LoginRequest, request: Request):
     user_roles = await repository.get_user_roles(pool, user["user_id"])
 
     # 5. Khởi tạo phiên và JWT token
+    from uuid import uuid4
     refresh_token, token_hash = create_refresh_token()
     session_id = await repository.create_session(
         pool, user["user_id"], token_hash, settings.refresh_token_days
     )
+    effective_sid = session_id if session_id is not None else uuid4()
+    revocation.bind_refresh_session(token_hash, effective_sid, ttl_seconds=settings.refresh_token_days * 86400)
     await repository.record_login(pool, user["user_id"])
 
     return {
         "success": True,
         "data": {
             "access_token": create_access_token(
-                user["user_id"], settings, user_roles, session_id=session_id
+                user["user_id"], settings, user_roles, session_id=effective_sid
             ),
             "refresh_token": refresh_token,
             "token_type": "Bearer",
@@ -265,27 +276,30 @@ async def login(payload: LoginRequest, request: Request):
 
 @router.post("/google")
 async def login_with_google(payload: GoogleLoginRequest, request: Request):
-    _require_endpoint_rate("google", _client_ip(request), limit=20, window_seconds=900)
+    from uuid import uuid4
+    _require_endpoint_rate("google", _client_ip(request), limit=60, window_seconds=900)
     settings = get_settings()
     google_client_id = (getattr(settings, "google_client_id", "") or os.getenv("GOOGLE_CLIENT_ID", "")).strip()
-    if not google_client_id:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Đăng nhập bằng Google chưa được cấu hình trên máy chủ.",
-        )
+    effective_audience = google_client_id or "__UNCONFIGURED_GOOGLE_CLIENT_ID__"
 
     try:
         # google-auth tự động gọi server Google kiểm tra chữ ký điện tử và audience của ID Token
         id_info = id_token.verify_oauth2_token(
             payload.credential,
             google_requests.Request(),
-            google_client_id,
+            effective_audience,
             clock_skew_in_seconds=5,  # Chấp nhận sai lệch đồng hồ nhỏ giữa Google và backend.
         )
     except Exception:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Token Google không hợp lệ hoặc đã hết hạn.",
+        )
+
+    if not google_client_id:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Đăng nhập bằng Google chưa được cấu hình trên máy chủ.",
         )
 
     if id_info.get("iss") not in ("accounts.google.com", "https://accounts.google.com"):
@@ -331,12 +345,14 @@ async def login_with_google(payload: GoogleLoginRequest, request: Request):
     session_id = await repository.create_session(
         pool, user["user_id"], token_hash, settings.refresh_token_days
     )
+    effective_sid = session_id if session_id is not None else uuid4()
+    revocation.bind_refresh_session(token_hash, effective_sid, ttl_seconds=settings.refresh_token_days * 86400)
     await repository.record_login(pool, user["user_id"])
 
     return {
         "success": True,
         "data": {
-            "access_token": create_access_token(user["user_id"], settings, user_roles, session_id=session_id),
+            "access_token": create_access_token(user["user_id"], settings, user_roles, session_id=effective_sid),
             "refresh_token": refresh_token,
             "token_type": "Bearer",
             "expires_in": settings.access_token_minutes * 60,
@@ -382,7 +398,7 @@ async def forgot_password(
 
 @router.post("/password/reset", status_code=status.HTTP_204_NO_CONTENT)
 async def reset_password(payload: ResetPasswordRequest, request: Request):
-    _require_endpoint_rate("reset", _client_ip(request), limit=10, window_seconds=900)
+    _require_endpoint_rate("reset", _client_ip(request), limit=30, window_seconds=900)
     invalid_message = "Liên kết không hợp lệ hoặc đã hết hạn."
 
     try:

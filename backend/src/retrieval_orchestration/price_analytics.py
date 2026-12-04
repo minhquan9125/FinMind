@@ -189,7 +189,13 @@ def parse(question, symbols, today):
     fields = [name for name, pattern in _FIELDS if pattern.search(text)]
     period = None
     last_bars = _LAST_BARS.search(text)
-    if len(days) >= 2 and re.search(r'\btu\b', text) and not re.search(r'\bso (?:voi|sanh)\b|\bgiua\b', text):
+    is_comparison = bool(re.search(r'\bso (?:voi|sanh)\b|\bgiua\b', text))
+    if len(days) >= 2 and not is_comparison and re.search(r'\b(?:tu|den|toi)\b', text):
+        if days[0] > days[-1]:
+            raise PriceQuestionError(
+                f'Khoảng thời gian không hợp lệ: ngày bắt đầu ({_day(days[0])}) lớn hơn ngày kết thúc ({_day(days[-1])}).'
+            )
+    if len(days) >= 2 and re.search(r'\btu\b', text) and not is_comparison:
         period = (min(days), max(days) + timedelta(days=1), f'từ {min(days):%d/%m/%Y} đến {max(days):%d/%m/%Y}')
         days = []
     elif not days:
@@ -225,22 +231,34 @@ def _day(value):
 
 
 def _value(bar, field):
-    return bar['high'] - bar['low'] if field == 'range' else bar[field]
+    if field == 'range':
+        hi, lo = bar.get('high'), bar.get('low')
+        return None if hi is None or lo is None else Decimal(str(hi)) - Decimal(str(lo))
+    raw = bar.get(field)
+    return None if raw is None else Decimal(str(raw))
 
 
 def _show(field, value):
+    if value is None:
+        return 'chưa có dữ liệu'
     return f'{_num(value, 0)} cổ phiếu' if field == 'volume' else f'{_num(value)} nghìn đồng'
 
 
 def _percent(first, last):
     # Volume columns are integers; converting before division avoids a float
     # multiplied by Decimal and keeps percentage arithmetic exact.
+    if first is None or last is None:
+        return None
     if not isinstance(first, Decimal) or not isinstance(last, Decimal):
         first, last = Decimal(str(first)), Decimal(str(last))
-    return (last - first) / first * Decimal(100) if first else None
+    return (last - first) / first * Decimal(100) if first > 0 else None
 
 
 def _movement(first, last, field):
+    if first is None or last is None:
+        return 'thiếu dữ liệu giá nên không thể tính biến động'
+    if first <= 0:
+        return 'mốc giá đầu bằng 0 nên không thể tính tỷ lệ biến động'
     diff = last - first
     word = 'tăng' if diff > 0 else 'giảm' if diff < 0 else 'không đổi'
     if diff == 0:
@@ -416,14 +434,19 @@ class PriceAnalytics:
         sentences = []
         for op in [o for o in spec['ops'] if o in ('max', 'min')]:
             for field in _stat_field(spec['fields'], op):
-                pick = (max if op == 'max' else min)(bars, key=lambda b: (_value(b, field), -b['date'].toordinal()))
+                valid_bars = [b for b in bars if _value(b, field) is not None]
+                if not valid_bars:
+                    continue
+                pick = (max if op == 'max' else min)(valid_bars, key=lambda b: (_value(b, field), -b['date'].toordinal()))
                 sentences.append(f'{_extreme_label(field, op == "max")} của {symbol} {label} là '
                                  f'{_show(field, _value(pick, field))}, vào ngày {_day(pick["date"])}.')
         for op in [o for o in spec['ops'] if o in ('avg', 'sum')]:
             for field in _stat_field(spec['fields'], op):
                 if field == 'range' and op == 'sum':
                     continue
-                values = [_value(b, field) for b in bars]
+                values = [v for b in bars if (v := _value(b, field)) is not None]
+                if not values:
+                    continue
                 total = sum(values, Decimal(0))
                 if op == 'avg':
                     unit = 'cổ phiếu/phiên' if field == 'volume' else 'nghìn đồng'
@@ -434,11 +457,19 @@ class PriceAnalytics:
         if 'count' in spec['ops']:
             sentences.append(f'{symbol} có {len(bars)} phiên giao dịch {label}.')
         if 'change' in spec['ops'] and not sentences:
+            if len(bars) < 2:
+                return (f'!Khoảng thời gian {label} của {symbol} chỉ có {len(bars)} phiên giao dịch '
+                        f'nên không đủ dữ liệu và không thể tính biến động giữa hai mốc.')
             first, last = bars[0], bars[-1]
             field = (_stat_field(spec['fields'], 'change')[0])
-            sentences.append(f'{FIELD_NAME[field].capitalize()} của {symbol} {label}: từ {_show(field, _value(first, field))} '
-                             f'({_day(first["date"])}) đến {_show(field, _value(last, field))} ({_day(last["date"])}), '
-                             f'{_movement(_value(first, field), _value(last, field), field)}.')
+            v_first, v_last = _value(first, field), _value(last, field)
+            if v_first is None or v_last is None or v_first <= 0:
+                return (f'!{FIELD_NAME[field].capitalize()} của {symbol} {label}: mốc đầu ({_day(first["date"])}) '
+                        f'là {_show(field, v_first)}, mốc cuối ({_day(last["date"])}) là {_show(field, v_last)} — '
+                        f'chưa đủ dữ liệu hợp lệ (mốc đầu thiếu hoặc bằng 0) nên không thể tính tỷ lệ biến động.')
+            sentences.append(f'{FIELD_NAME[field].capitalize()} của {symbol} {label}: từ {_show(field, v_first)} '
+                             f'({_day(first["date"])}) đến {_show(field, v_last)} ({_day(last["date"])}), '
+                             f'{_movement(v_first, v_last, field)}.')
         if not sentences:
             return f'!Chưa hiểu phép tính cần làm với giá của {symbol}; hãy nêu rõ cao nhất, thấp nhất, trung bình hoặc so sánh.'
         return ' '.join(sentences) + f' (Tính trên {cover}.)'
@@ -464,6 +495,9 @@ class PriceAnalytics:
             return '!' + ' '.join(notes)
         wanted = set(spec['fields'])
         if len(found) == 1:
+            if len(spec['days']) >= 2 and 'change' in spec['ops']:
+                prefix = (' '.join(notes) + ' ') if notes else ''
+                return f'!{prefix}Chỉ có 1 phiên giao dịch của {symbol} nên không đủ dữ liệu và không thể tính biến động giữa hai mốc.'
             # On one day "cao nhất / thấp nhất" name that day's high and low.
             wanted = wanted | ({'high'} if spec['high_word'] else set()) | ({'low'} if spec['low_word'] else set())
             fields = [f for f in DAY_ORDER if f in wanted] or [f for f in DAY_ORDER if f != 'range']
@@ -474,10 +508,15 @@ class PriceAnalytics:
             fields = [f for f in DAY_ORDER if f in wanted] or ['close']
             sentences = []
             for field in fields:
+                v0, v1 = _value(found[0], field), _value(found[1], field)
+                if len(found) == 2 and 'change' in spec['ops'] and (v0 is None or v1 is None or v0 <= 0):
+                    return (f'!{FIELD_NAME[field].capitalize()} của {symbol}: ngày {_day(found[0]["date"])} '
+                            f'là {_show(field, v0)}, ngày {_day(found[1]["date"])} là {_show(field, v1)} — '
+                            f'chưa đủ dữ liệu hợp lệ (mốc đầu thiếu hoặc bằng 0) nên không thể tính tỷ lệ biến động.')
                 values = ', '.join(f'ngày {_day(b["date"])} là {_show(field, _value(b, field))}' for b in found)
                 sentence = f'{FIELD_NAME[field].capitalize()} của {symbol} {values}'
                 if len(found) == 2:
-                    sentence += f': {_movement(_value(found[0], field), _value(found[1], field), field)}'
+                    sentence += f': {_movement(v0, v1, field)}'
                 sentences.append(sentence + '.')
             text = ' '.join(sentences)
         return text + (' ' + ' '.join(notes) if notes else '')

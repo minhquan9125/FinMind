@@ -68,6 +68,14 @@ def auto_review_reasons(payload):
         if not published.tzinfo or published > datetime.now(timezone.utc) + timedelta(days=1):
             reasons.append('UNCONFIRMED_PUBLICATION_DATE')
     except (KeyError, ValueError, TypeError, AttributeError): reasons.append('UNCONFIRMED_PUBLICATION_DATE')
+    raw_symbols = payload.get('symbols')
+    has_company = (
+        (isinstance(raw_symbols, (list, tuple, set)) and any(isinstance(s, str) and s.strip() for s in raw_symbols))
+        or (isinstance(payload.get('symbol'), str) and bool(payload['symbol'].strip()))
+        or (isinstance(payload.get('company'), str) and bool(payload['company'].strip()))
+    )
+    if not has_company:
+        reasons.append('UNCONFIRMED_COMPANY_SYMBOL')
     return reasons
 
 

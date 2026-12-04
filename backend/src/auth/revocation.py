@@ -25,6 +25,7 @@ class _RevocationStore:
         self._tokens: dict[str, float] = {}       # sha256(jwt) -> expires_at (unix ts)
         self._sessions: dict[str, float] = {}     # str(session_id) -> expires_at (unix ts)
         self._user_cutoff: dict[str, tuple[float, float]] = {}  # str(user_id) -> (cutoff_iat, expires_at)
+        self._refresh_to_sid: dict[str, tuple[str, float]] = {} # sha256(refresh) -> (str(sid), expires_at)
 
     def _prune(self, now: float) -> None:
         for bucket in (self._tokens, self._sessions):
@@ -40,6 +41,10 @@ class _RevocationStore:
             expired_users = [k for k, (_, exp) in self._user_cutoff.items() if exp <= now]
             for k in expired_users:
                 self._user_cutoff.pop(k, None)
+        if len(self._refresh_to_sid) > _MAX_ENTRIES // 2:
+            expired_ref = [k for k, (_, exp) in self._refresh_to_sid.items() if exp <= now]
+            for k in expired_ref:
+                self._refresh_to_sid.pop(k, None)
 
     def revoke_token(self, token: str, *, ttl_seconds: float = _DEFAULT_TTL_SECONDS, session_id: UUID | str | None = None) -> None:
         if not token:
@@ -123,11 +128,32 @@ class _RevocationStore:
                         return True
             return False
 
+    def bind_refresh_session(self, refresh_hash: str, session_id: UUID | str, *, ttl_seconds: float = 86400 * 7) -> None:
+        if not refresh_hash or session_id is None:
+            return
+        now = time.time()
+        exp = now + max(float(ttl_seconds), 60.0)
+        with self._lock:
+            self._prune(now)
+            self._refresh_to_sid[refresh_hash] = (str(session_id), exp)
+
+    def pop_refresh_session(self, refresh_hash: str) -> str | None:
+        if not refresh_hash:
+            return None
+        now = time.time()
+        with self._lock:
+            entry = self._refresh_to_sid.pop(refresh_hash, None)
+            if entry is None:
+                return None
+            sid, exp = entry
+            return sid if exp > now else None
+
     def reset(self) -> None:
         with self._lock:
             self._tokens.clear()
             self._sessions.clear()
             self._user_cutoff.clear()
+            self._refresh_to_sid.clear()
 
 
 _store = _RevocationStore()
@@ -161,3 +187,11 @@ def is_revoked(
 
 def reset() -> None:
     _store.reset()
+
+
+def bind_refresh_session(refresh_hash: str, session_id: UUID | str, *, ttl_seconds: float = 86400 * 7) -> None:
+    _store.bind_refresh_session(refresh_hash, session_id, ttl_seconds=ttl_seconds)
+
+
+def pop_refresh_session(refresh_hash: str) -> str | None:
+    return _store.pop_refresh_session(refresh_hash)

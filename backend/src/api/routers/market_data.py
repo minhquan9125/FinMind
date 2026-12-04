@@ -146,7 +146,7 @@ def unwatch_price(
     principal: Principal = Depends(current_principal),
     service=Depends(get_live_service),
 ):
-    service.unwatch(f"{principal.user_id}:{viewer_id}")
+    service.unwatch(f"{principal.user_id}:{viewer_id}", fallback_unowned_id=str(viewer_id))
     return {"watching": False}
 
 

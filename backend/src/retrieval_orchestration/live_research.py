@@ -2099,9 +2099,14 @@ class LiveResearchService:
     async def _answer_conditional_assessment(self, assessment, today):
         from .conditional_assessment import attach_assessment,recover_source_facts
         if assessment['blocked']:
+            reason_code=assessment.get('block_reason') or 'ASSESSMENT_LIMIT'
+            message=('FinMind không đưa ra khuyến nghị mua/bán cá nhân. Tôi có thể tổng hợp dữ kiện tài chính, '
+                     'biến động giá lịch sử và rủi ro có nguồn của mã này nếu bạn muốn phân tích.'
+                     if reason_code=='UNSUPPORTED_ADVICE'
+                     else 'Tôi có thể đánh giá dữ kiện và rủi ro có điều kiện, chưa đưa mức phân bổ tiền, giá mục tiêu hoặc cam kết lợi nhuận.')
             return dict(request_id=str(uuid.uuid4()),query_id=None,execution_mode='LIVE',
-                b1_decision='UNSUPPORTED',status='UNSUPPORTED',reason_code='ASSESSMENT_LIMIT',
-                message='Tôi có thể đánh giá dữ kiện và rủi ro có điều kiện, chưa đưa mức phân bổ tiền, giá mục tiêu hoặc cam kết lợi nhuận.',
+                b1_decision='UNSUPPORTED',status='UNSUPPORTED',reason_code=reason_code,
+                message=message,
                 scope={'companies':assessment['companies']},evidence_pack=None,errors=[])
         if len(assessment['companies'])!=1:
             return dict(request_id=str(uuid.uuid4()),query_id=None,execution_mode='LIVE',

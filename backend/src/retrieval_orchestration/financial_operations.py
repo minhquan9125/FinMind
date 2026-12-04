@@ -142,11 +142,24 @@ async def answer_operation(question,plan,retriever,budget):
         elif plan['operation']=='DIFFERENCE':
             computed=second['number']-first['number']
             direction='tăng' if computed>0 else 'giảm' if computed<0 else 'không đổi'
+            pct_note=''
+            pct_val=None
+            if first['number']>0:
+                pct_val=(computed/first['number'])*Decimal(100)
+                if computed!=0:
+                    sign='+' if computed>0 else '-'
+                    pct_note=f" ({sign}{_display(abs(pct_val))}%)"
+                else:
+                    pct_note=" (0.00%)"
             lines.append(f"Từ {first['scope']['periods'][0]} đến {second['scope']['periods'][0]}, "
                          f"{label(first['scope']['metric_code'])} {direction} "
-                         f"{_display(abs(computed))} {first['unit']} "
+                         f"{_display(abs(computed))} {first['unit']}{pct_note} "
                          f"[{numbers[first['eid']]}][{numbers[second['eid']]}].")
+            if first['number']==0:
+                cautions.append('Kỳ gốc bằng 0 nên không thể tính tỷ lệ phần trăm tăng trưởng.')
             calculation={'formula':'later - earlier','value':str(computed)}
+            if pct_val is not None:
+                calculation['percent_change']=_display(pct_val)
         else:cautions.append('Mẫu số bằng 0 nên không tính tỷ lệ.')
         if calculation:
             calculation.update(operands=[{'evidence_id':v['eid'],'value':str(v['number']),

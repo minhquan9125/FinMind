@@ -142,9 +142,11 @@ class LiveCoordinator:
                 raise OverflowError("Đã đạt giới hạn 100 mã đang xem.")
             self._viewers[viewer_id] = (symbol, self.clock() + self.lease_seconds)
 
-    def unwatch(self, viewer_id):
+    def unwatch(self, viewer_id, *, fallback_unowned_id=None):
         with self._lock:
             self._viewers.pop(viewer_id, None)
+            if fallback_unowned_id is not None and ":" not in str(fallback_unowned_id):
+                self._viewers.pop(fallback_unowned_id, None)
 
     def _is_open(self, symbol):
         entry = self._overlays.get(symbol)

@@ -11,6 +11,7 @@ VERIFIED = """# Bộ câu hỏi
 
 - **Câu hỏi**: Lợi nhuận quý 3 của MSN?
 - **Đáp án chuẩn**: `3.984 tỷ đồng` (tăng 230% YoY).
+- **Tài liệu gốc**: Báo cáo KQKD quý 3, trang 2.
 - **Trạng thái**: ✅ Đã xác thực 100%.
 
 ---
@@ -20,6 +21,7 @@ VERIFIED = """# Bộ câu hỏi
 
 - **Câu hỏi**: Tiền và tương đương tiền của FPT tại 30/06/2026?
 - **Đáp án chuẩn**: `8.843.161.132.730 VND` (hoặc `8.843,16 tỷ VND`).
+- **Vị trí đối soát**: BCTC Q2/2026 (bsa1).
 - **Trạng thái**: ✅ Đã xác thực 100%.
 """
 

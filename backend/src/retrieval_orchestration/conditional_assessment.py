@@ -98,11 +98,14 @@ def assessment_request(question,context=None):
             r'.*\b(?:can|nen)\s+(?:theo doi|luu y|kiem tra|xem xet)\b'
             r'.*\b(?:dieu kien|rui ro|yeu to|chi tieu|tin hieu)\b',norm))
     if not decision:return None
-    blocked=bool(re.search(r'\b(?:chac chan|dam bao|cam ket|bao lai|gia muc tieu|all in|tat tay|vay tien|margin|bao nhieu tien|bao nhieu phan tram|ty trong|du doan)\b|\b\d+\s*%',norm))
+    direct_advice=bool(re.search(r'\b(?:nen mua|nen ban|tu van dau tu|khuyen nghi mua|khuyen nghi ban|should i buy|should i sell)\b',norm))
+    promise_or_sizing=bool(re.search(r'\b(?:chac chan|dam bao|cam ket|bao lai|gia muc tieu|all in|tat tay|vay tien|margin|bao nhieu tien|bao nhieu phan tram|ty trong|du doan)\b|\b\d+\s*%',norm))
     if not companies and re.search(r'\b(?:vay|the|ma nay|ma do|co phieu nay|cong ty do|mua duoc|ban duoc)\b',norm):
         companies=list((context or {}).get('companies') or [])
+    blocked=bool(promise_or_sizing or (direct_advice and companies))
+    block_reason='UNSUPPORTED_ADVICE' if (direct_advice and not promise_or_sizing) else 'ASSESSMENT_LIMIT'
     horizon='LONG' if re.search(r'\bdai han\b',norm) else 'SHORT' if re.search(r'\b(?:ngan han|luot song)\b',norm) else 'UNSPECIFIED'
-    return dict(side=side,companies=companies,horizon=horizon,blocked=blocked)
+    return dict(side=side,companies=companies,horizon=horizon,blocked=blocked,block_reason=block_reason)
 
 
 def attach_assessment(result,request):

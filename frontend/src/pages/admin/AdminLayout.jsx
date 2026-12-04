@@ -50,16 +50,33 @@ export default function AdminLayout({ children }) {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const { user, logout } = useAuth();
-  const name = user?.name || "Quản trị viên";
+  const rawRoles = Array.isArray(user?.roles) ? user.roles.map((r) => String(r).toUpperCase()) : [];
+  const isAdmin = rawRoles.includes("ADMINISTRATOR") || user?.role === "admin";
+  const isDataEngineer = rawRoles.includes("DATA_ENGINEER");
+  const isEvaluator = rawRoles.includes("EVALUATOR");
+  const allowedIds = isAdmin
+    ? null
+    : new Set([
+        ...(isDataEngineer ? ["ingestion", "jobs", "corpus"] : []),
+        ...(isEvaluator ? ["evaluation"] : []),
+      ]);
+  const visibleGroups = allowedIds
+    ? groups
+        .map((g) => ({ ...g, items: g.items.filter((item) => allowedIds.has(item.id)) }))
+        .filter((g) => g.items.length > 0)
+    : groups;
+  const roleLabel = isAdmin ? "Quản trị viên" : isEvaluator ? "Đánh giá viên" : isDataEngineer ? "Kỹ sư dữ liệu" : "Người dùng";
+  const badgeLabel = isAdmin ? "ADMIN" : isEvaluator ? "EVALUATOR" : "OPS";
+  const name = user?.name || user?.full_name || roleLabel;
 
   return (
     <div className="fm-workspace fm-admin flex h-screen w-full overflow-hidden bg-[#F8FAFC]" data-page={activeIdFor(pathname)}>
       <Sidebar
-        groups={groups}
+        groups={visibleGroups}
         activeId={activeIdFor(pathname)}
         onSelect={(id) => navigate(ADMIN_LINKS[id])}
-        badge="ADMIN"
-        profile={{ initials: name.slice(0, 2).toUpperCase(), name, role: "Quản trị viên" }}
+        badge={badgeLabel}
+        profile={{ initials: name.slice(0, 2).toUpperCase(), name, role: roleLabel }}
         onProfile={() => navigate("/profile")}
         onLogout={async () => { await logout(); navigate("/login"); }}
       />

@@ -44,7 +44,7 @@ export { useAuth };
  * @param {{ routeConfig: object, children: React.ReactNode }} props
  */
 function ProtectedRoute({ routeConfig, children }) {
-  const { isAuthenticated, role, isLoading, isSessionExpired } = useAuth();
+  const { isAuthenticated, role, user, isLoading, isSessionExpired } = useAuth();
   const location = useLocation();
 
   // 1. Đang khôi phục phiên — chờ, không render gì
@@ -52,7 +52,7 @@ function ProtectedRoute({ routeConfig, children }) {
 
   const requiresAuth = routeConfig.auth === true;
   const allowedRoles = routeConfig.roles; // undefined = mọi vai trò
-  const isAuthPage = routeConfig.category === "Auth"; // login, register, forgot...
+  const isGuestOnlyAuthPage = routeConfig.path === "/login" || routeConfig.path === "/register";
 
   // 2. Cần đăng nhập nhưng chưa đăng nhập hoặc phiên đã hết hạn → về login kèm thông báo
   if (requiresAuth && (!isAuthenticated || isSessionExpired)) {
@@ -73,14 +73,28 @@ function ProtectedRoute({ routeConfig, children }) {
 
   // 3. Đã đăng nhập nhưng không có quyền → chuyển hướng phù hợp
   const effectiveRole = (role === "researcher" || !role) ? "user" : role;
-  if (requiresAuth && isAuthenticated && allowedRoles && !allowedRoles.includes(role) && !allowedRoles.includes(effectiveRole)) {
-    const fallback = role === "admin" ? "/admin" : "/dashboard";
-    return <Navigate to={fallback} replace />;
+  const rawRoles = Array.isArray(user?.roles)
+    ? user.roles.map((r) => String(r).toLowerCase())
+    : (typeof user?.role === "string" ? [user.role.toLowerCase()] : []);
+  const hasAllowedRole = !allowedRoles
+    || allowedRoles.includes(role)
+    || allowedRoles.includes(effectiveRole)
+    || rawRoles.some((r) => allowedRoles.includes(r));
+  const defaultWorkspace = role === "admin"
+    ? "/admin"
+    : rawRoles.includes("evaluator") && !rawRoles.includes("researcher")
+      ? "/admin/evaluation"
+      : rawRoles.includes("data_engineer") && !rawRoles.includes("researcher")
+        ? "/admin/ingestion"
+        : "/dashboard";
+  if (requiresAuth && isAuthenticated && !hasAllowedRole) {
+    return <Navigate to={defaultWorkspace} replace />;
   }
 
-  // Existing sessions continue directly into the appropriate workspace.
-  if (isAuthPage && isAuthenticated && !isSessionExpired) {
-    return <Navigate to={role === "admin" ? "/admin" : "/dashboard"} replace />;
+  // Existing sessions continue directly into the appropriate workspace on /login and /register,
+  // while /forgot-password and /reset-password remain reachable from /profile.
+  if (isGuestOnlyAuthPage && isAuthenticated && !isSessionExpired) {
+    return <Navigate to={defaultWorkspace} replace />;
   }
 
   // 5. OK — render trang

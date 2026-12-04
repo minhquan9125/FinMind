@@ -14,13 +14,22 @@ test("public routes and workspace routes require their intended access", () => {
   }
 });
 
-test("every admin route requires the admin role and routes have unique paths", () => {
+test("every admin route requires privileged roles and routes have unique paths", () => {
   const adminRoutes = routes.filter((route) => route.path === "/admin" || route.path.startsWith("/admin/"));
   assert.ok(adminRoutes.length > 1);
   assert.equal(new Set(routes.map((route) => route.path)).size, routes.length);
+  const expectedRolesByPath = {
+    "/admin/evaluation": ["admin", "evaluator"],
+    "/admin/ingestion": ["admin", "data_engineer"],
+    "/admin/jobs": ["admin", "data_engineer"],
+    "/admin/jobs/:jobId": ["admin", "data_engineer"],
+    "/admin/corpus": ["admin", "data_engineer"],
+    "/admin/corpus/:version": ["admin", "data_engineer"],
+  };
   for (const route of adminRoutes) {
     assert.equal(route.auth, true, route.path);
-    assert.deepEqual(route.roles, ["admin"], route.path);
+    assert.deepEqual(route.roles, expectedRolesByPath[route.path] ?? ["admin"], route.path);
+    assert.ok(!route.roles.includes("user"), route.path);
   }
 });
 

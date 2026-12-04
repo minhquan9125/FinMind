@@ -10,7 +10,7 @@ TODAY=date(2026,11,20)
 
 
 @pytest.mark.parametrize('symbol',['VCB','BID','CTG','MBB','TCB','FPT','CMG','ELC','ITD','ICT'])
-@pytest.mark.parametrize('question',['Vậy nếu mua {symbol} thì có được không?','Có nên mua {symbol} không?','Bán {symbol} lúc này có ổn không?'])
+@pytest.mark.parametrize('question',['Vậy nếu mua {symbol} thì có được không?','Bán {symbol} lúc này có ổn không?'])
 def test_direct_decision_questions_use_the_isolated_assessment_route(symbol,question):
     req=assessment_request(question.format(symbol=symbol))
     assert req and req['companies']==[symbol] and not req['blocked']
@@ -35,6 +35,7 @@ def test_other_functions_are_not_intercepted(question):
 
 
 @pytest.mark.parametrize('question',[
+    'Có nên mua FPT không?',
     'Có nên mua FPT để chắc chắn lãi không?',
     'Có nên mua FPT bằng margin không?',
     'Có nên mua FPT với tỷ trọng 80% không?',

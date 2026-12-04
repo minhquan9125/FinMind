@@ -51,13 +51,16 @@ class ApiBudget:
 
     def snapshot(self,at=None):
         data=self.configuration();cfg=data['config']
+        from datetime import timedelta
         local=(at or datetime.now(timezone.utc)).astimezone(VN)
         start=local.replace(hour=0,minute=0,second=0,microsecond=0)
-        if cfg['period']=='month':start=start.replace(day=1)
         if cfg['period']=='month':
+            start=start.replace(day=1)
             end=start.replace(year=start.year+1,month=1) if start.month==12 else start.replace(month=start.month+1)
+        elif cfg['period']=='week':
+            start=start-timedelta(days=start.weekday())
+            end=start+timedelta(days=7)
         else:
-            from datetime import timedelta
             end=start+timedelta(days=1)
         rates={r['model']:r for r in cfg['rates']};used=Decimal(0);unknown=unpriced=0;models={}
         with self.metrics.connect() as conn:
@@ -70,8 +73,10 @@ class ApiBudget:
                 if cfg['mode']=='free' and str(call['model']).startswith('gemini-'):cost=Decimal(0)
                 elif (cfg['mode']=='paid' or (cfg['mode']=='free' and _is_paid_only_model(call['model']))) and rate:
                     # Non-prompt total includes visible output and reasoning.
+                    non_prompt=(Decimal(usage['total_tokens']-usage['input_tokens'])
+                                if 'total_tokens' in usage else Decimal(usage.get('output_tokens',0)))
                     cost=(Decimal(usage['input_tokens'])*Decimal(rate['input_per_million'])+
-                          Decimal(usage['total_tokens']-usage['input_tokens'])*Decimal(rate['output_per_million']))/Decimal(1000000)
+                          non_prompt*Decimal(rate['output_per_million']))/Decimal(1000000)
                 else:unpriced+=1;continue
                 used+=cost;models[call['model']]=models.get(call['model'],Decimal(0))+cost
         limit=Decimal(cfg['limit_usd']);pct=used/limit*100

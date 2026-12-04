@@ -17,6 +17,10 @@ _HEAD = re.compile(r'^### (Q\d+)[ \t]*(?:[—-][ \t]*)?(.*)$', re.M)
 _QUESTION = re.compile(r'^\s*(?:-\s*)?\*\*Câu hỏi[^*\n]*\*\*:?\s*(.+)$', re.M)
 _ANSWER = re.compile(r'^\s*(?:-\s*)?\*\*Đáp án[^*\n]*\*\*:?\s*(.+)$', re.M)
 _CATEGORY = re.compile(r'^\*Phân loại:\s*(.+?)\*\s*$', re.M)
+_SOURCE_LOCATOR = re.compile(
+    r'(?:https?://|Tài liệu gốc|Vị trí đối soát|Chi tiết kiểm chứng|Dữ liệu nền tảng|Nguồn|Locator|\btrang\s+\d+|\.(?:pdf|json)\b|\((?:isa|bsa|cfa)\d*\))',
+    re.I,
+)
 
 
 def _clean(text):
@@ -29,7 +33,8 @@ def parse_golden(text):
     heads = list(_HEAD.finditer(text))
     items = []
     for index, head in enumerate(heads):
-        block = text[head.end(): heads[index + 1].start() if index + 1 < len(heads) else len(text)]
+        raw_block = text[head.end(): heads[index + 1].start() if index + 1 < len(heads) else len(text)]
+        block = re.split(r'\n##\s+', raw_block, maxsplit=1)[0]
         question, answer = _QUESTION.search(block), _ANSWER.search(block)
         if not question or not answer:
             continue
@@ -38,7 +43,7 @@ def parse_golden(text):
             'id': head.group(1), 'label': head.group(2).strip(' ()') or None,
             'category': _clean(category.group(1)) if category else None,
             'question': _clean(question.group(1)), 'expected': _clean(answer.group(1)),
-            'verified': '✅' in block,
+            'verified': ('✅' in block) and bool(_SOURCE_LOCATOR.search(block)),
         })
     return items
 

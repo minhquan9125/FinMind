@@ -32,17 +32,21 @@ client = TestClient(app)
 def test_google_login_rejects_when_client_id_unconfigured(monkeypatch):
     monkeypatch.delenv("GOOGLE_CLIENT_ID", raising=False)
     monkeypatch.setattr("src.api.routers.auth.get_settings", lambda: SimpleNamespace(google_client_id=""))
-    called = False
+    seen_audiences = []
 
-    def must_not_call(*args, **kwargs):
-        nonlocal called
-        called = True
-        return {}
+    # 1. Invalid token still returns 401 when real verifier rejects it (never audience=None)
+    res_invalid = client.post("/api/v1/auth/google", json={"credential": "INVALID"})
+    assert res_invalid.status_code == 401
 
-    monkeypatch.setattr("src.api.routers.auth.id_token.verify_oauth2_token", must_not_call)
+    # 2. Even if verifier mock returns claims, missing GOOGLE_CLIENT_ID blocks login with 503
+    def capture_audience(cred, req, audience, **kwargs):
+        seen_audiences.append(audience)
+        return {"email": "u@finmind.vn", "email_verified": True, "iss": "https://accounts.google.com"}
+
+    monkeypatch.setattr("src.api.routers.auth.id_token.verify_oauth2_token", capture_audience)
     res = client.post("/api/v1/auth/google", json={"credential": "any-token"})
     assert res.status_code == 503
-    assert called is False
+    assert seen_audiences == ["__UNCONFIGURED_GOOGLE_CLIENT_ID__"]
 
 
 def test_google_login_requires_verified_email_and_valid_issuer(monkeypatch):
