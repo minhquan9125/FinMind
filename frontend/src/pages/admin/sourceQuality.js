@@ -6,6 +6,7 @@ export const QUALITY_REASONS = {
   SHORT_TITLE: "Thiếu tiêu đề rõ ràng",
   UNCONFIRMED_PROVIDER_SOURCE: "Cần xác minh URL hoặc ID nguồn",
   UNCONFIRMED_PUBLICATION_DATE: "Cần xác minh ngày đăng",
+  UNCONFIRMED_COMPANY_SYMBOL: "Chưa gắn mã doanh nghiệp — cần kiểm tra trước khi duyệt",
   PROVIDER_BODY_DATE_CHECKS_PASSED: "Đạt kiểm tra nguồn, nội dung và ngày đăng",
 };
 export function qualityLabel(code) { return QUALITY_REASONS[code] || code; }

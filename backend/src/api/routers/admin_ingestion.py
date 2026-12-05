@@ -91,7 +91,8 @@ async def audit_events(offset: int = Query(0, ge=0), limit: int = Query(30, ge=1
 
 class SourceConfig(BaseModel):
     model_config = ConfigDict(extra='forbid')
-    provider: Literal['fireant'] = 'fireant'
+    provider: Literal['fireant', 'cafef'] = 'fireant'
+    fallback_provider: Literal['cafef', 'fireant', 'none'] = 'cafef'
     enabled: bool = False
     hour: int = Field(7, ge=0, le=23)
     limit: int = Field(100, ge=1, le=500)
@@ -101,6 +102,14 @@ class SourceConfig(BaseModel):
     auto_approve: bool = False
     auto_index: bool = False
     auto_activate: bool = False
+
+    @model_validator(mode='after')
+    def normalize_fallback(self):
+        if 'fallback_provider' not in self.model_fields_set and self.provider == 'cafef':
+            self.fallback_provider = 'fireant'
+        elif self.fallback_provider == self.provider:
+            self.fallback_provider = 'none'
+        return self
 
     @model_validator(mode='after')
     def activation_needs_index(self):
@@ -212,7 +221,7 @@ async def source():
 async def configure(payload: SourceConfig, principal=Depends(admin_only)):
     def save():
         q = queue(); value = q.config(payload.model_dump())
-        q.audit(str(principal.user_id), 'SOURCE_CONFIG', 'fireant')
+        q.audit(str(principal.user_id), 'SOURCE_CONFIG', payload.provider, note=f'fallback={payload.fallback_provider}')
         return value
     return await run_in_threadpool(save)
 

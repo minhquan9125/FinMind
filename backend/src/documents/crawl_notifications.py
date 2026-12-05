@@ -310,6 +310,12 @@ def _format_provider(raw_provider: object) -> str:
     text = str(raw_provider or "fireant").strip().lower()
     if text == "fireant":
         return "FireAnt"
+    if text == "cafef":
+        return "CafeF"
+    if text == "fireant+cafef":
+        return "FireAnt + CafeF (dự phòng)"
+    if text == "cafef+fireant":
+        return "CafeF + FireAnt (dự phòng)"
     return text.upper() if text else "FireAnt"
 
 
@@ -524,7 +530,17 @@ def build_crawl_outcome_email(
     details: dict[str, Any] = dict(job.get("details") or {})
     crawl_status = str(job.get("status") or "UNKNOWN")
     scope = details.get("scope") or details.get("crawl_scope") or {}
-    provider = _format_provider(scope.get("provider") or cfg.get("provider") or "fireant")
+    failover = details.get("failover") if isinstance(details.get("failover"), Mapping) else {}
+    primary_provider_name = _format_provider(scope.get("provider") or cfg.get("provider") or "fireant")
+    if failover.get("triggered"):
+        fb_name = _format_provider(failover.get("fallback_provider") or "cafef")
+        provider = (
+            f"{primary_provider_name} → {fb_name} (tự động chuyển dự phòng)"
+            if failover.get("succeeded")
+            else f"{primary_provider_name} (dự phòng {fb_name} cũng lỗi)"
+        )
+    else:
+        provider = primary_provider_name
     symbols = scope.get("symbols") if "symbols" in scope else cfg.get("symbols") or []
     include_market = scope.get("include_market", cfg.get("include_market", True))
     scope_desc = (
@@ -566,6 +582,12 @@ def build_crawl_outcome_email(
     corpus_status_text = "Chưa cập nhật Corpus"
 
     # 1. Evaluate crawl stage health
+    if failover.get("triggered") and failover.get("succeeded"):
+        reasons.append(
+            f"Nguồn chính ({primary_provider_name}) gặp sự cố ({int(failover.get('primary_error_count', 0) or 0)} lỗi), "
+            f"hệ thống đã tự động chuyển sang nguồn dự phòng ({_format_provider(failover.get('fallback_provider') or 'cafef')}) "
+            f"và thu thập được {int(failover.get('fallback_fetched', 0) or 0)} bài viết."
+        )
     if crawl_status == "FAILED":
         is_alert = True
         err_summary = _extract_error_summary(details) or "Lỗi không xác định khi cào tin"

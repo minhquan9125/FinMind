@@ -267,3 +267,89 @@ def test_one_crawl_can_override_scope_without_editing_shared_source(client,monke
     assert job['details']['scope']['limit']==1 and seen['symbols']==['FPT'] and seen['include_market'] is False
     assert api.queue().config()==original
     assert c.post('/api/v1/admin/ingestion/crawl?limit=0').status_code==422
+
+
+def qualified_cafef_article():
+    return {
+        'source': 'cafef',
+        'url': 'https://cafef.vn/co-phieu-fpt-but-pha-manh-188261204151710124.chn',
+        'title': 'FPT: Cổ phiếu FPT bứt phá mạnh nhờ mảng AI và bán dẫn toàn cầu',
+        'content': 'Tập đoàn FPT ghi nhận tăng trưởng doanh thu dịch vụ công nghệ thông tin nước ngoài tích cực trong năm 2026. ' * 8,
+        'published_at': '2026-12-04T15:21:00+07:00',
+        'symbols': ['FPT'],
+        'attachments': [],
+        'raw': {'provider': 'cafef', 'article_id': 'eab54ed9b221a8d00d75', 'attachments': []},
+    }
+
+
+def test_cafef_fallback_triggers_automatically_when_fireant_fails(tmp_path, monkeypatch):
+    from src.documents import admin_ingestion
+    q = Queue(tmp_path)
+    cfg = q.config()
+    cfg['auto_approve'] = True
+    q.config(cfg)
+
+    def broken_fireant(limit, **scope):
+        raise ConnectionError('restv2.fireant.vn timed out')
+
+    def healthy_cafef(limit, **scope):
+        return [qualified_cafef_article()], []
+
+    monkeypatch.setattr(admin_ingestion, 'collect_fireant', broken_fireant)
+    monkeypatch.setattr(admin_ingestion, 'collect_cafef', healthy_cafef)
+
+    ident, _ = q.create_job('CRAWL', 'scheduler')
+    crawl_job(q, ident, notify=False)
+    job = q.get_job(ident)
+    assert job['status'] == 'COMPLETED'
+    assert job['details']['fetched'] == 1
+    assert job['details']['failover']['triggered'] is True
+    assert job['details']['failover']['succeeded'] is True
+    assert job['details']['failover']['active_provider'] == 'cafef'
+    assert job['details']['auto_review'] == {'approved': 1, 'quarantined': 0}
+    saved = q.articles()
+    assert len(saved) == 1 and saved[0]['source'] == 'cafef' and saved[0]['status'] == 'APPROVED'
+
+
+def test_cafef_source_quality_and_attachments_validated_strictly():
+    from src.documents.admin_ingestion import auto_review_reasons, source_attachments
+    good = qualified_cafef_article()
+    assert auto_review_reasons(good) == []
+
+    disclosure = {
+        **good,
+        'url': 'https://cafef.vn/du-lieu/vcb-3033106/vcb-nghi-quyet-hdqt.chn',
+        'symbols': ['VCB'],
+        'content': 'Ngân hàng TMCP Ngoại Thương Việt Nam công bố Nghị quyết HĐQT như sau: xem chi tiết file đính kèm.',
+        'attachments': ['https://cafefnew.mediacdn.vn/download/011226/vcb-nghi-quyet.pdf'],
+    }
+    reasons = auto_review_reasons(disclosure)
+    assert 'UNCONFIRMED_PROVIDER_SOURCE' not in reasons
+    assert 'ATTACHMENT_TEXT_REQUIRED' in reasons
+    assert source_attachments(disclosure) == [{
+        'name': 'vcb-nghi-quyet.pdf',
+        'url': 'https://cafefnew.mediacdn.vn/download/011226/vcb-nghi-quyet.pdf',
+    }]
+
+    spoofed = {**good, 'url': 'https://cafef.vn.evil.test/co-phieu-fpt-188261204151710124.chn'}
+    assert 'UNCONFIRMED_PROVIDER_SOURCE' in auto_review_reasons(spoofed)
+
+
+def test_source_config_supports_cafef_fallback_and_rejects_unapproved(client):
+    c, app = client
+    grant(app)
+    default_cfg = c.get('/api/v1/admin/ingestion/source').json()
+    assert default_cfg['provider'] == 'fireant'
+    assert default_cfg['fallback_provider'] == 'cafef'
+
+    res_cafef = c.put('/api/v1/admin/ingestion/source', json={'provider': 'cafef'})
+    assert res_cafef.status_code == 200
+    assert res_cafef.json()['provider'] == 'cafef'
+    assert res_cafef.json()['fallback_provider'] == 'fireant'
+
+    res_none = c.put('/api/v1/admin/ingestion/source', json={'provider': 'fireant', 'fallback_provider': 'none'})
+    assert res_none.status_code == 200
+    assert res_none.json()['fallback_provider'] == 'none'
+
+    assert c.put('/api/v1/admin/ingestion/source', json={'provider': 'unapproved_blog'}).status_code == 422
+    assert c.put('/api/v1/admin/ingestion/source', json={'fallback_provider': 'unapproved_blog'}).status_code == 422

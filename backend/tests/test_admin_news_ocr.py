@@ -59,9 +59,20 @@ def test_inline_image_requires_ocr_even_with_intro_text():
 
 
 @pytest.mark.parametrize('url', ['http://fireant.vn/a', 'https://127.0.0.1/a',
-                                  'https://fireant.vn.evil.test/a', 'https://fireant.vn:8443/a'])
+                                  'https://fireant.vn.evil.test/a', 'https://fireant.vn:8443/a',
+                                  'http://cafef.vn/a.pdf', 'https://cafef.vn.evil.test/a.pdf',
+                                  'https://other.mediacdn.vn/a.pdf'])
 def test_download_rejects_untrusted_urls(url):
     with pytest.raises(ValueError): ocr.checked_url(url)
+
+
+@pytest.mark.parametrize('url', [
+    'https://mobiv2.fireant.vn/News/NewsAttachedFile/123',
+    'https://cafefnew.mediacdn.vn/download/011226/vcb-nghi-quyet.pdf',
+    'https://s.cafef.vn/report/2026/bctc.pdf',
+])
+def test_download_accepts_approved_provider_hosts(url):
+    assert ocr.checked_url(url) == url
 
 
 def test_native_pdf_reuses_existing_extractor_without_tesseract(tmp_path, monkeypatch):
