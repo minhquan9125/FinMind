@@ -97,3 +97,25 @@ def test_specific_person_role_lookup_extracts_person_name():
     assert r.scope.person_name == 'bui quang ngoc'
     assert r.scope.companies == ['FPT']
     assert r.scope.relation_types == ['HOLDS_ROLE']
+
+
+def test_giam_doc_never_matches_doc_ticker_while_explicit_doc_remains_valid():
+    from src.retrieval_orchestration.live_research import analyze_live
+
+    symbols_with_doc = SYMBOLS | {'DOC'}
+    for ambiguous in (
+        'Ai là giám đốc công ty này?',
+        'Ai la giam doc cong ty nay?',
+        'Tổng giám đốc công ty này là ai?',
+    ):
+        assert canonical_role_question(ambiguous, symbols_with_doc, ALIASES) is None
+        decision = analyze_live(ambiguous)
+        assert decision['scope'].get('companies') in (None, [])
+        assert decision['decision'] == 'ASK_CLARIFICATION'
+        assert decision['reason_code'] == 'MISSING_COMPANY'
+
+    assert canonical_role_question('Ai là giám đốc FPT?', symbols_with_doc, ALIASES) == 'Ai là Tổng giám đốc FPT?'
+    assert canonical_role_question('Ai là giám đốc DOC?', symbols_with_doc, ALIASES) == 'Ai là Tổng giám đốc DOC?'
+    assert canonical_role_question('Ai là Tổng giám đốc mã DOC?', symbols_with_doc, ALIASES) == 'Ai là Tổng giám đốc DOC?'
+    assert analyze_live('Tổng giám đốc VCB là ai?')['scope']['companies'] == ['VCB']
+    assert analyze_live('Ai là giám đốc DOC?')['scope']['companies'] == ['DOC']

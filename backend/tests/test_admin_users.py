@@ -656,3 +656,18 @@ def test_last_real_admin_requires_promoting_another_user_before_removal(admin_en
     assert store.audit_history[1]["target"] == store.admin_old_id
     assert store.audit_history[1]["actor"] == store.researcher_newest_id
     assert store.audit_history[1]["roles"] == ["RESEARCHER"]
+
+
+def test_list_users_route_is_backward_compatible_with_legacy_doubles_without_role_arg(admin_env, monkeypatch):
+    client, _, _ = admin_env
+    seen = {}
+
+    async def legacy_list_users(pool, *, search="", offset=0, limit=20):
+        seen["args"] = (search, offset, limit)
+        return {"items": [], "total": 1, "offset": offset, "limit": limit, "available_roles": []}
+
+    monkeypatch.setattr(router_module.repository, "list_users", legacy_list_users)
+    res = client.get("/api/v1/admin/users?search=researcher")
+    assert res.status_code == 200
+    assert res.json()["total"] == 1
+    assert seen["args"] == ("researcher", 0, 20)

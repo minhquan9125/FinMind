@@ -284,18 +284,23 @@ export default function AdminUsersPage() {
                   );
                 })}
               </div>
-              {isLastActiveAdmin && (
+              {self && (
+                <div className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-xs ${isLastActiveAdmin ? "border-amber-300 bg-amber-50 font-medium text-amber-900" : "border-slate-200 bg-slate-50 text-slate-600"}`}>
+                  <span>
+                    Bạn không thể tự khóa hoặc gỡ quyền quản trị của chính mình.
+                    {isLastActiveAdmin && " Hệ thống hiện chỉ còn duy nhất 1 Quản trị viên đang hoạt động — vui lòng chọn một người dùng khác đưa lên làm Quản trị viên ở mục bắt buộc ngay bên dưới trước khi hủy."}
+                  </span>
+                  {!isLastActiveAdmin && selectedIsActiveAdmin && (
+                    <Button type="button" variant="secondary" onClick={() => setShowHandoverPanel(v => !v)}>
+                      {showHandoverPanel ? "Ẩn mục bàn giao Admin" : "Đưa người khác lên làm Admin & hủy quyền này"}
+                    </Button>
+                  )}
+                </div>
+              )}
+              {!self && isLastActiveAdmin && (
                 <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs font-medium text-amber-900">
                   Hệ thống hiện chỉ còn duy nhất 1 Quản trị viên đang hoạt động nên không thể hủy trực tiếp tại đây. Vui lòng chọn một người dùng khác đưa lên làm Quản trị viên ở mục bắt buộc ngay bên dưới trước khi hủy.
                 </p>
-              )}
-              {!isLastActiveAdmin && self && selectedIsActiveAdmin && (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">
-                  <span>Bạn không thể tự khóa hoặc gỡ trực tiếp quyền quản trị của chính mình.</span>
-                  <Button type="button" variant="secondary" onClick={() => setShowHandoverPanel(v => !v)}>
-                    {showHandoverPanel ? "Ẩn mục bàn giao Admin" : "Đưa người khác lên làm Admin & hủy quyền này"}
-                  </Button>
-                </div>
               )}
               {!lockDirectAdminRemoval && (
                 <>
