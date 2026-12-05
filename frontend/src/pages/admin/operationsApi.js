@@ -31,3 +31,15 @@ export const STATE_LABELS = { PENDING: "Chờ duyệt", APPROVED: "Đã duyệt"
   QUARANTINED: "Cần kiểm tra", REJECTED: "Đã từ chối", SUPERSEDED: "Đã thay bằng bản OCR",
   QUEUED: "Đang đợi", RUNNING: "Đang xử lý", ACTIVE: "Đã nạp xong", COMPLETED: "Hoàn tất",
   PARTIAL: "Có lỗi thu thập", FAILED: "Thất bại", INTERRUPTED: "Đã ngắt" };
+
+export function actorLabel(actor, actorName) {
+  if (typeof actorName === "string" && actorName.trim()) return actorName.trim();
+  const raw = typeof actor === "string" ? actor.trim() : "";
+  if (!raw) return "Hệ thống";
+  if (raw === "scheduler") return "Lịch tự động";
+  if (/^auto:crawl:/i.test(raw)) return "Hệ thống tự động (thu thập)";
+  if (/^auto:/i.test(raw)) return "Hệ thống kiểm duyệt tự động";
+  if (/^system:/i.test(raw)) return "Hệ thống";
+  if (/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(raw)) return "Quản trị viên";
+  return raw;
+}

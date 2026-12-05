@@ -13,6 +13,37 @@ export const corpusStatusLabel = status => CORPUS_STATUS[status] || status || "K
 export const indexStatusLabel = status => INDEX_STATUS[status] || status || "Chưa có chỉ mục";
 export const shortId = id => (typeof id === "string" ? id.slice(0, 8) : "—");
 
+/** Chuyển nhãn kỹ thuật (keepall-uuid, admin-uuid...) sang tên tiếng Việt dễ hiểu, không lộ mã hash/UUID. */
+export function corpusTitle(item) {
+  const raw = typeof item?.version_label === "string" ? item.version_label.trim() : "";
+  if (!raw) return item?.serving ? "Phiên kho dữ liệu đang phục vụ" : "Phiên kho dữ liệu đóng băng";
+  if (/^keepall-[0-9a-f-]+$/i.test(raw)) return "Bản gộp kho dữ liệu định kỳ";
+  if (/^admin-[0-9a-f-]+$/i.test(raw)) return "Bản cập nhật tin tức quản trị";
+  const vMatch = raw.match(/^corpus-v(\d+)$/i);
+  if (vMatch) return `Kho dữ liệu nền tảng (v${vMatch[1]})`;
+  if (/^[0-9a-f]{8}(?:-[0-9a-f]{4}){1,3}-[0-9a-f-]*$/i.test(raw) || /[0-9a-f]{8}-[0-9a-f]{4}/i.test(raw) || /^[a-z0-9_-]*-[0-9a-f]{8,}$/i.test(raw)) {
+    return item?.serving ? "Phiên kho dữ liệu đang phục vụ" : "Bản sao lưu kho dữ liệu";
+  }
+  return raw;
+}
+
+/** Ẩn chuỗi ghi chú kỹ thuật nội bộ (WBS16, manifest JSON, sha256...) và thay bằng mô tả tiếng Việt rõ nghĩa. */
+export function corpusDescription(description) {
+  const raw = typeof description === "string" ? description.trim() : "";
+  if (!raw) return "";
+  if (/^WBS\d+\b|chunk membership|locator snapshots|manifest JSON|canonical manifest payload/i.test(raw)) {
+    return "Dữ liệu và văn bản trong phiên đã được đóng băng và đối chiếu toàn vẹn trước khi phục vụ tra cứu.";
+  }
+  return raw;
+}
+
+/** Làm gọn đường dẫn mô hình nội bộ (nếu có) thành tên mô hình dễ đọc. */
+export function embeddingModelLabel(model) {
+  const raw = typeof model === "string" ? model.trim() : "";
+  if (!raw) return "—";
+  return raw.replace(/^(?:\/?app\/|\/)?models\//i, "");
+}
+
 /** Tông màu huy hiệu: chỉ mục hoạt động là xanh, đang xây dựng là vàng, còn lại trung tính. */
 export function indexTone(status) {
   if (status === "ACTIVE") return "success";

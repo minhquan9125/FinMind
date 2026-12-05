@@ -11,6 +11,7 @@ import { retainApprovedSelection, toggleArticleSelection } from "./ingestionSele
 import { qualityLabel, reviewNote, replacementArticleId } from "./sourceQuality.js";
 import { withPipelineFlag, pipelineSummary, canActivate, canResume, KIND_LABELS, pipelineResult, deleteResultMessage } from "./ingestionPipeline.js";
 import { providerLabel, runFailoverNote } from "./sourceView.js";
+import { actorLabel, localTime } from "./operationsApi.js";
 
 async function api(path, method = "GET", body) {
   const response = await fetch(`/api/v1/admin/ingestion${path}`, {
@@ -246,7 +247,7 @@ export default function AdminIngestionPage() {
         {detail.quality_reasons?.some(code => ["OCR_REQUIRED", "ATTACHMENT_TEXT_REQUIRED"].includes(code)) && <p className="text-sm text-amber-800">Chưa thể duyệt: cần bấm Đọc PDF / OCR ảnh và kiểm tra nội dung trích xuất trước.</p>}
         <div className="flex flex-wrap gap-3">{[["APPROVED", "Duyệt bài"], ["REJECTED", "Từ chối"], ["QUARANTINED", "Cần kiểm tra"]].map(([decision, label]) => <Button key={decision} disabled={busy || note.trim().length < 3 || (decision === "APPROVED" && detail.quality_reasons?.some(code => ["OCR_REQUIRED", "ATTACHMENT_TEXT_REQUIRED"].includes(code)))} variant={decision === "REJECTED" ? "danger" : "secondary"}
           onClick={() => action(async () => { setDetail(await api(`/articles/${detail.id}/review`, "POST", { decision, note })); setNote(""); }, "Đã lưu quyết định và lịch sử.")}>{label}</Button>)}</div></>}
-      <h3 className="font-medium">Lịch sử duyệt</h3>{detail.reviews.length ? detail.reviews.map(r => <p className="break-all text-sm" key={r.id}>{r.created_at} · {r.decision === "REJECTED" && r.note.startsWith("Đã thay bằng bản trích xuất cần duyệt: ") ? STATUS.SUPERSEDED : STATUS[r.decision]} · {reviewNote(r.note)} · {r.actor}</p>) : <p className="text-sm text-slate-500">Chưa có quyết định.</p>}
+      <h3 className="font-medium">Lịch sử duyệt</h3>{detail.reviews.length ? detail.reviews.map(r => <p className="break-words text-sm" key={r.id}>{localTime(r.created_at)} · {r.decision === "REJECTED" && r.note.startsWith("Đã thay bằng bản trích xuất cần duyệt: ") ? STATUS.SUPERSEDED : STATUS[r.decision]} · {reviewNote(r.note)} · {actorLabel(r.actor, r.actor_name)}</p>) : <p className="text-sm text-slate-500">Chưa có quyết định.</p>}
       {detail.status === "INDEXED" && <section className="space-y-3 border-t pt-4"><h3 className="font-semibold">Chunk đã lưu và phiên index</h3>
         <Button disabled={chunksLoading} onClick={() => loadChunks(0)}>{chunksLoading ? "Đang tải chunk…" : "Xem chunk đã lưu trong DB"}</Button>
         {chunksError && <p role="alert" className="text-red-700">{chunksError}</p>}

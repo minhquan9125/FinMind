@@ -18,7 +18,11 @@ function Verdict({ value }) {
   return <span className={`font-semibold ${TEXT_TONE[value.tone] || "text-slate-600"}`}>{value.label}</span>;
 }
 
-const isTechnicalId = (v) => typeof v === "string" && (/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(v.trim()) || /^[0-9a-f]{16,64}$/i.test(v.trim()));
+const isTechnicalId = (v) => typeof v === "string" && (
+  /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?:->[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})?$/i.test(v.trim())
+  || /^[0-9a-f]{16,64}$/i.test(v.trim())
+  || /^(?:keepall|admin)-[0-9a-f-]+$/i.test(v.trim())
+);
 
 const traceColumns = [
   { key: "time", label: "Thời gian", render: (r) => <span className="tabular-nums text-slate-500">{r.time}</span> },
