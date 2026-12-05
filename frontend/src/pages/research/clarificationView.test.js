@@ -17,3 +17,12 @@ test('drops malformed, duplicate or empty choices without mutating the server re
   assert.equal(choices.length, 5);
   assert.deepEqual(clarificationChoices(null), []);
 });
+
+test('formats /moi fallback option into friendly Vietnamese while preserving reply', () => {
+  const items = clarificationChoices({
+    status: 'CLARIFICATION_STALLED',
+    clarification_options: [{ id: '1', label: '/moi', reply: '/moi' }],
+  });
+  assert.equal(items[0].label, 'Bắt đầu câu hỏi mới');
+  assert.equal(items[0].reply, '/moi');
+});

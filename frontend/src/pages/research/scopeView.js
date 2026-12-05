@@ -2,31 +2,114 @@
 // Không tự suy luận dữ liệu tài chính; khóa bắt đầu bằng "_" là trạng thái nội bộ nên bỏ qua.
 
 const METRIC_LABELS = {
-  TOTAL_ASSETS: 'Tổng tài sản', CASH_AND_CASH_EQUIVALENTS: 'Tiền và tương đương tiền',
-  SHORT_TERM_LOANS_AND_FINANCE_LEASES: 'Nợ vay ngắn hạn', LONG_TERM_LOANS_AND_FINANCE_LEASES: 'Nợ vay dài hạn',
-  CURRENT_LIABILITIES: 'Nợ ngắn hạn', NON_CURRENT_LIABILITIES: 'Nợ dài hạn',
-  RETAINED_EARNINGS: 'LNST chưa phân phối', NET_REVENUE: 'Doanh thu thuần', GROSS_REVENUE: 'Doanh thu bán hàng',
-  PROFIT_BEFORE_TAX: 'Lợi nhuận trước thuế', PROFIT_AFTER_TAX: 'Lợi nhuận sau thuế',
-  PARENT_NET_PROFIT: 'LNST cổ đông công ty mẹ', CASH_FLOW_OPERATING: 'Dòng tiền kinh doanh',
-  CASH_FLOW_INVESTING: 'Dòng tiền đầu tư', CASH_FLOW_FINANCING: 'Dòng tiền tài chính',
-  CHARTER_CAPITAL: 'Vốn điều lệ', TOTAL_LIABILITIES: 'Tổng nợ phải trả', TOTAL_EQUITY: 'Vốn chủ sở hữu',
+  TOTAL_ASSETS: 'Tổng tài sản',
+  CURRENT_ASSETS: 'Tài sản ngắn hạn',
+  NON_CURRENT_ASSETS: 'Tài sản dài hạn',
+  CASH_AND_CASH_EQUIVALENTS: 'Tiền và tương đương tiền',
+  SHORT_TERM_INVESTMENTS: 'Đầu tư tài chính ngắn hạn',
+  SHORT_TERM_RECEIVABLES: 'Phải thu ngắn hạn',
+  INVENTORIES: 'Hàng tồn kho',
+  FIXED_ASSETS: 'Tài sản cố định',
+  SHORT_TERM_LOANS_AND_FINANCE_LEASES: 'Nợ vay ngắn hạn',
+  LONG_TERM_LOANS_AND_FINANCE_LEASES: 'Nợ vay dài hạn',
+  CURRENT_LIABILITIES: 'Nợ ngắn hạn',
+  NON_CURRENT_LIABILITIES: 'Nợ dài hạn',
+  TOTAL_LIABILITIES: 'Tổng nợ phải trả',
+  OWNERS_EQUITY: 'Vốn chủ sở hữu',
+  TOTAL_EQUITY: 'Vốn chủ sở hữu',
+  CHARTER_CAPITAL: 'Vốn điều lệ',
+  RETAINED_EARNINGS: 'LNST chưa phân phối',
+  NET_REVENUE: 'Doanh thu thuần',
+  GROSS_REVENUE: 'Doanh thu bán hàng',
+  GROSS_PROFIT: 'Lợi nhuận gộp',
+  OPERATING_PROFIT: 'Lợi nhuận thuần HĐKD',
+  PROFIT_BEFORE_TAX: 'Lợi nhuận trước thuế',
+  PROFIT_AFTER_TAX: 'Lợi nhuận sau thuế',
+  PARENT_NET_PROFIT: 'LNST cổ đông công ty mẹ',
+  BASIC_EARNINGS_PER_SHARE: 'EPS cơ bản',
+  DILUTED_EARNINGS_PER_SHARE: 'EPS pha loãng',
+  CASH_FLOW_OPERATING: 'Dòng tiền kinh doanh',
+  CASH_FLOW_INVESTING: 'Dòng tiền đầu tư',
+  CASH_FLOW_FINANCING: 'Dòng tiền tài chính',
+  NET_INTEREST_INCOME: 'Thu nhập lãi thuần',
+  TOTAL_OPERATING_INCOME: 'Tổng thu nhập hoạt động',
+  CUSTOMER_LOANS_NET: 'Cho vay khách hàng',
+  CUSTOMER_DEPOSITS: 'Tiền gửi khách hàng',
+  CREDIT_LOSS_PROVISION: 'Chi phí dự phòng rủi ro tín dụng',
+  ROE: 'ROE',
+  ROA: 'ROA',
+  NIM: 'NIM',
+  PE: 'P/E',
+  PB: 'P/B',
+  GROSS_MARGIN: 'Biên lợi nhuận gộp',
+  NET_PROFIT_MARGIN: 'Biên lợi nhuận ròng',
+  COST_TO_INCOME: 'Tỷ lệ CIR',
+  NPL_RATIO: 'Tỷ lệ nợ xấu',
+  DEBT_TO_EQUITY: 'Hệ số Nợ/VCSH',
+  CURRENT_RATIO: 'Hệ số thanh toán hiện hành',
+  QUICK_RATIO: 'Hệ số thanh toán nhanh',
+  MARKET_CAP: 'Vốn hóa thị trường',
+  DIVIDEND_YIELD: 'Tỷ suất cổ tức',
   LAST_PRICE: 'Giá gần nhất',
 };
-const SOURCE_LABELS = { BCTC: 'Báo cáo tài chính', NEWS: 'Tin tức', PRICE: 'Giá cổ phiếu',
-  BCTN: 'Báo cáo thường niên', MARKET_ANALYSIS: 'Phân tích thị trường' };
+const SOURCE_LABELS = {
+  BCTC: 'Báo cáo tài chính',
+  FINANCIAL_STATEMENT: 'Báo cáo tài chính',
+  NEWS: 'Tin tức',
+  RAW_PAYLOADS: 'Tin tức',
+  PRICE: 'Giá cổ phiếu',
+  PRICE_TREND: 'Xu hướng giá',
+  MARKET_INDEX: 'Chỉ số thị trường',
+  BCTN: 'Báo cáo thường niên',
+  ANNUAL_REPORT: 'Báo cáo thường niên',
+  MARKET_ANALYSIS: 'Phân tích thị trường',
+  COMPANY_PROFILE: 'Hồ sơ doanh nghiệp',
+  COMPANY_OVERVIEW: 'Tổng quan doanh nghiệp',
+  FINANCIAL_HEALTH: 'Sức khỏe tài chính',
+  CONTENT: 'Tài liệu doanh nghiệp',
+  REFERENCE_SOURCE: 'Nguồn đối chiếu',
+};
 
+const rawText = value => typeof value === 'string' && value.trim() ? value.trim() : null;
 const text = value => typeof value === 'string' && value.trim() ? value.trim().slice(0, 40) : null;
 
+function metricLabel(code) {
+  const raw = rawText(code);
+  if (!raw) return null;
+  if (METRIC_LABELS[raw]) return METRIC_LABELS[raw];
+  if (/^[A-Z][A-Z0-9_]{3,}$/.test(raw)) return 'Chỉ tiêu tài chính';
+  return raw.slice(0, 40);
+}
+
+function sourceLabel(code) {
+  const raw = rawText(code);
+  if (!raw) return null;
+  if (SOURCE_LABELS[raw]) return SOURCE_LABELS[raw];
+  if (/^[A-Z][A-Z0-9_]{2,}$/.test(raw)) return 'Kho dữ liệu FinMind';
+  return raw.slice(0, 40);
+}
+
 function periodLabel(value) {
-  const raw = text(value);
+  const raw = rawText(value);
   if (!raw) return null;
   if (raw === 'LATEST_AVAILABLE_PERIOD') return 'Kỳ mới nhất';
   const quarter = raw.match(/^(\d{4})-Q([1-4])$/);
   if (quarter) return `Quý ${quarter[2]}/${quarter[1]}`;
-  if (/^\d{4}$/.test(raw)) return `Năm ${raw}`;
+  const fullYear = raw.match(/^(\d{4})(?:-YEAR)?$/);
+  if (fullYear) return `Năm ${fullYear[1]}`;
+  const yearMonth = raw.match(/^(\d{4})-(\d{2})$/);
+  if (yearMonth) return `Tháng ${yearMonth[2]}/${yearMonth[1]}`;
   const day = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (day) return `${day[3]}/${day[2]}/${day[1]}`;
-  return raw;
+  return raw.slice(0, 40);
+}
+
+export function cleanContextBanner(rawContext) {
+  const raw = rawText(rawContext);
+  if (!raw) return 'Nhập câu hỏi để bắt đầu. Bạn có thể hỏi về doanh nghiệp, báo cáo tài chính, giá cổ phiếu hoặc tin tức.';
+  return raw
+    .replace(/\bLATEST_AVAILABLE_PERIOD\b/g, 'Kỳ mới nhất')
+    .replace(/\b([A-Z][A-Z0-9_]{2,})\b/g, token => SOURCE_LABELS[token] || METRIC_LABELS[token] || token);
 }
 
 /** Phạm vi của lượt trả lời gần nhất, dạng [{key,label,value}] chỉ gồm trường backend đã xác định. */
@@ -38,10 +121,10 @@ export function scopeChips(result) {
   if (companies.length) chips.push({ key: 'companies', label: 'Mã', value: companies.join(', ') });
   const periods = (Array.isArray(scope.periods) ? scope.periods : []).map(periodLabel).filter(Boolean).slice(0, 4);
   if (periods.length) chips.push({ key: 'periods', label: 'Kỳ', value: periods.join(', ') });
-  const metric = text(scope.metric_code);
-  if (metric) chips.push({ key: 'metric', label: 'Chỉ tiêu', value: METRIC_LABELS[metric] || metric });
-  const source = text(scope.source_type);
-  if (source) chips.push({ key: 'source', label: 'Nguồn', value: SOURCE_LABELS[source] || source });
+  const metric = metricLabel(scope.metric_code);
+  if (metric) chips.push({ key: 'metric', label: 'Chỉ tiêu', value: metric });
+  const source = sourceLabel(scope.source_type);
+  if (source) chips.push({ key: 'source', label: 'Nguồn', value: source });
   return chips;
 }
 

@@ -226,7 +226,7 @@ def test_shared_release_alias_requires_exact_frozen_parent_and_same_origin(monke
     monkeypatch.setattr(shared_source, 'read_release_root', root)
     class Conn:
         async def fetch(self, sql, *args):
-            assert "cv.status='FROZEN'" in sql and 'p.locator_json=$3::jsonb' in sql
+            assert "cv.status IN('FROZEN','ARCHIVED')" in sql and 'p.locator_json=$3::jsonb' in sql
             assert 'cd.document_hash=d.sha256' in sql and "md5('shared:'" in sql
             return [dict(index_version_id=parent)] if str(args[-1]) == chunk else []
     value = asyncio.run(_annual_binding(Conn(), row, locator, CID, {}))

@@ -93,7 +93,9 @@ async def latest_news(retriever, scope):
                   AND d.doc_type='NEWS' AND t.superseded_at IS NULL
                   AND (cardinality($3::text[])=0 OR coalesce(c.symbol,t.locator_json->>'symbol')=ANY($3)
                        OR EXISTS (SELECT 1 FROM news_articles n WHERE n.article_id::text=t.locator_json->>'source_id'
-                                  AND n.symbols && $3::text[]))
+                                  AND n.symbols && $3::text[])
+                       OR EXISTS (SELECT 1 FROM raw_payloads rp WHERE rp.payload_id::text=t.locator_json->'admin_news_snapshot'->>'payload_id'
+                                  AND rp.payload->'article'->'symbols' ?| $3::text[]))
                 ORDER BY d.document_id,t.chunk_index''', uuid.UUID(cid), uuid.UUID(iid), symbols)
             candidates = []
             for raw in rows:
@@ -105,7 +107,7 @@ async def latest_news(retriever, scope):
                 if month and stamp.strftime('%Y-%m')!=month:continue
                 if as_of and not window_start<=stamp.date()<=as_of: continue
                 if urls and url not in urls: continue
-                if publisher and publisher.lower() not in (loc.get('source') or loc.get('publisher') or url or '').lower(): continue
+                if publisher and publisher.lower() not in ' '.join(str(x or '') for x in (loc.get('source'), loc.get('publisher'), url)).lower(): continue
                 if not urls and not query and has_recommendation_headline(row['title']): continue
                 candidates.append((stamp,row,url))
             candidates.sort(key=lambda entry:(entry[0],entry[1]['document_id']), reverse=True)
@@ -202,6 +204,7 @@ def news_body_excerpt(item):
         clean=' '.join(line.split())
         if not clean or clean==title:continue
         if re.match(r'^(?:Ngày đăng:|Ngày xuất bản:|https?://)',clean):continue
+        if re.match(r'^Tin\s+\S+\s*\|',clean,re.I):continue
         if '|' in clean and re.search(r'NEWS|Tin tức|Nguồn:|Ngày đăng|PDF trang',clean):continue
         body.append(clean)
     text=' '.join(body)

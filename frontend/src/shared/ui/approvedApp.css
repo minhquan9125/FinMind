@@ -126,12 +126,12 @@ body.fm-approved .research-chat-log{padding:24px 28px}
 body.fm-approved .research-message-user{width:fit-content;max-width:min(72%,620px);border-radius:14px 14px 3px 14px;background:#126ee9;padding:13px 18px}
 body.fm-approved .research-message-user p:last-child{font-size:13px;line-height:1.85}
 body.fm-approved .research-message-answer{background:transparent;border:0;max-width:min(92%,780px);padding:6px 0 14px}
-body.fm-approved .research-message-answer p{font-size:13px;line-height:1.95}
-body.fm-approved .research-message-label{font-size:9px!important;letter-spacing:.04em}
+body.fm-approved .research-message-answer p,body.fm-approved .research-message-answer .research-md{font-size:13.5px;line-height:1.85}
+body.fm-approved .research-message-label{font-size:11px!important;letter-spacing:.03em}
 body.fm-approved .research-chat-composer{padding:16px 22px 12px;background:white;border-top:1px solid #edf1f7}
 body.fm-approved .research-chat-composer>label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 body.fm-approved .research-chat-composer>div{border:1px solid #dce8fb;border-radius:12px;padding:7px;align-items:flex-end}
-body.fm-approved .research-chat-composer textarea{border:0;border-radius:7px;box-shadow:none;padding:10px 11px;min-height:44px;max-height:144px;font-size:12px}
+body.fm-approved .research-chat-composer textarea{border:0;border-radius:7px;box-shadow:none;padding:10px 11px;min-height:44px;max-height:144px;font-size:14px}
 body.fm-approved .fm-workspace.fm-research .research-chat-composer textarea{min-height:44px;height:44px}
 .approved-news-source{display:inline-flex;margin-left:6px;vertical-align:middle}.approved-news-source svg{width:11px;height:11px}
 body.fm-approved .approved-compact-price-chart>p:first-child{font-size:10px;color:#8a97aa}
@@ -180,8 +180,8 @@ body.fm-approved .fm-laptop-touch-toggle[aria-pressed=true]{background:#e6f0ff;c
 .approved-dashboard-main>.approved-news-card .approved-article{padding:20px 0}
 @media(max-width:900px){.approved-dashboard-grid>.approved-dashboard-rail{grid-column:1;grid-row:4}}
 @media(max-width:600px){.approved-dashboard-main>.approved-news-card .approved-news-list{grid-template-columns:1fr}}
-body.fm-approved .research-chat-composer>p{font-size:9px;color:#8391a4;text-align:center;line-height:1.8}
-body.fm-approved .research-chat-composer>p[role=note]{font-size:9px;color:#8a96a8;margin-top:4px}
+body.fm-approved .research-chat-composer>p{font-size:11px;color:#64748b;text-align:center;line-height:1.6}
+body.fm-approved .research-chat-composer>p[role=note]{font-size:11px;color:#64748b;margin-top:4px}
 body.fm-approved .research-empty{padding:38px 20px}.research-empty h2{font-size:25px!important}
 body.fm-approved .desk-evidence-panel{background:#fff;border:1px solid #e4eaf3;border-radius:12px;overflow-y:auto}
 /* Admin: neutral, compact operational views using the same approved tokens. */

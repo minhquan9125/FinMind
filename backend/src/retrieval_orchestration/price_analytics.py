@@ -418,7 +418,7 @@ class PriceAnalytics:
         }
         return result
 
-    async def answer(self, question, today=None):
+    async def answer(self, question, today=None, *, context=None):
         """A chat result for a price question, or None when the question is not one of these."""
         today = today or self._today or datetime.now(VIETNAM).date()
         symbols = await self.symbols()
@@ -426,6 +426,15 @@ class PriceAnalytics:
             spec = parse(question, symbols, today)
         except PriceQuestionError as exc:
             return self._plain_reply('PRICE_REQUEST_INVALID', str(exc), [])
+        if spec is None and context:
+            prior_companies = [c for c in (context.get('companies') or []) if c in symbols]
+            norm_q = fold(question)
+            if (len(prior_companies) == 1 and _PRICE_WORD.search(norm_q) and not _NOT_PRICE.search(norm_q)
+                    and not find_metrics(norm_q)):
+                try:
+                    spec = parse(f'{question} {prior_companies[0]}', symbols, today)
+                except PriceQuestionError as exc:
+                    return self._plain_reply('PRICE_REQUEST_INVALID', str(exc), [])
         if spec is None:
             return None
         lines, empty = [], []
@@ -439,6 +448,7 @@ class PriceAnalytics:
             return self._plain_reply('PRICE_NOT_AVAILABLE', ' '.join(empty), spec['symbols'])
         draft = '\n\n'.join(lines + empty) + '\n\n' + SOURCE_LINE
         result = self._plain_reply('SUCCESS', draft, spec['symbols'], ready=True)
+        result['scope']['source_type'] = 'PRICE'
         result['scope']['_price_request'] = {**spec, 'days':[d.isoformat() for d in spec['days']],
             'period':[spec['period'][0].isoformat(),spec['period'][1].isoformat(),spec['period'][2]] if spec['period'] else None}
         return result

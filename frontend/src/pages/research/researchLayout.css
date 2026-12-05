@@ -570,3 +570,43 @@
   flex-shrink:0;
   margin-top:2px;
 }
+
+.research-inline-cite {
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  margin:0 2px;
+  padding:0 5px;
+  min-height:18px;
+  border-radius:4px;
+  background:#eaf2ff;
+  border:1px solid #c7ddff;
+  color:#1258c7;
+  font-size:11px;
+  font-weight:700;
+  line-height:1.3;
+  vertical-align:baseline;
+  cursor:pointer;
+  transition:background-color .15s ease,border-color .15s ease;
+}
+
+button.research-inline-cite:hover {
+  background:#d6e7ff;
+  border-color:#93beff;
+}
+
+.desk-source-trigger[data-active="true"] {
+  border-color:#93beff;
+  background:#edf5ff;
+  color:#0e53be;
+}
+
+.research-table-scroll {
+  max-width:100%;
+  -webkit-overflow-scrolling:touch;
+}
+
+.research-md-table th,
+.research-md-table td {
+  line-height:1.55;
+}

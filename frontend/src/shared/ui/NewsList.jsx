@@ -1,5 +1,17 @@
 import AppIcon from "./AppIcon.jsx";
 
+function inferPublisher(article) {
+  if (article?.source) {
+    const lower = String(article.source).trim().toLowerCase();
+    if (lower === "cafef") return "CafeF";
+    if (lower === "fireant") return "FireAnt";
+    return article.source;
+  }
+  const url = String(article?.url || "").toLowerCase();
+  if (url.includes("cafef.vn")) return "CafeF";
+  return "FireAnt";
+}
+
 export default function NewsList({ articles = [], descriptions = false }) {
   return (
     <div className="approved-news-list">
@@ -29,7 +41,7 @@ export default function NewsList({ articles = [], descriptions = false }) {
               </p>
             )}
             <p>
-              {article.source || "FireAnt"} ·{" "}
+              {inferPublisher(article)} ·{" "}
               {article.published_at
                 ? new Date(article.published_at).toLocaleString("vi-VN")
                 : "Chưa rõ ngày công bố"}

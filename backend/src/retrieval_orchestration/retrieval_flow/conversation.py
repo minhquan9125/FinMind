@@ -14,12 +14,19 @@ def _fold(text: str) -> str:
     value = unicodedata.normalize('NFKD', text.lower().replace('đ', 'd'))
     return ' '.join(''.join((c for c in value if not unicodedata.combining(c))).split())
 
-def _resolve_relative_periods(text: str, today: date) -> str:
+def _resolve_relative_periods(text: str, today: date, *, prior_periods=None) -> str:
     """Resolve relative date expressions to explicit periods."""
     folded = _fold(text)
     year = today.year
     month = today.month
     previous_year = year - 1
+    prior_year = None
+    for p in (prior_periods or ()):
+        m = re.match(r'^((?:19|20|21)\d{2})(?:-Q[1-4])?$', str(p or '').strip())
+        if m:
+            prior_year = int(m.group(1))
+            break
+    relative_prev_year = (prior_year - 1) if (prior_year is not None and not re.search(r'\bcung ky\b', folded)) else previous_year
     if month <= 3:
         previous_quarter = 4
         previous_quarter_year = year - 1
@@ -34,7 +41,7 @@ def _resolve_relative_periods(text: str, today: date) -> str:
     replacements = [
         ('\\bnam nay\\b', f'năm {year}'),
         ('\\bnam ngoai\\b', f'năm {previous_year}'),
-        ('\\bnam truoc\\b', f'năm {previous_year}'),
+        ('\\bnam truoc\\b', f'năm {relative_prev_year}'),
         ('\\bquy nay\\b', f'quý {current_quarter}/{year}'),
         ('\\bquy truoc\\b', f'quý {previous_quarter}/{previous_quarter_year}'),
         ('\\bthang nay\\b', f'quý {current_quarter}/{year}'),

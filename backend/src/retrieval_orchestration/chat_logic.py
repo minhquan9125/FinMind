@@ -41,17 +41,48 @@ def descriptor(doc):
     return dict(session_id=doc['session_id'], preview=preview, saved_at=doc['saved_at'], turns=len(messages))
 
 
+_SOURCE_NAMES = {
+    'BCTC': 'Báo cáo tài chính',
+    'FINANCIAL_STATEMENT': 'Báo cáo tài chính',
+    'BCTN': 'Báo cáo thường niên',
+    'ANNUAL_REPORT': 'Báo cáo thường niên',
+    'NEWS': 'Tin tức',
+    'PRICE': 'Giá cổ phiếu',
+    'PRICE_TREND': 'Xu hướng giá',
+    'MARKET_ANALYSIS': 'Phân tích thị trường',
+    'COMPANY_PROFILE': 'Hồ sơ doanh nghiệp',
+    'COMPANY_OVERVIEW': 'Tổng quan doanh nghiệp',
+    'FINANCIAL_HEALTH': 'Sức khỏe tài chính',
+    'CONTENT': 'Tài liệu doanh nghiệp',
+}
+
+
+def _period_text(p: str) -> str:
+    if p == 'LATEST_AVAILABLE_PERIOD':
+        return 'Kỳ mới nhất'
+    if '-Q' in p:
+        y, _, q = p.partition('-Q')
+        return f'Quý {q}/{y}'
+    return p
+
+
 async def summary(doc):
     if doc.get('metadata', {}).get('execution_mode') != 'LIVE':
         return (await restore_session(doc)).context_summary()
     from .live_research import METRIC_ALIASES
+    from .metric_vocabulary import label as metric_label
     scope = doc.get('metadata', {}).get('live_context', {})
     if not scope: return 'Nhập mã công ty, kỳ và chỉ tiêu hoặc chủ đề tin tức cần tra cứu.'
+    m_code = scope.get('metric_code')
+    m_name = (METRIC_ALIASES.get(m_code, (None,))[0] or metric_label(m_code) or m_code) if m_code else ''
+    s_code = scope.get('source_type')
+    s_name = _SOURCE_NAMES.get(s_code, s_code) if s_code else ''
+    periods = [_period_text(str(p)) for p in (scope.get('periods') or []) if p]
     return ' | '.join(filter(None, (
         'Công ty: '+', '.join(scope.get('companies', [])) if scope.get('companies') else '',
-        'Kỳ: '+', '.join(scope.get('periods', [])) if scope.get('periods') else '',
-        'Chỉ tiêu: '+METRIC_ALIASES.get(scope['metric_code'], (scope['metric_code'],))[0] if scope.get('metric_code') else '',
-        'Nguồn: '+scope['source_type'] if scope.get('source_type') else '')))
+        'Kỳ: '+', '.join(periods) if periods else '',
+        'Chỉ tiêu: '+m_name if m_name else '',
+        'Nguồn: '+s_name if s_name else '')))
 
 
 async def snapshot(doc):

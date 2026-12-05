@@ -149,13 +149,13 @@ class MarketResearch:
         if not snapshots:
             return dict(
                 status='NO_DATA', reason_code='NO_DAILY_MARKET_NEWS',
-                message='Chua co ban tin thi truong tong hop hoac tin noi bat dung ngay tu nguon hien co.',
+                message='Chưa có bản tin thị trường tổng hợp hoặc tin nổi bật đúng ngày từ nguồn hiện có.',
             )
         return dict(
             status='EVIDENCE_READY', reason_code='MARKET_DAILY_DIGEST_READY',
             evidence_pack=feed_pack(snapshots[:8]),
             freshness={'stale': False, 'provider': 'fireant'},
-            message='Da lay ban tin tong hop va uu tien cac tin noi bat trong ngay.',
+            message='Đã lấy bản tin tổng hợp và ưu tiên các tin nổi bật trong ngày.',
         )
 
     def _analysis(self, symbol, scope, live, news, trend=None, health=None):

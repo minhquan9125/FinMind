@@ -30,10 +30,13 @@ LIMIT $1
 def to_article(row):
     url = row.get('source_url') or ''
     parsed = urlsplit(url)
-    safe = url if parsed.scheme == 'https' and parsed.hostname in ('fireant.vn', 'www.fireant.vn') else None
+    host = (parsed.hostname or '').lower()
+    is_cafef = host in ('cafef.vn', 'www.cafef.vn')
+    is_fireant = host in ('fireant.vn', 'www.fireant.vn')
+    safe = url if parsed.scheme == 'https' and (is_fireant or is_cafef) else None
     return {'id': row['id'], 'title': row['title'], 'description': '', 'url': safe,
             'published_at': row.get('published_at'), 'category': None, 'marker': 'uncheck',
-            'source': 'fireant', 'origin': 'database'}
+            'source': 'cafef' if is_cafef else 'fireant', 'origin': 'database'}
 
 
 async def recent_db_news(pool, limit):

@@ -1,6 +1,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { scopeChips, outcomeNotice, followUps } from './scopeView.js';
+import { cleanContextBanner, scopeChips, outcomeNotice, followUps } from './scopeView.js';
+
+test('scope chips map COMPANY_PROFILE, OWNERS_EQUITY, ratios and clean context banners', () => {
+  const chips = scopeChips({
+    scope: {
+      companies: ['FPT'],
+      periods: ['2025-YEAR', '2026-09'],
+      metric_code: 'OWNERS_EQUITY',
+      source_type: 'COMPANY_PROFILE',
+    },
+  });
+  assert.deepEqual(chips.map(c => c.value), ['FPT', 'Năm 2025, Tháng 09/2026', 'Vốn chủ sở hữu', 'Hồ sơ doanh nghiệp']);
+  assert.equal(
+    cleanContextBanner('Công ty: FPT | Kỳ: LATEST_AVAILABLE_PERIOD | Chỉ tiêu: OWNERS_EQUITY | Nguồn: COMPANY_PROFILE'),
+    'Công ty: FPT | Kỳ: Kỳ mới nhất | Chỉ tiêu: Vốn chủ sở hữu | Nguồn: Hồ sơ doanh nghiệp'
+  );
+});
 
 test('scope chips show only backend-resolved fields and hide private state', () => {
   const chips = scopeChips({ scope: { companies: ['FPT'], periods: ['2025-Q2'], metric_code: 'NET_REVENUE',
