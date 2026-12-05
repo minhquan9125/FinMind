@@ -31,6 +31,10 @@ class AccessUpdate(BaseModel):
         return value.strip()
 
 
+class HandoverAdminRequest(AccessUpdate):
+    replacement_user_id: UUID
+
+
 @router.get('')
 async def users(search: str=Query('',max_length=100),role: str=Query('',max_length=40),offset: int=Query(0,ge=0),limit: int=Query(20,ge=1,le=100)):
     return await repository.list_users(get_pool(),search=search,role=role,offset=offset,limit=limit)
@@ -50,6 +54,16 @@ async def change_access(user_id: UUID,payload: AccessUpdate,principal=Depends(ac
     except repository.UserAccessError as exc:
         status=404 if str(exc)=='USER_NOT_FOUND' else 403 if str(exc)=='ACTOR_NOT_ADMINISTRATOR' else 409
         raise HTTPException(status,detail=str(exc)) from None
+
+
+@router.post('/{user_id}/handover-admin')
+async def handover_admin(user_id: UUID,payload: HandoverAdminRequest,principal=Depends(access)):
+    try:
+        return await repository.handover_admin(get_pool(),user_id,principal.user_id,**payload.model_dump())
+    except repository.UserAccessError as exc:
+        code=str(exc)
+        status=404 if code in {'USER_NOT_FOUND','REPLACEMENT_USER_NOT_FOUND'} else 403 if code=='ACTOR_NOT_ADMINISTRATOR' else 409
+        raise HTTPException(status,detail=code) from None
 
 
 @router.get('/{user_id}/conversations')

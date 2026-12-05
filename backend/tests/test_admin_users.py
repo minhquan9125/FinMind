@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid4
 
@@ -33,13 +34,21 @@ class _FakeTx:
     def __init__(self, conn, readonly=False):
         self.conn = conn
         self.readonly = readonly
+        self._snapshot = None
+        self._audit_len = 0
 
     async def __aenter__(self):
         self.conn.in_readonly_tx = self.readonly
+        if not self.readonly:
+            self._snapshot = copy.deepcopy(self.conn.store.users)
+            self._audit_len = len(self.conn.store.audit_history)
         return self
 
     async def __aexit__(self, exc_type, exc, tb):
         self.conn.in_readonly_tx = False
+        if exc_type is not None and not self.readonly and self._snapshot is not None:
+            self.conn.store.users = self._snapshot
+            del self.conn.store.audit_history[self._audit_len:]
         return False
 
 
@@ -107,6 +116,33 @@ class _FakeConn:
                 }
                 for item in items
             ]
+        if "WHERE u.is_active IS TRUE AND r.role_code = 'ADMINISTRATOR'" in sql:
+            return [
+                {"user_id": u["user_id"], "email": u["email"]}
+                for u in self.store.users.values()
+                if u["is_active"] and "ADMINISTRATOR" in u["roles"]
+            ]
+        if "NOT EXISTS" in sql and "r.role_code='ADMINISTRATOR'" in sql:
+            candidates = [
+                {
+                    "user_id": u["user_id"],
+                    "email": u["email"],
+                    "full_name": u["full_name"],
+                    "is_active": u["is_active"],
+                    "updated_at": u["updated_at"],
+                    "roles": sorted(u["roles"], key=lambda r: (ROLE_PRIORITY.get(r, 4), r)),
+                }
+                for u in self.store.users.values()
+                if u["is_active"] and "ADMINISTRATOR" not in u["roles"]
+            ]
+            candidates.sort(
+                key=lambda u: (
+                    -self.store.users[u["user_id"]]["created_at"].timestamp(),
+                    (u["email"] or "").lower(),
+                    str(u["user_id"]),
+                )
+            )
+            return candidates[:100]
         if "FROM public.roles" in sql:
             return list(AVAILABLE_ROLES)
         if "FROM research_chat.conversations" in sql:
@@ -136,6 +172,9 @@ class _FakeConn:
             target, actor, is_active, roles, expected_updated_at, reason = args
             if self.store.raise_error_code is not None:
                 raise asyncpg.RaiseError(self.store.raise_error_code)
+            actor_user = self.store.users.get(actor)
+            if not actor_user or not actor_user["is_active"] or "ADMINISTRATOR" not in actor_user["roles"]:
+                raise asyncpg.RaiseError("ACTOR_NOT_ADMINISTRATOR")
             user = self.store.users.get(target)
             if user is None:
                 raise asyncpg.RaiseError("USER_NOT_FOUND")
@@ -143,16 +182,24 @@ class _FakeConn:
                 raise asyncpg.RaiseError("USER_ACCESS_CHANGED")
             if target == actor and (not is_active or "ADMINISTRATOR" not in roles):
                 raise asyncpg.RaiseError("CANNOT_REMOVE_OWN_ADMIN_ACCESS")
+            if user["is_active"] and "ADMINISTRATOR" in user["roles"] and (not is_active or "ADMINISTRATOR" not in roles):
+                admin_count = sum(
+                    1 for u in self.store.users.values() if u["is_active"] and "ADMINISTRATOR" in u["roles"]
+                )
+                if admin_count <= 1:
+                    raise asyncpg.RaiseError("LAST_ACTIVE_ADMIN_REQUIRED")
             user["is_active"] = is_active
             user["roles"] = list(roles)
             user["updated_at"] = user["updated_at"] + timedelta(seconds=1)
-            self.store.last_audit = {
+            entry = {
                 "target": target,
                 "actor": actor,
                 "is_active": is_active,
                 "roles": list(roles),
                 "reason": reason,
             }
+            self.store.last_audit = entry
+            self.store.audit_history.append(entry)
             return "SELECT 1"
         raise AssertionError(f"Unexpected execute SQL: {sql}")
 
@@ -240,6 +287,7 @@ class FakeAdminStore:
         self.queries: list[tuple[str, tuple]] = []
         self.raise_error_code: str | None = None
         self.last_audit: dict | None = None
+        self.audit_history: list[dict] = []
         self.local_role: str | None = None
         self.rls_user_id: str | None = None
 
@@ -478,3 +526,133 @@ def test_change_access_validations_conflict_mappings_and_self_protection(admin_e
                 reason="Lỗi bất ngờ",
             )
         )
+
+
+def test_last_real_admin_requires_promoting_another_user_before_removal(admin_env):
+    client, _, store = admin_env
+    now = datetime(2026, 12, 1, 9, 0, tzinfo=timezone.utc)
+
+    # Seed synthetic .test accounts like live DB (admin.team@finmind.test + user.team@finmind.test)
+    synthetic_admin_id = UUID(int=901)
+    synthetic_user_id = UUID(int=902)
+    store.users[synthetic_admin_id] = {
+        "user_id": synthetic_admin_id,
+        "email": "admin.team.20261105@finmind.test",
+        "full_name": "Seed Admin Test",
+        "is_active": True,
+        "created_at": now,
+        "updated_at": now,
+        "last_login_at": None,
+        "roles": ["ADMINISTRATOR"],
+        "trace_count": 0,
+        "password_hash": "$argon2id$secret",
+    }
+    store.users[synthetic_user_id] = {
+        "user_id": synthetic_user_id,
+        "email": "researcher.team.20261105@finmind.test",
+        "full_name": "Seed Researcher Test",
+        "is_active": True,
+        "created_at": now,
+        "updated_at": now,
+        "last_login_at": None,
+        "roles": ["RESEARCHER"],
+        "trace_count": 0,
+        "password_hash": "$argon2id$secret",
+    }
+
+    listing = client.get("/api/v1/admin/users").json()
+    # Synthetic .test admin does NOT inflate active_admin_count (still 2 real admins)
+    assert listing["active_admin_count"] == 2
+    candidate_emails = [c["email"] for c in listing["admin_candidates"]]
+    assert "researcher.team.20261105@finmind.test" not in candidate_emails
+    assert candidate_emails == [
+        "newest.user@finmind.vn",
+        "evaluator@finmind.vn",
+        "engineer@finmind.vn",
+    ]
+
+    # Step 1: With 2 real admins, admin_old_id CAN directly demote admin_multi_id
+    demote_second = client.put(
+        f"/api/v1/admin/users/{store.admin_multi_id}/access",
+        json={
+            "is_active": True,
+            "roles": ["RESEARCHER"],
+            "expected_updated_at": store.users[store.admin_multi_id]["updated_at"].isoformat(),
+            "reason": "Chuyển quản trị phụ về người dùng",
+        },
+    )
+    assert demote_second.status_code == 200
+
+    # Now ONLY 1 real active Administrator (admin_old_id) remains!
+    listing_after = client.get("/api/v1/admin/users").json()
+    assert listing_after["active_admin_count"] == 1
+
+    # Direct removal of the last real Admin MUST fail with 409 LAST_ACTIVE_ADMIN_REQUIRED
+    # (even if attempted by another actor such as the synthetic .test admin)
+    direct_remove = client.put(
+        f"/api/v1/admin/users/{store.admin_old_id}/access",
+        json={
+            "is_active": True,
+            "roles": ["RESEARCHER"],
+            "expected_updated_at": store.users[store.admin_old_id]["updated_at"].isoformat(),
+            "reason": "Thử hủy admin cuối cùng trực tiếp",
+        },
+    )
+    assert direct_remove.status_code == 409
+    assert direct_remove.json()["detail"] == "LAST_ACTIVE_ADMIN_REQUIRED"
+
+    # Reject handing over to synthetic .test user or self
+    bad_synthetic = client.post(
+        f"/api/v1/admin/users/{store.admin_old_id}/handover-admin",
+        json={
+            "replacement_user_id": str(synthetic_user_id),
+            "is_active": True,
+            "roles": ["RESEARCHER"],
+            "expected_updated_at": store.users[store.admin_old_id]["updated_at"].isoformat(),
+            "reason": "Thử bàn giao cho tài khoản test",
+        },
+    )
+    assert bad_synthetic.status_code == 409
+    assert bad_synthetic.json()["detail"] == "REPLACEMENT_ADMIN_REQUIRED"
+
+    # Atomic rollback check: stale expected_updated_at must NOT leave replacement promoted!
+    stale_ts = (store.users[store.admin_old_id]["updated_at"] - timedelta(minutes=5)).isoformat()
+    stale_handover = client.post(
+        f"/api/v1/admin/users/{store.admin_old_id}/handover-admin",
+        json={
+            "replacement_user_id": str(store.researcher_newest_id),
+            "is_active": True,
+            "roles": ["RESEARCHER"],
+            "expected_updated_at": stale_ts,
+            "reason": "Thử bàn giao với timestamp cũ",
+        },
+    )
+    assert stale_handover.status_code == 409
+    assert stale_handover.json()["detail"] == "USER_ACCESS_CHANGED"
+    assert store.users[store.researcher_newest_id]["roles"] == ["RESEARCHER"]
+    assert store.users[store.admin_old_id]["roles"] == ["ADMINISTRATOR"]
+
+    # Valid handover: promotes researcher_newest_id to ADMINISTRATOR FIRST, then demotes admin_old_id!
+    store.audit_history.clear()
+    handover_ok = client.post(
+        f"/api/v1/admin/users/{store.admin_old_id}/handover-admin",
+        json={
+            "replacement_user_id": str(store.researcher_newest_id),
+            "is_active": True,
+            "roles": ["RESEARCHER"],
+            "expected_updated_at": store.users[store.admin_old_id]["updated_at"].isoformat(),
+            "reason": "Bàn giao quyền quản trị cho nhân sự mới",
+        },
+    )
+    assert handover_ok.status_code == 200
+    payload = handover_ok.json()
+    assert payload["replacement_admin"]["user_id"] == str(store.researcher_newest_id)
+    assert payload["replacement_admin"]["roles"] == ["ADMINISTRATOR"]
+    assert payload["user"]["user_id"] == str(store.admin_old_id)
+    assert payload["user"]["roles"] == ["RESEARCHER"]
+    assert len(store.audit_history) == 2
+    assert store.audit_history[0]["target"] == store.researcher_newest_id
+    assert store.audit_history[0]["roles"] == ["ADMINISTRATOR"]
+    assert store.audit_history[1]["target"] == store.admin_old_id
+    assert store.audit_history[1]["actor"] == store.researcher_newest_id
+    assert store.audit_history[1]["roles"] == ["RESEARCHER"]
