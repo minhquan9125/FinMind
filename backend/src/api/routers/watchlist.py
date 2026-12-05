@@ -22,6 +22,7 @@ async def watchlist(principal: Principal = Depends(reader), pool=Depends(get_poo
 @router.put("/{symbol}", status_code=204)
 async def follow(symbol: Symbol, principal: Principal = Depends(reader), pool=Depends(get_pool)):
     """Follow a company. Following it again keeps the original pinned time."""
+    # Chuyen business xu ly
     if not await application.follow(pool, principal.user_id, symbol):
         raise HTTPException(status_code=404, detail="Không tìm thấy doanh nghiệp.")
 

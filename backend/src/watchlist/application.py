@@ -10,6 +10,7 @@ async def list_for_user(pool, user_id):
 
 async def follow(pool, user_id, symbol):
     async with pool.acquire() as conn:
+        # Business Rule
         company_id = await repository.find_active_company(conn, symbol.upper())
         if company_id is None:
             return False

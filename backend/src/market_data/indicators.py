@@ -142,7 +142,14 @@ def _adx(h, l, c):
     return dict(adx=_formatted(adx), plus_di=_formatted(pdi[-1]), minus_di=_formatted(mdi[-1]),
                 reading=strength, side=side, meaning=f"{direction} hiện tại {level}")
 
-
+# Tinh toan
+# _macd()	Đánh giá động lượng và xu hướng giá
+# _bollinger()	Đánh giá biến động giá
+# _atr()	Đo mức độ biến động
+# _stochastic()	Đánh giá động lượng giá
+# _mfi()	Đánh giá dòng tiền
+# _obv()	Phân tích khối lượng giao dịch tích lũy
+# _adx()	Đánh giá sức mạnh xu hướng
 def compute_indicators(rows, *, since=None):
     """`since`: ISO day of the last suspected corporate action; only later sessions are used,
     because unadjusted prices across a split would read as a crash."""

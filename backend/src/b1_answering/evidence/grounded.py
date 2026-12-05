@@ -698,6 +698,7 @@ def validate_grounded(payload, evidence, scope=None):
             eid, quote = support['evidence_id'], support['quote']
             if not isinstance(eid, str) or eid not in by_id or not isinstance(quote, str) or not quote.strip():
                 raise CitationError('INVALID_CITATION')
+            # Doan code kiem chung
             located = locate_quote(evidence[eid]['passage'], quote,
                                    column_ocr=evidence[eid].get('source_type') == 'BCTN')
             if located is None:
