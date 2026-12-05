@@ -4,38 +4,21 @@ import { Button, Card, EmptyState, ErrorState, Skeleton, StatusBadge } from "../
 import AdminLayout, { ADMIN_LINKS } from "./AdminLayout.jsx";
 import { localTime } from "./operationsApi.js";
 import { clearResponseCache, staleFirst } from "../../shared/api/responseCache.js";
-import { usersRequest } from "./usersApi.js";
+import {
+  VISIBLE_ROLE_CODES,
+  ROLE_DESCRIPTIONS,
+  formatUserRoles,
+  normalizeRoleSelection,
+  roleName,
+  usersRequest,
+} from "./usersApi.js";
 
-const ROLE_LABELS = {
-  ADMINISTRATOR: "Quản trị viên",
-  DATA_ENGINEER: "Kỹ sư dữ liệu",
-  EVALUATOR: "Người đánh giá",
-  RESEARCHER: "Người dùng",
-};
-const ROLE_DESCRIPTIONS = {
-  ADMINISTRATOR: "Toàn quyền hệ thống — đã bao gồm đầy đủ tất cả quyền quản trị, dữ liệu, đánh giá và Chat.",
-  DATA_ENGINEER: "Chỉ vào mục Thu thập & duyệt tin, Job dữ liệu, Phiên bản kho dữ liệu và trang Chat.",
-  EVALUATOR: "Chỉ vào mục Đánh giá chất lượng câu trả lời AI và trang Chat.",
-  RESEARCHER: "Tài khoản thông thường — chỉ dùng Chat AI và xem thị trường, không vào trang Quản trị.",
-};
-const ROLE_ORDER = ["ADMINISTRATOR", "DATA_ENGINEER", "EVALUATOR", "RESEARCHER"];
-const roleName = (role) => ROLE_LABELS[role] || role;
-const normalizeRoleSelection = (roles = []) => {
-  const sorted = sortRoles(Array.from(new Set(roles)));
-  return sorted.includes("ADMINISTRATOR") ? ["ADMINISTRATOR"] : sorted;
-};
-const formatUserRoles = (roles = []) => {
-  const normalized = normalizeRoleSelection(roles);
-  return normalized.map(roleName).join(", ") || "Chưa có vai trò";
-};
-const rolePriority = (role) => {
-  const index = ROLE_ORDER.indexOf(role);
-  return index === -1 ? ROLE_ORDER.length : index;
-};
+const ROLE_ORDER = VISIBLE_ROLE_CODES;
+const rolePriority = (role) => (role === "ADMINISTRATOR" ? 0 : 1);
 const sortRoles = (roles = []) =>
   [...roles].sort((a, b) => rolePriority(a) - rolePriority(b) || String(a).localeCompare(String(b)));
 const userRolePriority = (roles = []) =>
-  roles.length ? Math.min(...roles.map(rolePriority)) : ROLE_ORDER.length + 1;
+  (roles || []).includes("ADMINISTRATOR") ? 0 : 1;
 const sortUsersAdminFirst = (items = []) =>
   [...items].sort((a, b) => {
     const priorityDiff = userRolePriority(a.roles) - userRolePriority(b.roles);
@@ -56,12 +39,14 @@ export default function AdminUsersPage() {
   const [replacementUserId, setReplacementUserId] = useState(""), [afterHandoverAction, setAfterHandoverAction] = useState("RESEARCHER");
   const [handoverReason, setHandoverReason] = useState(""), [showHandoverPanel, setShowHandoverPanel] = useState(false);
 
-  const availableRoleCodes = sortRoles(
-    Array.from(new Set([...ROLE_ORDER, ...(page?.available_roles || []).map((r) => r.role_code)]))
-  );
+  const availableRoleCodes = ROLE_ORDER;
   const visibleItems = page
     ? sortUsersAdminFirst(
-        roleFilter ? (page.items || []).filter((u) => (u.roles || []).includes(roleFilter)) : page.items
+        roleFilter === "ADMINISTRATOR"
+          ? (page.items || []).filter((u) => (u.roles || []).includes("ADMINISTRATOR"))
+          : roleFilter === "RESEARCHER"
+            ? (page.items || []).filter((u) => !(u.roles || []).includes("ADMINISTRATOR"))
+            : page.items
       )
     : [];
   const selectedId = userId || visibleItems[0]?.user_id;
@@ -78,7 +63,7 @@ export default function AdminUsersPage() {
   useEffect(() => {
     const abort = new AbortController(); setError(""); setLoading(true);
     const params = new URLSearchParams({ search: query, offset: String(offset), limit: "20" });
-    if (roleFilter) params.set("role", roleFilter);
+    if (roleFilter === "ADMINISTRATOR") params.set("role", "ADMINISTRATOR");
     const path = `?${params.toString()}`;
     staleFirst(`admin/users${path}`, () => usersRequest(path, abort.signal), data => { if (!abort.signal.aborted) setPage(data); }).catch(e => { if (!abort.signal.aborted) setError(e.message); })
       .finally(() => { if (!abort.signal.aborted) setLoading(false); });
@@ -189,7 +174,7 @@ export default function AdminUsersPage() {
     {error && <ErrorState message={error} onRetry={() => setRevision(v => v + 1)} />}{!page && !error && <Skeleton rows={5} />}
     {page && loading && <p role="status" className="text-xs text-slate-500">Đang tải người dùng…</p>}
     <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
-      {page && <Card title={`${page.total} người dùng`} description={listDescription}>
+      {page && <Card title={`${roleFilter === "RESEARCHER" ? Math.max(0, page.total - (page.items || []).filter((u) => (u.roles || []).includes("ADMINISTRATOR")).length) : page.total} người dùng`} description={listDescription}>
         <ul className="space-y-2">{visibleItems.map(item => {
           const isAdmin = (item.roles || []).includes("ADMINISTRATOR");
           const formattedRoles = formatUserRoles(item.roles);
@@ -254,26 +239,20 @@ export default function AdminUsersPage() {
               <div className="space-y-2.5">
                 <p className="text-sm font-bold text-slate-900">Chức năng / Vai trò chi tiết</p>
                 {availableRoleCodes.map(roleCode => {
-                  const isOtherWhenAdmin = hasAdminRole && roleCode !== "ADMINISTRATOR";
+                  const isSelectedRole = roleCode === "ADMINISTRATOR" ? hasAdminRole : !hasAdminRole;
                   return (
-                    <label key={roleCode} className={`flex items-start gap-2.5 text-sm ${isOtherWhenAdmin ? "opacity-55" : ""}`}>
+                    <label key={roleCode} className="flex items-start gap-2.5 text-sm">
                       <input
                         type="checkbox"
                         className="mt-0.5"
-                        disabled={(lockDirectAdminRemoval && roleCode === "ADMINISTRATOR") || isOtherWhenAdmin}
-                        checked={roleCode === "ADMINISTRATOR" ? hasAdminRole : !hasAdminRole && form.roles.includes(roleCode)}
+                        disabled={lockDirectAdminRemoval}
+                        checked={isSelectedRole}
                         onChange={e => setForm(f => {
+                          if (lockDirectAdminRemoval) return { ...f, roles: ["ADMINISTRATOR"] };
                           if (roleCode === "ADMINISTRATOR") {
-                            if (e.target.checked) return { ...f, roles: ["ADMINISTRATOR"] };
-                            if (lockDirectAdminRemoval) return { ...f, roles: ["ADMINISTRATOR"] };
-                            return { ...f, roles: ["RESEARCHER"] };
+                            return { ...f, roles: e.target.checked ? ["ADMINISTRATOR"] : ["RESEARCHER"] };
                           }
-                          return {
-                            ...f,
-                            roles: e.target.checked
-                              ? sortRoles(Array.from(new Set([...f.roles.filter(r => r !== "ADMINISTRATOR"), roleCode])))
-                              : f.roles.filter(r => r !== roleCode),
-                          };
+                          return { ...f, roles: e.target.checked ? ["RESEARCHER"] : ["ADMINISTRATOR"] };
                         })}
                       />
                       <span>
@@ -351,9 +330,7 @@ export default function AdminUsersPage() {
                     value={afterHandoverAction}
                     onChange={e => setAfterHandoverAction(e.target.value)}
                   >
-                    <option value="RESEARCHER">Hủy quyền Admin — chuyển về Người dùng thông thường</option>
-                    <option value="DATA_ENGINEER">Hủy quyền Admin — chuyển về Kỹ sư dữ liệu</option>
-                    <option value="EVALUATOR">Hủy quyền Admin — chuyển về Người đánh giá</option>
+                    <option value="RESEARCHER">Hủy quyền Admin — chuyển về Người dùng</option>
                     <option value="LOCK">Hủy quyền Admin và khóa luôn tài khoản này</option>
                   </select>
                 </label>

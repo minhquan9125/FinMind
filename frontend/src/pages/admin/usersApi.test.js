@@ -1,6 +1,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { usersRequest } from "./usersApi.js";
+import { VISIBLE_ROLE_CODES, formatUserRoles, normalizeRoleSelection, roleName, usersRequest } from "./usersApi.js";
+
+test("visible roles expose only Quản trị viên and Người dùng", () => {
+  assert.deepEqual(VISIBLE_ROLE_CODES, ["ADMINISTRATOR", "RESEARCHER"]);
+  assert.equal(roleName("ADMINISTRATOR"), "Quản trị viên");
+  assert.equal(roleName("RESEARCHER"), "Người dùng");
+  assert.equal(roleName("DATA_ENGINEER"), "Người dùng");
+  assert.equal(roleName("EVALUATOR"), "Người dùng");
+  assert.deepEqual(normalizeRoleSelection(["ADMINISTRATOR", "RESEARCHER"]), ["ADMINISTRATOR"]);
+  assert.deepEqual(normalizeRoleSelection(["DATA_ENGINEER"]), ["RESEARCHER"]);
+  assert.equal(formatUserRoles(["ADMINISTRATOR"]), "Quản trị viên");
+  assert.equal(formatUserRoles(["EVALUATOR"]), "Người dùng");
+});
 
 test("account changes send authentication, version and reason", async () => {
   const oldFetch = globalThis.fetch, oldStorage = globalThis.localStorage;
