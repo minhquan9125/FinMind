@@ -809,12 +809,10 @@ def _review(ident, payload, actor):
 
 
 def _index_with_notification(q, ident, settings):
-    from ...documents.crawl_notifications import notify_admins_index_failure
+    from ...documents.crawl_notifications import notify_admins_index_outcome
     index_job(q, ident, settings)
     try:
-        job = q.get_job(ident)
-        if job['status'] != 'ACTIVE':
-            notify_admins_index_failure(q, ident, settings=settings)
+        notify_admins_index_outcome(q, ident, settings=settings)
     except Exception:
         pass
 
@@ -843,12 +841,13 @@ async def index(payload: Selection, tasks: BackgroundTasks, principal=Depends(da
 
 @router.post('/jobs/{job_id}/activate')
 async def publish(job_id: uuid.UUID, principal=Depends(data_ops)):
-    from ...documents.crawl_notifications import notify_admins_index_failure
+    from ...documents.crawl_notifications import notify_admins_index_failure, notify_admins_index_outcome
     q = queue()
     settings = get_settings()
     try:
         await activate(q, str(job_id), settings)
         q.update_job(str(job_id), 'ACTIVE', activated_by=str(principal.user_id))
+        await run_in_threadpool(lambda: notify_admins_index_outcome(q, str(job_id), settings=settings))
         return q.get_job(str(job_id))
     except ValueError as exc:
         await run_in_threadpool(

@@ -10,13 +10,19 @@ import asyncio
 from collections.abc import Iterable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+import hashlib
+import hmac
 import html
 import inspect
+import json
 import logging
 import os
+import secrets
 from typing import Any
+import urllib.error
+import urllib.request
 
-from ..auth.email_service import send_admin_notification_email
+from ..auth.email_service import _secret_str_value, send_admin_notification_email
 from ..core.config import get_settings
 from ..core.db import get_pool
 from .job_errors import redact
@@ -280,6 +286,19 @@ def get_admin_recipient_emails(
                 "admin_recipient_direct_pg_lookup_failed error_type=%s",
                 type(exc).__name__,
             )
+        for attr in ("database_url", "admin_ingest_database_url"):
+            dsn = _secret_str_value(getattr(cfg, attr, None)).strip()
+            if not dsn:
+                continue
+            try:
+                import psycopg
+
+                with psycopg.connect(dsn, connect_timeout=8) as conn:
+                    emails = _query_sync_conn(conn)
+                if emails:
+                    return emails
+            except Exception:
+                continue
 
     return _fallback_admin_emails(cfg) if cfg is not None else []
 
@@ -641,11 +660,11 @@ def build_crawl_outcome_email(
                 indexed_articles = int(pipeline.get("articles", 0) or 0)
                 idx_err = _extract_error_summary(index_details)
 
-                if auto_activate and idx_status == "ACTIVE":
+                if auto_activate and idx_status in ("ACTIVE", "ARCHIVED"):
                     corpus_status_text = (
                         f"ĐÃ KÍCH HOẠT LÊN CORPUS — {indexed_articles} bài viết đã được lập chỉ mục và phục vụ Chat"
                     )
-                elif not auto_activate and idx_status in ("INDEXED", "ACTIVE"):
+                elif not auto_activate and idx_status in ("INDEXED", "ACTIVE", "ARCHIVED"):
                     corpus_status_text = (
                         f"ĐÃ LẬP CHỈ MỤC CSDL ({idx_status}) — {indexed_articles} bài viết sẵn sàng, chờ kích hoạt Corpus"
                     )
@@ -765,6 +784,381 @@ def build_crawl_outcome_email(
     return is_alert, subject, plain_body, html_body
 
 
+def build_index_success_email(
+    queue: Any,
+    job_id: str,
+) -> tuple[str, str, str]:
+    """Build (subject, plain_body, html_body) when a standalone INDEX/ACTIVATE job completes."""
+    job = queue.get_job(str(job_id))
+    details: Mapping[str, Any] = dict(job.get("details") or {})
+    status = str(job.get("status") or "ACTIVE")
+    resolved_actor = job.get("activated_by") or job.get("actor") or "admin"
+    article_count = len(details.get("article_ids") or [])
+    chunk_count = details.get("shared_chunk_count")
+    timestamp_str = _format_vn_timestamp(job.get("updated_at") or job.get("created_at"))
+
+    if status in ("ACTIVE", "ARCHIVED"):
+        subject = f"[FinMind] Hoàn tất tạo chỉ mục & kích hoạt Corpus ({article_count} bài viết)"
+        headline = "Hoàn tất tạo chỉ mục và kích hoạt phiên bản Corpus mới"
+        lead = (
+            "Tiến trình lập chỉ mục vector/chunk và chuyển phiên bản Corpus phục vụ Chat "
+            "đã hoàn tất thành công."
+        )
+        corpus_state = f"ĐÃ KÍCH HOẠT LÊN CORPUS — {article_count} bài viết đã sẵn sàng phục vụ Chat"
+    else:
+        subject = f"[FinMind] Hoàn tất tạo chỉ mục CSDL ({article_count} bài viết · chờ kích hoạt)"
+        headline = "Hoàn tất tạo chỉ mục CSDL (chờ kích hoạt Corpus)"
+        lead = (
+            "Các bài viết đã duyệt đã được cắt chunk và tạo vector trong CSDL, "
+            "sẵn sàng để quản trị viên bấm kích hoạt Corpus."
+        )
+        corpus_state = f"ĐÃ LẬP CHỈ MỤC ({status}) — Chờ kích hoạt Corpus"
+
+    rows = [
+        ("Thời gian hoàn tất (VN)", timestamp_str),
+        ("Người thực hiện / Nguồn kích hoạt", _format_actor(resolved_actor)),
+        ("Trạng thái tiến trình", status),
+        ("Số bài viết đã lập chỉ mục", str(article_count)),
+    ]
+    if chunk_count is not None:
+        rows.append(("Tổng dữ liệu tìm kiếm chung", f"{int(chunk_count):,} chunk".replace(",", ".")))
+    rows.append(("Trạng thái Corpus", corpus_state))
+
+    plain_lines = [
+        headline,
+        "=" * len(headline),
+        "",
+        lead,
+        "",
+        *(f"- {label}: {val}" for label, val in rows),
+        "",
+        "Hệ thống Quản trị Dữ liệu & Corpus · FinMind",
+    ]
+    plain_body = "\n".join(plain_lines)
+    html_body = _render_html_card(
+        is_alert=False,
+        headline=headline,
+        lead=lead,
+        rows=rows,
+        reasons=[],
+        footer_note="Email tự động từ hệ thống quản trị dữ liệu FinMind ngay khi tiến trình hoàn tất.",
+    )
+    return subject, plain_body, html_body
+
+
+def _smtp_is_configured(settings: Any = None) -> bool:
+    try:
+        cfg = settings or get_settings()
+    except Exception:
+        return False
+    host = str(getattr(cfg, "smtp_host", "") or "").strip()
+    user = str(getattr(cfg, "smtp_username", "") or "").strip()
+    pw = _secret_str_value(getattr(cfg, "smtp_password", None)).strip()
+    return bool(host and user and pw)
+
+
+def _canonical_notif_status(status: str) -> str:
+    return "ACTIVE" if status == "ARCHIVED" else status
+
+
+def _read_job_notif_meta(queue: Any | None, job_id: str | None) -> tuple[str | None, dict[str, Any]]:
+    if queue is None or not job_id:
+        return None, {}
+    try:
+        job = queue.get_job(str(job_id))
+        status = _canonical_notif_status(str(job.get("status") or ""))
+        meta = (job.get("details") or {}).get("email_notification")
+        return status, dict(meta) if isinstance(meta, Mapping) else {}
+    except Exception:
+        return None, {}
+
+
+def _write_job_notif_meta(queue: Any | None, job_id: str | None, meta: dict[str, Any]) -> None:
+    if queue is None or not job_id:
+        return
+    try:
+        from .admin_ingestion import canonical
+
+        with queue.connect() as conn:
+            row = conn.execute("SELECT details FROM jobs WHERE id=?", (str(job_id),)).fetchone()
+            if not row:
+                return
+            data = json.loads(row[0])
+            data["email_notification"] = meta
+            conn.execute("UPDATE jobs SET details=? WHERE id=?", (canonical(data), str(job_id)))
+    except Exception:
+        pass
+
+
+def _already_notified_for_current_status(queue: Any | None, job_id: str | None) -> bool:
+    cur_status, meta = _read_job_notif_meta(queue, job_id)
+    if not cur_status or meta.get("status") != "SENT":
+        return False
+    sent_for = _canonical_notif_status(str(meta.get("sent_for_status") or ""))
+    return bool(sent_for and sent_for == cur_status)
+
+
+def _post_local_relay(url: str, payload_bytes: bytes, timeout: float = 15.0) -> int:
+    req = urllib.request.Request(
+        url,
+        data=payload_bytes,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return int(getattr(resp, "status", 200))
+
+
+def _relay_via_local_backend(queue: Any | None, job_id: str | None) -> bool:
+    """Trigger immediate email dispatch on the local backend container when worker lacks SMTP env."""
+    if queue is None or not job_id:
+        return False
+    if os.environ.get("PYTEST_CURRENT_TEST") and _post_local_relay is _DEFAULT_POST_LOCAL_RELAY:
+        return False
+    try:
+        cur_status, _ = _read_job_notif_meta(queue, job_id)
+        if not cur_status:
+            return False
+        token = secrets.token_hex(32)
+        token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        now_iso = datetime.now(timezone.utc).isoformat()
+        _write_job_notif_meta(
+            queue,
+            job_id,
+            {
+                "status": "PENDING_RELAY",
+                "target_status": cur_status,
+                "token_sha256": token_hash,
+                "requested_at": now_iso,
+            },
+        )
+        port = str(os.environ.get("FINMIND_API_PORT") or "18000").strip()
+        relay_url = str(
+            os.environ.get("FINMIND_INTERNAL_NOTIFY_URL")
+            or f"http://127.0.0.1:{port}/api/v1/internal/job-notification-relay"
+        ).strip()
+        body = json.dumps({"job_id": str(job_id), "token": token}).encode("utf-8")
+        status_code = _post_local_relay(relay_url, body, timeout=15.0)
+        return 200 <= status_code < 300
+    except (urllib.error.URLError, OSError, ValueError) as exc:
+        logger.warning(
+            "local_backend_notification_relay_deferred job_id=%s error_type=%s",
+            job_id,
+            type(exc).__name__,
+        )
+        return False
+    except Exception as exc:
+        logger.warning(
+            "local_backend_notification_relay_error job_id=%s error_type=%s",
+            job_id,
+            type(exc).__name__,
+        )
+        return False
+
+
+_DEFAULT_POST_LOCAL_RELAY = _post_local_relay
+
+
+def _dispatch_job_notification_direct(
+    queue: Any,
+    job_id: str,
+    *,
+    pool: Any = None,
+    settings: Any = None,
+) -> bool:
+    """Send notification for a finished CRAWL or standalone INDEX job using configured SMTP."""
+    job = queue.get_job(str(job_id))
+    kind = str(job.get("kind") or "")
+    status = str(job.get("status") or "")
+    canon_status = _canonical_notif_status(status)
+
+    recipients = get_admin_recipient_emails(pool=pool, settings=settings)
+    if not recipients:
+        return False
+
+    if kind == "INDEX":
+        if status in ("ACTIVE", "INDEXED", "ARCHIVED"):
+            subject, plain_body, html_body = build_index_success_email(queue, str(job_id))
+        else:
+            subject, plain_body, html_body = build_index_failure_email(queue, str(job_id))
+    else:
+        _, subject, plain_body, html_body = build_crawl_outcome_email(queue, str(job_id))
+
+    sent = send_admin_notification_email(recipients, subject, plain_body, html_body)
+    if sent:
+        _write_job_notif_meta(
+            queue,
+            str(job_id),
+            {
+                "status": "SENT",
+                "sent_for_status": canon_status,
+                "sent_at": datetime.now(timezone.utc).isoformat(),
+            },
+        )
+    return sent
+
+
+def consume_and_send_relayed_notification(
+    queue: Any,
+    job_id: str,
+    token: str,
+    *,
+    pool: Any = None,
+    settings: Any = None,
+) -> bool:
+    """Validate one-time relay token in shared queue DB and immediately send admin Gmail."""
+    if not token or not isinstance(token, str):
+        return False
+    try:
+        from .admin_ingestion import canonical
+
+        provided_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        claimed = False
+        with queue.connect() as conn:
+            row = conn.execute("SELECT status,details FROM jobs WHERE id=?", (str(job_id),)).fetchone()
+            if not row:
+                return False
+            cur_status = _canonical_notif_status(str(row[0] or ""))
+            details = json.loads(row[1])
+            meta = details.get("email_notification")
+            if not isinstance(meta, Mapping):
+                return False
+            if meta.get("status") == "SENT" and _canonical_notif_status(str(meta.get("sent_for_status") or "")) == cur_status:
+                return False
+            expected_hash = str(meta.get("token_sha256") or "")
+            if not expected_hash or not hmac.compare_digest(provided_hash, expected_hash):
+                return False
+            details["email_notification"] = {
+                "status": "SENDING",
+                "target_status": cur_status,
+                "claimed_at": datetime.now(timezone.utc).isoformat(),
+            }
+            conn.execute("UPDATE jobs SET details=? WHERE id=?", (canonical(details), str(job_id)))
+            claimed = True
+
+        if not claimed:
+            return False
+        sent = _dispatch_job_notification_direct(queue, str(job_id), pool=pool, settings=settings)
+        if not sent:
+            _write_job_notif_meta(
+                queue,
+                str(job_id),
+                {
+                    "status": "PENDING_RELAY",
+                    "target_status": cur_status,
+                    "requested_at": datetime.now(timezone.utc).isoformat(),
+                },
+            )
+        return sent
+    except Exception as exc:
+        logger.warning(
+            "consume_relayed_notification_failed job_id=%s error_type=%s",
+            job_id,
+            type(exc).__name__,
+        )
+        return False
+
+
+def flush_pending_job_notifications(
+    queue: Any,
+    *,
+    pool: Any = None,
+    settings: Any = None,
+    lookback_hours: float = 18.0,
+) -> int:
+    """Send any pending/missed scheduler notifications once when backend has SMTP configured."""
+    try:
+        cfg = settings or get_settings()
+    except Exception:
+        return 0
+    if not _smtp_is_configured(cfg):
+        return 0
+
+    now_utc = datetime.now(timezone.utc)
+    cutoff = now_utc - timedelta(hours=lookback_hours)
+    relay_grace = now_utc - timedelta(seconds=10)
+    sent_count = 0
+
+    try:
+        recent_jobs = queue.jobs()
+    except Exception:
+        return 0
+
+    for job in recent_jobs:
+        try:
+            jid = str(job.get("id") or "")
+            kind = str(job.get("kind") or "")
+            status = str(job.get("status") or "")
+            actor = str(job.get("actor") or "")
+            details = job.get("details") or {}
+            if not jid or status in ("QUEUED", "RUNNING"):
+                continue
+            if kind not in ("CRAWL", "INDEX"):
+                continue
+            # Scheduler INDEX jobs are already reported inside the parent CRAWL AUTO_PIPELINE email
+            if kind == "INDEX" and actor == "scheduler":
+                continue
+            # Scheduler CRAWL jobs in COMPLETED/PARTIAL wait until follow_up writes 'pipeline'
+            if kind == "CRAWL" and actor == "scheduler" and status in ("COMPLETED", "PARTIAL") and "pipeline" not in details:
+                continue
+
+            updated_raw = str(job.get("updated_at") or job.get("created_at") or "")
+            if updated_raw:
+                parsed = datetime.fromisoformat(updated_raw.replace("Z", "+00:00"))
+                dt_utc = parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+                if dt_utc < cutoff:
+                    continue
+
+            canon_status = _canonical_notif_status(status)
+            meta = details.get("email_notification") if isinstance(details.get("email_notification"), Mapping) else {}
+            m_status = str(meta.get("status") or "")
+            if m_status == "SENT" and _canonical_notif_status(str(meta.get("sent_for_status") or "")) == canon_status:
+                continue
+            if m_status == "SENDING":
+                claimed_raw = str(meta.get("claimed_at") or "")
+                if claimed_raw:
+                    c_dt = datetime.fromisoformat(claimed_raw.replace("Z", "+00:00"))
+                    if (c_dt if c_dt.tzinfo else c_dt.replace(tzinfo=timezone.utc)) > now_utc - timedelta(seconds=60):
+                        continue
+            if m_status == "PENDING_RELAY" and meta.get("token_sha256"):
+                req_raw = str(meta.get("requested_at") or "")
+                if req_raw:
+                    r_dt = datetime.fromisoformat(req_raw.replace("Z", "+00:00"))
+                    if (r_dt if r_dt.tzinfo else r_dt.replace(tzinfo=timezone.utc)) > relay_grace:
+                        continue
+
+            if _dispatch_job_notification_direct(queue, jid, pool=pool, settings=cfg):
+                sent_count += 1
+        except Exception:
+            continue
+
+    return sent_count
+
+
+def notify_admins_index_outcome(
+    queue: Any,
+    job_id: str,
+    *,
+    pool: Any = None,
+    settings: Any = None,
+) -> bool:
+    """Notify all ADMINISTRATOR users immediately when a standalone INDEX/ACTIVATE job finishes."""
+    try:
+        if _already_notified_for_current_status(queue, job_id):
+            return False
+        cfg = settings or get_settings()
+        if not _smtp_is_configured(cfg):
+            return _relay_via_local_backend(queue, job_id)
+        return _dispatch_job_notification_direct(queue, str(job_id), pool=pool, settings=cfg)
+    except Exception as exc:
+        logger.warning(
+            "notify_admins_index_outcome_suppressed job_id=%s error_type=%s",
+            job_id,
+            type(exc).__name__,
+        )
+        return False
+
+
 def notify_admins_index_failure(
     queue: Any | None,
     job_id: str | None = None,
@@ -779,7 +1173,10 @@ def notify_admins_index_failure(
 ) -> bool:
     """Safely send an alert email to all ADMINISTRATOR users when corpus indexing/activation fails."""
     try:
-        recipients = get_admin_recipient_emails(pool=pool, settings=settings)
+        cfg = settings or get_settings()
+        if not _smtp_is_configured(cfg) and queue is not None and job_id and reason_code is None:
+            return _relay_via_local_backend(queue, job_id)
+        recipients = get_admin_recipient_emails(pool=pool, settings=cfg)
         if not recipients:
             return False
         subject, plain_body, html_body = build_index_failure_email(
@@ -791,7 +1188,20 @@ def notify_admins_index_failure(
             article_count=article_count,
             phase=phase,
         )
-        return send_admin_notification_email(recipients, subject, plain_body, html_body)
+        sent = send_admin_notification_email(recipients, subject, plain_body, html_body)
+        if sent and queue is not None and job_id and reason_code is None:
+            cur_status, _ = _read_job_notif_meta(queue, job_id)
+            if cur_status:
+                _write_job_notif_meta(
+                    queue,
+                    job_id,
+                    {
+                        "status": "SENT",
+                        "sent_for_status": cur_status,
+                        "sent_at": datetime.now(timezone.utc).isoformat(),
+                    },
+                )
+        return sent
     except Exception as exc:
         logger.warning(
             "notify_admins_index_failure_suppressed error_type=%s",
@@ -809,14 +1219,17 @@ def notify_admins_crawl_outcome(
 ) -> bool:
     """Safely inspect crawl (+ optional follow-up corpus pipeline) outcome and email all admins.
 
+    If the current worker process lacks SMTP credentials (e.g., ``finmind-news-scheduler``),
+    immediately relays the finished job notification to the local backend container over loopback.
     Never raises so crawl/index jobs and unit tests are never disrupted by notification errors.
     """
     try:
-        recipients = get_admin_recipient_emails(pool=pool, settings=settings)
-        if not recipients:
+        if _already_notified_for_current_status(queue, job_id):
             return False
-        _, subject, plain_body, html_body = build_crawl_outcome_email(queue, str(job_id))
-        return send_admin_notification_email(recipients, subject, plain_body, html_body)
+        cfg = settings or get_settings()
+        if not _smtp_is_configured(cfg):
+            return _relay_via_local_backend(queue, job_id)
+        return _dispatch_job_notification_direct(queue, str(job_id), pool=pool, settings=cfg)
     except Exception as exc:
         logger.warning(
             "notify_admins_crawl_outcome_suppressed job_id=%s error_type=%s",

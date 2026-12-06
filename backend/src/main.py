@@ -9,9 +9,11 @@ import asyncio
 import logging
 import time
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 from .documents.chunk_reconstruction import ReconstructionError
 
 from .api.routers import auth, documents, search, market_data, research_chat, hybrid_router, graph_viewer, admin_jobs
@@ -113,12 +115,22 @@ async def lifespan(app: FastAPI):
             # The chat shares this task's model lock and hybrid cache lock.
             warmup_task = asyncio.create_task(warmup_research(app), name='research-warmup')
             async def recover_queue():
+                from .core.db import get_pool
                 from .documents.admin_ingestion import Queue
+                from .documents.crawl_notifications import flush_pending_job_notifications
                 from .documents.job_recovery import recover_stopped_jobs
                 while True:
                     try:
-                        await asyncio.to_thread(recover_stopped_jobs,Queue(get_settings().admin_ingestion_directory))
-                    except Exception:logger.warning('admin_job_recovery_unavailable')
+                        q_inst = Queue(get_settings().admin_ingestion_directory)
+                        await asyncio.to_thread(recover_stopped_jobs, q_inst)
+                        await asyncio.to_thread(
+                            flush_pending_job_notifications,
+                            q_inst,
+                            pool=get_pool(),
+                            settings=get_settings(),
+                        )
+                    except Exception:
+                        logger.warning('admin_job_recovery_unavailable')
                     await asyncio.sleep(15)
             recovery_task=asyncio.create_task(recover_queue(),name='admin-job-recovery')
             from .core.db import get_pool
@@ -182,6 +194,47 @@ app.include_router(companies.router)
 @app.get("/")
 async def root() -> dict:
     return {"message": "FinMind Backend API is running successfully!", "health": "/api/health"}
+
+
+class _InternalJobNotificationRelay(BaseModel):
+    job_id: str = Field(min_length=1, max_length=128)
+    token: str = Field(min_length=32, max_length=256)
+
+
+@app.post("/api/v1/internal/job-notification-relay", include_in_schema=False)
+async def internal_job_notification_relay(
+    payload: _InternalJobNotificationRelay,
+    request: Request,
+) -> dict:
+    client_host = request.client.host if request.client else ""
+    if (
+        client_host not in {"127.0.0.1", "::1", "testclient"}
+        or "x-forwarded-for" in request.headers
+        or "x-real-ip" in request.headers
+    ):
+        raise HTTPException(status_code=404, detail="Not Found")
+
+    from .core.db import get_pool
+    from .documents.admin_ingestion import Queue
+    from .documents.crawl_notifications import consume_and_send_relayed_notification
+
+    cfg = get_settings()
+    try:
+        pool = get_pool()
+    except Exception:
+        pool = None
+    sent = await run_in_threadpool(
+        lambda: consume_and_send_relayed_notification(
+            Queue(cfg.admin_ingestion_directory),
+            payload.job_id,
+            payload.token,
+            pool=pool,
+            settings=cfg,
+        )
+    )
+    if not sent:
+        raise HTTPException(status_code=403, detail="RELAY_NOT_ACCEPTED")
+    return {"sent": True}
 
 
 def _public_warmup_state(value: object) -> dict:

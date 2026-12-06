@@ -521,3 +521,169 @@ def test_manual_crawl_endpoint_and_zero_new_articles_and_ocr_hold_outcomes(
     plain3, _ = _message_bodies(recorder.sent_messages[2])
     assert "OCR" in plain3
 
+
+def test_scheduler_without_smtp_relays_immediately_to_local_backend_and_never_duplicates(
+    tmp_path, monkeypatch
+):
+    import json as json_mod
+    from src import main as backend_main
+
+    scheduler_cfg = make_smtp_settings(tmp_path, smtp_username="", smtp_password="")
+    backend_cfg = make_smtp_settings(tmp_path)
+    pool = FakeAdminPool(ADMIN_EMAILS)
+    recorder = SMTPRecorder()
+
+    monkeypatch.setattr(email_service.smtplib, "SMTP", recorder)
+    monkeypatch.setattr(crawl_notifications, "get_pool", lambda: pool)
+    monkeypatch.setattr(backend_main, "get_settings", lambda: backend_cfg)
+
+    relay_app = FastAPI()
+    relay_app.post("/api/v1/internal/job-notification-relay")(
+        backend_main.internal_job_notification_relay
+    )
+    client = TestClient(relay_app)
+
+    captured_tokens: list[tuple[str, str]] = []
+
+    def fake_post_local_relay(url: str, payload_bytes: bytes, timeout: float = 15.0) -> int:
+        data = json_mod.loads(payload_bytes.decode("utf-8"))
+        captured_tokens.append((data["job_id"], data["token"]))
+        # While backend handles the relay, backend has full SMTP settings
+        monkeypatch.setattr(email_service, "get_settings", lambda: backend_cfg)
+        monkeypatch.setattr(crawl_notifications, "get_settings", lambda: backend_cfg)
+        try:
+            resp = client.post("/api/v1/internal/job-notification-relay", json=data)
+            return resp.status_code
+        finally:
+            monkeypatch.setattr(email_service, "get_settings", lambda: scheduler_cfg)
+            monkeypatch.setattr(crawl_notifications, "get_settings", lambda: scheduler_cfg)
+
+    monkeypatch.setattr(email_service, "get_settings", lambda: scheduler_cfg)
+    monkeypatch.setattr(crawl_notifications, "get_settings", lambda: scheduler_cfg)
+    monkeypatch.setattr(crawl_notifications, "_post_local_relay", fake_post_local_relay)
+
+    q = Queue(tmp_path)
+    q.config({**q.config(), "auto_approve": True, "auto_index": True, "auto_activate": True})
+    crawl_id, _ = q.create_job("CRAWL", "scheduler", daily_key="fireant:2026-12-06")
+
+    def fake_index_fn(queue_obj, index_ident, _settings):
+        queue_obj.update_job(
+            index_ident,
+            "ARCHIVED",
+            phase="PUBLISHED_NEW_VERSION",
+            corpus_version_id=CORPUS_ID,
+            shared_chunk_count=154,
+        )
+        queue_obj.indexed(index_ident)
+
+    run_full(
+        q,
+        crawl_id,
+        scheduler_cfg,
+        collector=lambda _limit: ([valid_fireant_article(8001)], []),
+        index_fn=fake_index_fn,
+    )
+
+    # Sent IMMEDIATELY right when run_full finished via local backend relay!
+    assert len(captured_tokens) == 1
+    assert len(recorder.sent_messages) == 1
+    msg = recorder.sent_messages[0]
+    assert "[CẢNH BÁO]" not in msg["Subject"]
+    plain, _ = _message_bodies(msg)
+    assert "ĐÃ KÍCH HOẠT LÊN CORPUS" in plain
+
+    # Security checks: proxied headers -> 404; wrong/replayed token -> 403; background flush -> 0 duplicates
+    monkeypatch.setattr(email_service, "get_settings", lambda: backend_cfg)
+    monkeypatch.setattr(crawl_notifications, "get_settings", lambda: backend_cfg)
+    job_id_sent, used_token = captured_tokens[0]
+    assert (
+        client.post(
+            "/api/v1/internal/job-notification-relay",
+            json={"job_id": job_id_sent, "token": used_token},
+            headers={"X-Forwarded-For": "203.0.113.10"},
+        ).status_code
+        == 404
+    )
+    assert (
+        client.post(
+            "/api/v1/internal/job-notification-relay",
+            json={"job_id": job_id_sent, "token": used_token},
+        ).status_code
+        == 403
+    )
+    assert (
+        crawl_notifications.flush_pending_job_notifications(q, pool=pool, settings=backend_cfg)
+        == 0
+    )
+    assert len(recorder.sent_messages) == 1
+
+
+def test_standalone_index_success_and_missed_scheduler_flush_send_completion_emails(
+    tmp_path, monkeypatch
+):
+    cfg = make_smtp_settings(tmp_path)
+    pool = FakeAdminPool(ADMIN_EMAILS)
+    recorder = SMTPRecorder()
+
+    monkeypatch.setattr(api, "get_settings", lambda: cfg)
+    monkeypatch.setattr(email_service, "get_settings", lambda: cfg)
+    monkeypatch.setattr(email_service.smtplib, "SMTP", recorder)
+    monkeypatch.setattr(crawl_notifications, "get_settings", lambda: cfg)
+    monkeypatch.setattr(crawl_notifications, "get_pool", lambda: pool)
+
+    q = Queue(tmp_path)
+    c_id, _ = q.create_job("CRAWL", "admin")
+    crawl_job(q, c_id, lambda _limit: ([valid_fireant_article(9001)], []), notify=False)
+    # Mark manual crawl already notified so flush focuses on the un-notified scheduler job below
+    crawl_notifications._write_job_notif_meta(
+        q, c_id, {"status": "SENT", "sent_for_status": "COMPLETED"}
+    )
+    aid = q.articles()[0]["id"]
+    q.review(aid, "APPROVED", "Đạt chuẩn nội dung.", "admin")
+
+    def fake_ok_index_job(queue_obj, ident, _settings):
+        queue_obj.update_job(
+            ident,
+            "ACTIVE",
+            phase="PUBLISHED_NEW_VERSION",
+            corpus_version_id=CORPUS_ID,
+            shared_chunk_count=46955,
+        )
+
+    monkeypatch.setattr(api, "index_job", fake_ok_index_job)
+
+    app = FastAPI()
+    app.include_router(api.router)
+    app.dependency_overrides[api.access] = lambda: Principal(
+        UUID(int=9), frozenset({"ADMINISTRATOR"})
+    )
+
+    with TestClient(app) as client:
+        resp = client.post("/api/v1/admin/ingestion/index", json={"article_ids": [aid]})
+        assert resp.status_code == 202
+
+    assert len(recorder.sent_messages) == 1
+    assert "Hoàn tất tạo chỉ mục & kích hoạt Corpus" in recorder.sent_messages[0]["Subject"]
+    plain_idx, _ = _message_bodies(recorder.sent_messages[0])
+    assert "46.955 chunk" in plain_idx
+
+    # Simulate a pre-existing scheduler crawl finished earlier today before SMTP relay existed
+    sched_id, _ = q.create_job("CRAWL", "scheduler", daily_key="fireant:2026-12-06")
+    q.update_job(
+        sched_id,
+        "COMPLETED",
+        phase="WAITING_REVIEW",
+        fetched=20,
+        new_articles=14,
+        duplicates=6,
+        auto_review={"approved": 14, "quarantined": 0},
+        pipeline={"stage": "INDEX", "articles": 14, "auto_activate": True, "index_status": "ARCHIVED"},
+    )
+    flushed = crawl_notifications.flush_pending_job_notifications(q, pool=pool, settings=cfg)
+    assert flushed == 1
+    assert len(recorder.sent_messages) == 2
+    assert "14 bài mới" in recorder.sent_messages[1]["Subject"]
+    # Second flush is a strict no-op
+    assert crawl_notifications.flush_pending_job_notifications(q, pool=pool, settings=cfg) == 0
+
+
