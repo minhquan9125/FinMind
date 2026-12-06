@@ -115,9 +115,10 @@ async def classify_with_llm(provider, budget, question: str, *, context: dict | 
 # screening, advice refusal, or previous-turn source follow-ups.
 _EXCLUDE = re.compile(
     r'\b(?:'
-    r'cong ty con|cong ty lien ket|lien ket|co dong|hdqt|hoi dong quan tri|ban lanh dao|chu tich|tong giam doc|nhan su|'
+    r'cong ty con|cong ty lien ket|lien ket|co dong|hdqt|hoi dong quan tri|ban lanh dao|chu tich|tong giam doc|nhan su|thu lao|'
     r'phien|chi tieu|doanh thu|loi nhuan|tai san|no phai tra|von chu so huu|dong tien|von hoa|'
-    r'loc|sang loc|tang|giam|cao nhat|thap nhat|tot nhat|manh nhat|yeu nhat|rsi|sma|roe|roa|pe|pb|eps|'
+    r'khoi luong|volume|thanh khoan|dong cua|mo cua|bien do|niem yet bo sung|'
+    r'loc|sang loc|tang|giam|cao nhat|thap nhat|lon nhat|nho nhat|ky luc|trung binh|average|tot nhat|manh nhat|yeu nhat|rsi|sma|roe|roa|pe|pb|eps|'
     r'so sanh|chenh lech|bien dong|xu huong|'
     r'nen mua|nen ban|mua ma nao|ban ma nao|chon ma nao|khuyen nghi|tu van|du bao|du doan|gia muc tieu|dau tu vao|all in|margin|'
     r'cau truoc|vua roi|vua tra loi|so lieu nay|bai nay|bai bao nay|tin nay|tom tat cuoc chat'
@@ -155,7 +156,8 @@ _COVERAGE_PATTERNS = (
 
 
 def _mentions_specific_company(norm: str) -> bool:
-    known = set(TICKERS) | set(registered_symbols())
+    from ..market_data.universe import BACKGROUND_SYMBOLS
+    known = set(TICKERS) | set(registered_symbols()) | set(BACKGROUND_SYMBOLS) | {'CTR', 'MSN', 'NLG', 'SSI', 'VNM', 'HPG', 'MWG', 'VIC', 'VHM'}
     tokens = {tok.upper() for tok in re.findall(r'\b[a-z]{3,4}\b', norm)}
     if tokens & known:
         return True

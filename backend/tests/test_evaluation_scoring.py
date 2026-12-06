@@ -117,3 +117,22 @@ def test_answers_without_checkable_facts_need_a_human_and_empty_answers_fail():
     assert score_answer('Công ty hoạt động trong lĩnh vực công nghệ.', 'Công nghệ thông tin.')['level'] == 'MANUAL'
     assert score_answer('Doanh thu 5.000 tỷ đồng', '')['level'] == 'FAIL'
     assert score_answer('Doanh thu 5.000 tỷ đồng', None)['score'] == 0.0
+
+
+def test_thousand_vnd_price_notation_and_trieu_ty_scale_match_chat_answers():
+    q11_exp = 'Close ngày 06/10/2026: 57,3 (×1.000 VND). Close ngày 09/04/2026: 58,96. Biến động: −2,82%.'
+    q11_ans = 'Giá đóng cửa của VCB ngày 09/04/2026 là 58,96 nghìn đồng, ngày 06/10/2026 là 57,3 nghìn đồng: giảm 1,66 nghìn đồng (−2,82%).'
+    assert score_answer(q11_exp, q11_ans)['level'] == 'PASS'
+
+    q17_exp = 'Close: 63,9 (×1.000 VND). High=65,1 − Low=63,5 → Biên độ: 1,6 (×1.000 VND).'
+    q17_ans = 'MSN phiên 27/07/2026: giá cao nhất trong phiên 65,1 nghìn đồng; giá thấp nhất trong phiên 63,5 nghìn đồng; giá đóng cửa 63,9 nghìn đồng; biên độ (cao − thấp) 1,6 nghìn đồng.'
+    assert score_answer(q17_exp, q17_ans)['level'] == 'PASS'
+
+    q20_exp = 'Close 30/09: 19,65 → Close 06/10: 19,2 (×1.000 VND). Giảm 0,45 (×1.000 VND), tương đương −2,29%.'
+    q20_ans = 'Giá đóng cửa của MBB ngày 30/09/2026 là 19,65 nghìn đồng, ngày 06/10/2026 là 19,2 nghìn đồng: giảm 0,45 nghìn đồng (−2,29%).'
+    assert score_answer(q20_exp, q20_ans)['level'] == 'PASS'
+
+    q06_exp = 'MB có quy mô tài sản hơn 1,73 triệu tỷ đồng và hệ sinh thái gồm 8 doanh nghiệp thành viên.'
+    assert score_answer(q06_exp, 'Quy mô tài sản hơn 1.730 nghìn tỷ đồng.')['level'] == 'PASS'
+    assert score_answer(q06_exp, 'Quy mô tài sản hơn 1,73 triệu tỷ đồng.')['level'] == 'PASS'
+
