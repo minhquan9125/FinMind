@@ -156,3 +156,79 @@ def test_api_runs_the_chosen_questions_and_reports_them(client):
     assert c.get(f'{base}/runs/{UUID(int=5)}').status_code == 404
     assert c.post(f'{base}/runs/{run_id}/interrupt').json()['detail'] == 'EVALUATION_NOT_RUNNING'
     assert c.post(f'{base}/runs/{UUID(int=5)}/interrupt').status_code == 404
+
+
+def test_unmigrated_postgres_eval_runs_schema_without_review_columns(tmp_path, monkeypatch):
+    """Production PostgreSQL eval_runs from 20261129_shared_admin_state.sql lacks second_reviewer/adjudication columns."""
+    import sqlite3
+    from contextlib import contextmanager
+
+    db_file = tmp_path / 'unmigrated_pg_sim.sqlite'
+    raw_conn = sqlite3.connect(db_file)
+    raw_conn.executescript('''
+        CREATE TABLE eval_runs (
+            id TEXT PRIMARY KEY,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            actor TEXT NOT NULL,
+            status TEXT NOT NULL,
+            total INTEGER NOT NULL,
+            done INTEGER NOT NULL DEFAULT 0,
+            summary TEXT NOT NULL DEFAULT '{}'
+        );
+        CREATE TABLE eval_results (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            run_id TEXT NOT NULL,
+            position INTEGER NOT NULL,
+            qid TEXT NOT NULL,
+            data TEXT NOT NULL
+        );
+    ''')
+    raw_conn.close()
+
+    @contextmanager
+    def connect_unmigrated():
+        conn = sqlite3.connect(db_file)
+        conn.row_factory = sqlite3.Row
+        try:
+            with conn:
+                yield conn
+        finally:
+            conn.close()
+
+    store = EvaluationStore.__new__(EvaluationStore)
+    store.metrics = SimpleNamespace(postgres=True, connect=connect_unmigrated)
+    monkeypatch.setattr('src.documents.admin_state.database_url', lambda: 'postgresql://sim/unmigrated')
+    from src.documents import admin_state
+    admin_state._known.pop(('eval_review_cols', 'postgresql://sim/unmigrated'), None)
+    # Simulate pg_catalog.pg_attribute returning 0 matching review columns
+    admin_state._known[('eval_review_cols', 'postgresql://sim/unmigrated')] = False
+
+    async def behave(question):
+        return draft('Doanh thu đạt 3.984 tỷ đồng.')
+
+    ident = store.create('evaluator-A', len(ITEMS))
+    initial = store.get(ident)
+    assert initial['status'] == 'RUNNING'
+    assert initial['second_reviewer'] is None
+    assert initial['adjudication'] == {}
+    assert initial['summary'] == {}
+
+    with pytest.raises(ValueError, match='SECOND_REVIEWER_MUST_BE_INDEPENDENT'):
+        store.assign_second_reviewer(ident, 'evaluator-A', {'agreed': True})
+
+    reviewed = store.assign_second_reviewer(ident, 'evaluator-B', {'agreed': True, 'note': 'OK'})
+    assert reviewed['second_reviewer'] == 'evaluator-B'
+    assert reviewed['adjudication'] == {'agreed': True, 'note': 'OK'}
+    assert reviewed['summary'] == {}
+
+    asyncio.run(run_evaluation(store, Engine(behave), ident, ITEMS))
+    finished = store.get(ident)
+    assert finished['status'] == 'COMPLETED'
+    assert finished['done'] == 3
+    assert finished['summary']['total'] == 3
+    assert '_second_reviewer' not in finished['summary']
+    assert '_adjudication' not in finished['summary']
+    assert finished['second_reviewer'] == 'evaluator-B'
+    assert finished['adjudication'] == {'agreed': True, 'note': 'OK'}
+

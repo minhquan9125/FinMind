@@ -625,8 +625,11 @@ async def start_evaluation(payload: EvaluationRun, tasks: BackgroundTasks, princ
         raise HTTPException(503, detail='EVALUATION_ENGINE_UNAVAILABLE') from None
     if engine is None: raise HTTPException(503, detail='EVALUATION_ENGINE_UNAVAILABLE')
     store = EvaluationStore(get_settings().admin_ingestion_directory)
-    ident = operation(lambda: store.create(str(principal.user_id), len(chosen)))
-    queue().audit(str(principal.user_id), 'EVALUATION_RUN', ident)
+    def _create_and_audit():
+        run_id = store.create(str(principal.user_id), len(chosen))
+        queue().audit(str(principal.user_id), 'EVALUATION_RUN', run_id)
+        return run_id
+    ident = await run_in_threadpool(lambda: operation(_create_and_audit))
     tasks.add_task(run_evaluation, store, engine, ident, [golden[qid] for qid in chosen])
     return {'run_id': ident, 'status': 'RUNNING', 'total': len(chosen)}
 
