@@ -42,12 +42,15 @@ test('page label shows the visible range and the total', () => {
 });
 
 test('actions follow the real state of the corpus', async () => {
-  const { availableActions } = await import('./corpusView.js');
-  const base = { corpus_version_id: 'a530bc8a-0000', status: 'FROZEN', servable: true, serving: false };
+  const { availableActions, isCitationArchiveOnly } = await import('./corpusView.js');
+  const base = { corpus_version_id: 'a530bc8a-0000', status: 'FROZEN', index_status: 'ACTIVE', servable: true, serving: false };
   assert.deepEqual(availableActions(base).map(a => a.id), ['serve', 'archive']);
   assert.deepEqual(availableActions({ ...base, serving: true }).map(a => a.id), []);
   assert.deepEqual(availableActions({ ...base, servable: false }).map(a => a.id), ['archive']);
   assert.deepEqual(availableActions({ ...base, status: 'ARCHIVED', servable: false }).map(a => a.id), ['restore']);
+  assert.deepEqual(availableActions({ ...base, status: 'ARCHIVED', index_status: 'ARCHIVED', servable: false }).map(a => a.id), []);
+  assert.equal(isCitationArchiveOnly({ ...base, status: 'ARCHIVED', index_status: 'ARCHIVED' }), true);
+  assert.equal(isCitationArchiveOnly({ ...base, status: 'ARCHIVED', index_status: 'ACTIVE' }), false);
   assert.deepEqual(availableActions(null), []);
   assert.doesNotMatch(availableActions(base)[0].confirm, /a530bc8a/);
   assert.match(availableActions(base)[0].confirm, /phiên dữ liệu đã chọn/);

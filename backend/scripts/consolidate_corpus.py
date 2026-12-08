@@ -209,23 +209,35 @@ async def consolidate(conn,settings,apply):
   quote=lambda s:'"'+s.replace('"','""')+'"'
   for fk in fks:
    await conn.execute('ALTER TABLE '+quote(fk['nspname'])+'.'+quote(fk['relname'])+' DROP CONSTRAINT '+quote(fk['conname']))
-  progress('bulk_old_vector_cleanup',preserved_reference_anchors=await conn.fetchval('SELECT count(*) FROM gc_anchors'))
+  # Keep the previous full serving version as an active rollback snapshot
+  # whenever it was not retired by 7-day News expiry; prune older versions.
+  parent_corpus_id=pointer['corpus_version_id']
+  keep_index_ids=[target]
+  keep_corpus_ids=[cid]
+  if base!=target and parent_corpus_id!=cid and await conn.fetchval('''SELECT EXISTS(
+      SELECT 1 FROM public.index_versions iv
+      JOIN public.corpus_versions cv ON cv.index_version_id=iv.index_version_id
+      WHERE iv.index_version_id=$1 AND cv.corpus_version_id=$2
+        AND iv.status='ACTIVE' AND cv.status='FROZEN')''',base,parent_corpus_id):
+   keep_index_ids.append(base)
+   keep_corpus_ids.append(parent_corpus_id)
+  progress('bulk_old_vector_cleanup',preserved_reference_anchors=await conn.fetchval('SELECT count(*) FROM gc_anchors'),rollback_backup_kept=len(keep_index_ids)>1)
   await conn.execute("SET LOCAL statement_timeout='600s'")
-  removed=await conn.execute('''DELETE FROM public.text_chunks t WHERE t.index_version_id<>$1
-    AND NOT EXISTS(SELECT 1 FROM gc_anchors a WHERE a.chunk_id=t.chunk_id)''',target,timeout=600)
+  removed=await conn.execute('''DELETE FROM public.text_chunks t WHERE NOT(t.index_version_id=ANY($1::uuid[]))
+    AND NOT EXISTS(SELECT 1 FROM gc_anchors a WHERE a.chunk_id=t.chunk_id)''',keep_index_ids,timeout=600)
   for fk in fks:
    await conn.execute('ALTER TABLE '+quote(fk['nspname'])+'.'+quote(fk['relname'])+' ADD CONSTRAINT '+quote(fk['conname'])+' '+fk['definition'],timeout=180)
   progress('old_vector_cleanup_completed',removed=removed,validated_source_fks=len(fks))
-  await conn.execute("UPDATE public.index_versions SET status='ARCHIVED' WHERE index_version_id<>$1",target)
-  await conn.execute("UPDATE public.corpus_versions SET status='ARCHIVED' WHERE index_version_id<>$1",target)
+  await conn.execute("UPDATE public.index_versions SET status='ARCHIVED' WHERE NOT(index_version_id=ANY($1::uuid[]))",keep_index_ids)
+  await conn.execute("UPDATE public.corpus_versions SET status='ARCHIVED' WHERE NOT(index_version_id=ANY($1::uuid[]))",keep_index_ids)
   await conn.execute('''DELETE FROM public.corpus_documents cd USING public.corpus_versions cv
-    WHERE cd.corpus_version_id=cv.corpus_version_id AND cv.index_version_id<>$1
+    WHERE cd.corpus_version_id=cv.corpus_version_id AND NOT(cv.index_version_id=ANY($1::uuid[]))
     AND NOT EXISTS(SELECT 1 FROM public.text_chunks t WHERE t.index_version_id=cv.index_version_id
-      AND t.document_id=cd.document_id)''',target)
-  await conn.execute('DELETE FROM public.corpus_facts WHERE corpus_version_id<>$1',cid)
-  await conn.execute('DELETE FROM public.corpus_prices WHERE corpus_version_id<>$1',cid)
+      AND t.document_id=cd.document_id)''',keep_index_ids)
+  await conn.execute('DELETE FROM public.corpus_facts WHERE NOT(corpus_version_id=ANY($1::uuid[]))',keep_corpus_ids)
+  await conn.execute('DELETE FROM public.corpus_prices WHERE NOT(corpus_version_id=ANY($1::uuid[]))',keep_corpus_ids)
   await conn.execute('''UPDATE admin_ops.jobs SET status='ARCHIVED'
-    WHERE kind IN('INDEX','SHARED') AND status IN('ACTIVE','INDEXED') AND id<>$1''',str(target))
+    WHERE kind IN('INDEX','SHARED') AND status IN('ACTIVE','INDEXED') AND NOT(id=ANY($1::text[]))''',[str(i) for i in keep_index_ids])
   # Older imports can still be canonical sources for non-vectorized historical
   # reports. Their small registry rows must survive even without old vectors.
   await conn.execute('CREATE TEMP TABLE gc_source_metadata_indices(index_id uuid PRIMARY KEY) ON COMMIT DROP')

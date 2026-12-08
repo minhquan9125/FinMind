@@ -9,7 +9,7 @@ import AdminLayout, { ADMIN_LINKS } from "./AdminLayout.jsx";
 import { authorizedHeaders } from "../../shared/api/authorization.js";
 import { staleFirst } from "../../shared/api/responseCache.js";
 import { getOperations, localTime } from "./operationsApi.js";
-import { actionErrorMessage, actionSuccessMessage, availableActions, corpusDescription, corpusStatusLabel, corpusTitle, docTypeLabel, embeddingModelLabel, indexStatusLabel, indexTone, pageLabel, servingFirst, typeBreakdown } from "./corpusView.js";
+import { actionErrorMessage, actionSuccessMessage, availableActions, corpusDescription, corpusStatusLabel, corpusTitle, docTypeLabel, embeddingModelLabel, indexStatusLabel, indexTone, isCitationArchiveOnly, pageLabel, servingFirst, typeBreakdown } from "./corpusView.js";
 
 const PAGE = 30;
 
@@ -86,6 +86,7 @@ function Detail({ item, onChanged }) {
         <Row label="Tổng số tài liệu">{Number(item.documents).toLocaleString("vi-VN")}</Row>
       </dl>
       {readableDesc && <p className="mt-3 text-sm text-slate-600">{readableDesc}</p>}
+      {isCitationArchiveOnly(item) && <p className="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-600">Phiên cũ này đã được dọn gọn vector định kỳ để tiết kiệm dung lượng và chỉ giữ lại các tài liệu từng được trích dẫn, không dùng để phục vụ Chat.</p>}
       {actions.length > 0 && <div className="mt-4 flex flex-wrap gap-2">{actions.map(action => <Button key={action.id} disabled={busy} variant={action.tone} onClick={() => perform(action)}>{action.label}</Button>)}</div>}
       {notice && <p role={notice.ok ? "status" : "alert"} className={`mt-3 rounded-lg border p-3 text-sm ${notice.ok ? "border-blue-200 bg-blue-50 text-blue-900" : "border-red-200 bg-red-50 text-red-800"}`}>{notice.text}</p>}
       <div className="mt-4 flex flex-wrap gap-2">{typeBreakdown(item.by_type).map(row =>

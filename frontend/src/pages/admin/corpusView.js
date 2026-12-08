@@ -4,9 +4,10 @@ export const DOC_TYPE_LABELS = {
   FINANCIAL_STATEMENT: "Báo cáo tài chính", ANNUAL_REPORT: "Báo cáo thường niên", NEWS: "Tin tức",
   COMPANY_PROFILE: "Hồ sơ doanh nghiệp", PRICE_HISTORY: "Lịch sử giá", MARKET_INDEX: "Chỉ số thị trường",
   MARKET_SNAPSHOT: "Ảnh chụp thị trường", CORPORATE_DISCLOSURE: "Công bố thông tin",
+  REFERENCE_SOURCE: "Nguồn trích dẫn lưu trữ",
 };
-const CORPUS_STATUS = { FROZEN: "Đã đóng băng", DRAFT: "Bản nháp", ARCHIVED: "Đã lưu trữ" };
-const INDEX_STATUS = { ACTIVE: "Đang hoạt động", BUILDING: "Đang xây dựng", FAILED: "Lỗi", ARCHIVED: "Đã lưu trữ" };
+const CORPUS_STATUS = { FROZEN: "Đã đóng băng", DRAFT: "Bản nháp", ARCHIVED: "Đã lưu trữ", RETIRED: "Đã thu hồi" };
+const INDEX_STATUS = { ACTIVE: "Đang hoạt động", BUILDING: "Đang xây dựng", FAILED: "Lỗi", ARCHIVED: "Đã lưu trữ", RETIRED: "Đã thu hồi" };
 
 export const docTypeLabel = type => DOC_TYPE_LABELS[type] || type || "Không rõ";
 export const corpusStatusLabel = status => CORPUS_STATUS[status] || status || "Không rõ";
@@ -69,6 +70,10 @@ export function pageLabel(page) {
   return `${page.offset + 1}–${Math.min(page.offset + page.limit, page.total)} / ${page.total.toLocaleString("vi-VN")}`;
 }
 
+/** Phiên cũ đã dọn gọn vector (chỉ còn mỏ neo trích dẫn) không thể khôi phục để phục vụ Chat. */
+export const isCitationArchiveOnly = item =>
+  Boolean(item && !item.serving && ["ARCHIVED", "RETIRED"].includes(item.index_status));
+
 /** Thao tác khả dụng cho một phiên, theo trạng thái thật. Phiên đang phục vụ không được lưu trữ. */
 export function availableActions(item) {
   if (!item) return [];
@@ -81,7 +86,7 @@ export function availableActions(item) {
     actions.push({ id: "archive", label: "Lưu trữ", tone: "secondary",
       confirm: "Lưu trữ phiên dữ liệu này? Phiên đã lưu trữ không thể phục vụ Chat cho tới khi khôi phục." });
   }
-  if (item.status === "ARCHIVED") {
+  if (item.status === "ARCHIVED" && !isCitationArchiveOnly(item) && item.index_status !== "FAILED") {
     actions.push({ id: "restore", label: "Khôi phục", tone: "secondary",
       confirm: "Khôi phục phiên dữ liệu này về trạng thái đã đóng băng?" });
   }
