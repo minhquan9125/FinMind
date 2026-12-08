@@ -187,6 +187,10 @@ body:has(.graph-guide) [data-mascot-root]{display:none!important}
 .graph-guide .gg-space-entity{display:flex;align-items:center;gap:5px;color:#173655;font-size:12px;font-weight:700;text-align:left}
 .graph-guide .gg-space-photo{width:24px;height:24px;flex:none;object-fit:contain;background:#fff;border:1px solid #e2ebf4;border-radius:4px}
 .graph-guide .gg-space-photo[data-kind=Person]{object-fit:cover;border-radius:50%}
+.graph-guide .gg-space-photo[data-kind=Event]{width:26px;height:26px;object-fit:cover;border-radius:5px;border-color:#c6b4ee}
+.graph-guide .gg-inspector-thumb{width:100%;max-height:132px;object-fit:cover;border-radius:8px;border:1px solid #dce6f3;background:#fff}
+.graph-guide .gg-inspector-thumb[data-kind=Company]{width:56px;height:56px;padding:6px;object-fit:contain}
+.graph-guide .gg-inspector-thumb[data-kind=Person]{width:64px;height:64px;border-radius:50%;object-fit:cover}
 .graph-guide .gg-spatial-guide{position:absolute;z-index:55;top:12px;left:12px;display:flex;align-items:center;gap:3px;padding:3px;background:#fff;border:1px solid #dbe6f3;border-radius:8px}
 .graph-guide .gg-spatial-guide button{display:inline-flex;align-items:center;gap:4px;min-height:32px;padding:3px 7px;color:#244968;font-size:11px;font-weight:650;border-radius:5px}
 .graph-guide .gg-spatial-guide button:hover{background:#e9f2ff}

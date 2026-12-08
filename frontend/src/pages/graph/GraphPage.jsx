@@ -14,7 +14,7 @@ import { canExpand, evidenceLink, getVisibleGraph, expandForRelation, toggleExpa
 import { graphNodeType, nodeTypes } from "./graphTypes.js";
 import { defaultVersion, displayDate, entityNames, relationNames, relationLabel } from './graphPresentation.js';
 import { TOPICS, sourceShortcuts, projectCompanies, discoverCompanies, matchingCompanies, preferredCandidate, sourceLabel, matchingEdges, topicGraph, relationSentence } from './graphDiscovery.js';
-import { graphCompanyLogo } from './graphImages.js';
+import { graphCompanyLogo, graphImages } from './graphImages.js';
 import './graphUsability.css';
 
 const unknown = "Chưa có thông tin";
@@ -121,6 +121,8 @@ export default function GraphPage() {
   const activeNodeId = chosenNode?.id || rootId;
   const focusedNodeId = relationId ? null : chosenNode?.id;
   const selectedNode = graph?.nodes.find(node => node.id === activeNodeId);
+  const scopedImages = useMemo(() => scoped ? graphImages(scoped.nodes, scoped.edges) : new Map(), [scoped]);
+  const selectedNodeImage = selectedNode ? scopedImages.get(selectedNode.id) : null;
   function change(values, clearSelection = true) {
     setParams(previous => {
       const next = new URLSearchParams(previous);
@@ -295,6 +297,7 @@ export default function GraphPage() {
               options={[{value:"",label:"Chọn một đối tượng"},...visible.nodes.map(node=>({value:node.id,label:`${node.label} · ${entityNames[node.type] || node.type}`}))]}/>
             {chosenNode && <div className="gg-inspector-entity" key={selectedNode.id}>
               <span className="gg-inspector-kind"><GraphMarker type={graphNodeType(selectedNode.type)} />{entityNames[selectedNode.type] || selectedNode.type}</span>
+              {selectedNodeImage && <img className="gg-inspector-thumb" data-kind={selectedNode.type} src={selectedNodeImage} alt="" loading="lazy" />}
               <strong>{selectedNode.label}</strong>
             </div>}
             {canToggleBranch && <Button variant="secondary" onClick={()=>{

@@ -9,6 +9,7 @@ import {BRANCHES,projectBranches,focusContext} from './branchModel.js';
 import {bundleGraphEdges,displayDate} from './graphPresentation.js';
 import {graphNodeType} from './graphTypes.js';
 import {relationSentence} from './graphDiscovery.js';
+import {graphImages} from './graphImages.js';
 export default function BranchExplorer({api,company,initialGraph,initialQuery,Evidence}){
  const network=useRef(null);
  const cache=useRef(new Map()),running=useRef(null),abort=useRef(null),detailAbort=useRef(null);
@@ -78,6 +79,8 @@ export default function BranchExplorer({api,company,initialGraph,initialQuery,Ev
  }
  const networkNodes=useMemo(()=>projection.nodes.filter(node=>node.type!=='Branch'),[projection]);
  const networkEdges=useMemo(()=>bundles.drawn.filter(edge=>!edge.ui),[bundles]);
+ const nodeImages=useMemo(()=>graphImages(networkNodes,networkEdges),[networkNodes,networkEdges]);
+ const focusedImage=focusedNode ? nodeImages.get(focusedNode.id) : null;
  useEffect(()=>{if(pendingBranch.current){network.current?.frame();pendingBranch.current=null;}},[projection]);
  const visibleEntities=projection.nodes.filter(node=>node.type!=='Branch');
  const shownEntities=visibleEntities.filter(node=>focus.visibleNodeIds.has(node.id)).length;
@@ -120,6 +123,7 @@ export default function BranchExplorer({api,company,initialGraph,initialQuery,Ev
    {focusedNode ? <>
     <div className="gg-inspector-entity" key={focusedNode.id}>
      <span className="gg-inspector-kind"><GraphMarker type={selectedType}/>{selectedType.label}</span>
+     {focusedImage && <img className="gg-inspector-thumb" data-kind={focusedNode.type} src={focusedImage} alt="" loading="lazy"/>}
      <strong>{focusedNode.label}</strong>
     </div>
     {selectedFacts.length ? selectedFacts.map(([id,fact])=>{

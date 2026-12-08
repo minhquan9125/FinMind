@@ -8,6 +8,7 @@ import { staleFirst } from "../../shared/api/responseCache.js";
 import { getDashboard } from "./api.js";
 import MarketOverview from "./MarketOverview.jsx";
 import MarketNews from "./MarketNews.jsx";
+import CompanyLogo from "../../shared/ui/CompanyLogo.jsx";
 
 export default function DashboardPage() {
   const { user } = useAuth();
@@ -83,6 +84,12 @@ export default function DashboardPage() {
                     key={company.ticker}
                     to={`/companies/${company.ticker}`}
                   >
+                    <CompanyLogo
+                      ticker={company.ticker}
+                      name={company.name}
+                      logoUrl={company.logoUrl}
+                      size="sm"
+                    />
                     <strong>{company.ticker}</strong>
                     <span>{company.name}</span>
                     <AppIcon name="chevron" />

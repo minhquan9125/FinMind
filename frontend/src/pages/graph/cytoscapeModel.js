@@ -66,6 +66,12 @@ export const graphStyles = [
   { selector:'node.verified-image[kind = "Company"]', style:{
     'background-color':'#ffffff', 'background-width':'86%', 'background-height':'77%', 'background-fit':'contain',
   } },
+  { selector:'node.verified-image[kind = "Person"]', style:{
+    'background-color':'#ffffff', 'background-fit':'cover',
+  } },
+  { selector:'node.verified-image[kind = "Event"]', style:{
+    shape:'roundrectangle', 'background-color':'#ffffff', 'background-fit':'cover', 'border-color':'#9f7aea', 'border-width':2.2,
+  } },
   { selector:'node.root.verified-image', style:{'border-width':2.6,'border-color':'#3a7cce'} },
   { selector:'edge', style:{
     width:1.9, 'line-color':'#729bc9', 'target-arrow-color':'#547eb0', 'target-arrow-shape':'triangle',

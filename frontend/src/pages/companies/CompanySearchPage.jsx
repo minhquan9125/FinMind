@@ -1,6 +1,7 @@
 import UserShell from "../../shared/ui/UserShell.jsx";
 import DeskHeader from "../../shared/ui/DeskHeader.jsx";
 import AppIcon from "../../shared/ui/AppIcon.jsx";
+import CompanyLogo from "../../shared/ui/CompanyLogo.jsx";
 import { useEffect, useState } from "react";
 import { Link, useAuth, useSearchParams } from "../../app/router.jsx";
 import {
@@ -19,7 +20,15 @@ function CompanyPreview({ company }) {
   return (
     <>
       <div className="desk-preview-kicker">Hồ sơ doanh nghiệp</div>
-      <span className="desk-large-ticker">{company.id}</span>
+      <div className="fm-preview-brand">
+        <CompanyLogo
+          ticker={company.id}
+          name={company.name}
+          logoUrl={company.logoUrl}
+          size="lg"
+        />
+        <span className="desk-large-ticker">{company.id}</span>
+      </div>
       <h2>{company.name}</h2>
       <dl>
         <div>
@@ -188,7 +197,12 @@ export default function CompanySearchPage() {
                           className="approved-catalog-company"
                           to={`/companies/${company.id}`}
                         >
-                          <span>{company.id}</span>
+                          <CompanyLogo
+                            ticker={company.id}
+                            name={company.name}
+                            logoUrl={company.logoUrl}
+                            size="md"
+                          />
                           <div>
                             <strong>{company.id}</strong>
                             <small>{company.name}</small>
@@ -220,9 +234,13 @@ export default function CompanySearchPage() {
               {visible.map((company) => (
                 <article key={company.id}>
                   <Link to={`/companies/${company.id}`}>
-                    <span className="approved-company-monogram">
-                      {company.id}
-                    </span>
+                    <CompanyLogo
+                      ticker={company.id}
+                      name={company.name}
+                      logoUrl={company.logoUrl}
+                      size="lg"
+                      className="approved-company-monogram"
+                    />
                     <h2>{company.name}</h2>
                   </Link>
                   <p>

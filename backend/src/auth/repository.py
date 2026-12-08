@@ -241,15 +241,25 @@ async def get_or_create_google_user(
         async with conn.transaction():
             user = await conn.fetchrow(
                 """
-                SELECT user_id, email, full_name, password_hash, is_active
+                SELECT user_id, email, full_name, password_hash, is_active, google_linked
                 FROM public.users
                 WHERE lower(email) = lower($1)
                 """,
                 norm_email,
             )
             if user is not None:
-                if user["password_hash"] is not None:
+                is_google_linked = bool(dict(user).get("google_linked", False))
+                if user["password_hash"] is not None and not is_google_linked:
                     raise PasswordAccountExistsError(norm_email)
+                if not is_google_linked and hasattr(conn, "execute"):
+                    await conn.execute(
+                        """
+                        UPDATE public.users
+                        SET google_linked = true, updated_at = now()
+                        WHERE user_id = $1
+                        """,
+                        user["user_id"],
+                    )
                 return {
                     "user_id": user["user_id"],
                     "email": user["email"],
@@ -257,11 +267,11 @@ async def get_or_create_google_user(
                     "is_active": user["is_active"],
                 }
             new_id = uuid4()
-            # Tạo user mới, password_hash để None vì đăng nhập qua Google
+            # Tạo user mới qua Google với google_linked = true để đặt lại mật khẩu về sau vẫn đăng nhập Google được
             user = await conn.fetchrow(
                 """
-                INSERT INTO public.users (user_id, email, full_name, password_hash, is_active, created_at, updated_at)
-                VALUES ($1, $2, $3, NULL, true, now(), now())
+                INSERT INTO public.users (user_id, email, full_name, password_hash, google_linked, is_active, created_at, updated_at)
+                VALUES ($1, $2, $3, NULL, true, true, now(), now())
                 RETURNING user_id, email, full_name, is_active
                 """,
                 new_id,
@@ -303,7 +313,7 @@ async def replace_password_if_current(
             changed = await conn.fetchval(
                 """
                 UPDATE public.users
-                SET password_hash = $3, updated_at = now()
+                SET password_hash = $3, google_linked = true, updated_at = now()
                 WHERE user_id = $1
                   AND password_hash IS NOT DISTINCT FROM $2
                   AND is_active IS TRUE

@@ -269,10 +269,19 @@ def _registry_tickers() -> dict[str, str]:
     default = Path(__file__).resolve().parents[2] / "sprint4_runtime" / "company.registry.json"
     rows = json.loads(Path(os.environ.get("SPRINT4_COMPANY_REGISTRY", default)).read_text("utf-8"))
     owners: dict[str, set[str]] = {}
+    known_ids = set()
     for row in rows:
+        known_ids.add(row["entity_id"])
         for ticker in row.get("ticker_aliases") or []:
             owners.setdefault(ticker.upper(), set()).add(row["entity_id"])
-    return {t: ids.pop() for t, ids in owners.items() if len(ids) == 1}
+    resolved = {t: ids.pop() for t, ids in owners.items() if len(ids) == 1}
+    for fallback_ticker, fallback_id in (
+        ("ELC", "CMP-5e8ffe9a518de32ce4d6"),
+        ("ITD", "CMP-243eb8962b2cfe01dd82"),
+    ):
+        if fallback_ticker not in resolved and fallback_id in known_ids:
+            resolved[fallback_ticker] = fallback_id
+    return resolved
 
 
 def _build_live_graph_adapter(event_loop=None) -> LiveGraphAdapter | None:

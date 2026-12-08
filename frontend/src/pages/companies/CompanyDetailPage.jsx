@@ -40,6 +40,7 @@ import PriceHistory from "./PriceHistory.jsx";
 import PriceAnalysis from "./PriceAnalysis.jsx";
 import CompanyFinancialSummary from "./CompanyFinancialSummary.jsx";
 import NewsList from "../../shared/ui/NewsList.jsx";
+import CompanyLogo from "../../shared/ui/CompanyLogo.jsx";
 
 const menuPaths = {
   dashboard: "/dashboard",
@@ -366,9 +367,13 @@ export default function CompanyDetailPage() {
                 <div className="flex flex-wrap items-start justify-between gap-4">
                   <div>
                     <div className="approved-company-identity">
-                      <span className="approved-company-monogram">
-                        {company.id}
-                      </span>
+                      <CompanyLogo
+                        ticker={company.id}
+                        name={company.name}
+                        logoUrl={company.logoUrl}
+                        size="lg"
+                        className="approved-company-monogram"
+                      />
                       <div>
                         <div className="flex flex-wrap items-center gap-2">
                           <h1 className="text-3xl font-bold tracking-tight">

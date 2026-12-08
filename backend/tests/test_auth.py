@@ -521,3 +521,90 @@ def test_refresh_rejects_expired_session(monkeypatch):
         "/api/v1/auth/refresh", json={"refresh_token": "e" * 48}
     )
     assert response.status_code == 401
+
+
+def test_google_user_still_logs_in_with_google_after_password_reset(monkeypatch):
+    """Tài khoản đã đăng nhập Google (google_linked=True) sau khi đặt lại mật khẩu vẫn đăng nhập Google bình thường."""
+    import asyncio
+    from src.auth import repository as auth_repo
+
+    class FakeTx:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+    class FakeConn:
+        def __init__(self, row):
+            self.row = row
+
+        def transaction(self):
+            return FakeTx()
+
+        async def fetchrow(self, query, *args):
+            return self.row
+
+        async def execute(self, query, *args):
+            if "SET google_linked = true" in query:
+                self.row["google_linked"] = True
+
+    class FakeAcquire:
+        def __init__(self, conn):
+            self.conn = conn
+
+        async def __aenter__(self):
+            return self.conn
+
+        async def __aexit__(self, *args):
+            return False
+
+    class FakePool:
+        def __init__(self, row):
+            self.conn = FakeConn(row)
+
+        def acquire(self):
+            return FakeAcquire(self.conn)
+
+    user_row = {
+        "user_id": uuid4(),
+        "email": "nhan.google@gmail.com",
+        "full_name": "Hồ Phạm Đăng Nhân",
+        "password_hash": hash_password("ResetPassword!2026"),
+        "is_active": True,
+        "google_linked": True,
+    }
+    pool = FakePool(user_row)
+    found = asyncio.run(
+        auth_repo.get_or_create_google_user(pool, "Nhan.Google@gmail.com", "Hồ Phạm Đăng Nhân")
+    )
+    assert found["email"] == "nhan.google@gmail.com"
+    assert found["user_id"] == user_row["user_id"]
+    assert "password_hash" not in found
+
+    monkeypatch.setenv("GOOGLE_CLIENT_ID", "finmind-test-client.apps.googleusercontent.com")
+    monkeypatch.setattr("src.api.routers.auth.get_pool", lambda: pool)
+    monkeypatch.setattr(
+        "src.api.routers.auth.id_token.verify_oauth2_token",
+        lambda *a, **kw: {
+            "email": "nhan.google@gmail.com",
+            "email_verified": True,
+            "iss": "https://accounts.google.com",
+            "name": "Hồ Phạm Đăng Nhân",
+        },
+    )
+    async def fake_roles(p, uid):
+        return ["RESEARCHER"]
+    async def fake_session(p, uid, th, days):
+        return None
+    async def fake_record(p, uid):
+        return None
+
+    monkeypatch.setattr("src.auth.repository.get_user_roles", fake_roles)
+    monkeypatch.setattr("src.auth.repository.create_session", fake_session)
+    monkeypatch.setattr("src.auth.repository.record_login", fake_record)
+
+    res = client.post("/api/v1/auth/google", json={"credential": "valid-google-token"})
+    assert res.status_code == 200
+    assert res.json()["data"]["user"]["email"] == "nhan.google@gmail.com"
+

@@ -9,7 +9,7 @@ _CODES = {'totalAssets': 'TOTAL_ASSETS', 'liabilities': 'TOTAL_LIABILITIES', 'eq
 _ALL_CODES = [*_CODES.values(), 'NET_REVENUE', 'TOTAL_OPERATING_INCOME']
 
 _CATALOG_SQL = """
-SELECT c.symbol, c.company_name, c.sector, c.exchange, c.industry_type,
+SELECT c.symbol, c.company_name, c.sector, c.exchange, c.industry_type, c.logo_url,
        (SELECT p.period_code FROM financial_reports r JOIN reporting_periods p USING (period_id)
         WHERE r.company_id = c.company_id
         ORDER BY p.end_date DESC, (p.period_type = 'YEAR') DESC LIMIT 1) AS latest_period
@@ -103,8 +103,12 @@ def build_periods(rows, industry_type):
 
 
 def _company(row):
-    return dict(ticker=row['symbol'], name=row['company_name'], sector=row['sector'],
+    logo_url = dict(row).get('logo_url')
+    base = dict(ticker=row['symbol'], name=row['company_name'], sector=row['sector'],
                 exchange=row['exchange'], industryType=row['industry_type'])
+    if logo_url:
+        base['logoUrl'] = logo_url
+    return base
 
 
 async def list_companies(conn):
@@ -113,7 +117,7 @@ async def list_companies(conn):
 
 async def company_detail(conn, symbol):
     row = await conn.fetchrow(
-        'SELECT company_id, symbol, company_name, sector, exchange, industry_type FROM companies '
+        'SELECT company_id, symbol, company_name, sector, exchange, industry_type, logo_url FROM companies '
         'WHERE symbol = $1 AND is_active IS NOT FALSE', symbol)
     if row is None:
         return None

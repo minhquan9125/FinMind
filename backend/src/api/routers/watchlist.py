@@ -12,7 +12,7 @@ router = APIRouter(prefix="/api/watchlist", tags=["watchlist"])
 reader = require_roles(*READ_ROLES)
 Symbol = Annotated[str, Path(pattern=r"^[A-Za-z0-9]{1,10}$")]
 
-_COMPANY = "c.symbol AS ticker, c.company_name AS name, c.sector, c.exchange"
+_COMPANY = "c.symbol AS ticker, c.company_name AS name, c.sector, c.exchange, c.logo_url"
 _ACTIVE = "c.is_active IS NOT FALSE"
 
 

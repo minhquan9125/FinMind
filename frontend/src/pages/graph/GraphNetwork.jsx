@@ -26,7 +26,7 @@ class SpatialBoundary extends Component {
 export default forwardRef(function GraphNetwork(props, ref) {
   const network = useRef(null);
   const [supported, setSupported] = useState(hasWebGL);
-  const [preferSpatial, setPreferSpatial] = useState(() => sessionStorage.getItem('finmind-graph-mode') === '3d');
+  const [preferSpatial, setPreferSpatial] = useState(() => sessionStorage.getItem('finmind-graph-mode') !== '2d');
   function chooseMode(next) {
     setPreferSpatial(next);
     sessionStorage.setItem('finmind-graph-mode', next ? '3d' : '2d');

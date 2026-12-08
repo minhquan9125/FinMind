@@ -184,3 +184,9 @@ Public images from official company websites. Labels and relationships use FinMi
 - [Nguyễn Hải Đăng](https://vietinbank.vn/assets/ecef1f5a-a486-4b34-8022-46a9898bcc99)
 - [Phạm Thị Thu Huyền](https://vietinbank.vn/assets/613b72d3-3d11-4b68-8e05-4966224ebf55)
 - [Mai Hương Thảo](https://vietinbank.vn/assets/2b554747-fffc-4c99-a231-2a1bad862bdf)
+
+
+## Shareholder Events & Institutional Shareholders (10 Project Companies)
+
+- Institutional shareholder badges (`nhnn.webp`, `scic.webp`, `mizuho.webp`, `hanabank.webp`, `mufg.webp`, `viettel.webp`, `samsung-sds.webp`, `masan.webp`, `vnpt.webp`): FinMind vector monogram badges for verified institutional shareholders.
+- Event thumbnails (`events/vcb-event-*.webp`, `events/bid-event-*.webp`, `events/ctg-event-*.webp`, `events/mbb-event-*.webp`, `events/tcb-event-*.webp`, `events/fpt-event-*.webp`, `events/cmg-event-*.webp`, `events/elc-*.webp`, `events/itd-*.webp`, `events/ict-*.webp`): Editorial thumbnails from linked CafeF (`cafef.vn`) and FireAnt (`fireant.vn`) shareholder event & dividend disclosure articles stored in `public.news_articles`.

@@ -22,4 +22,7 @@ export const toView = (company) => ({
   name: company.name || company.ticker,
   sector: company.sector || "Khác",
   exchange: company.exchange || "Chưa có dữ liệu",
+  ...(company.logo_url || company.logoUrl
+    ? { logoUrl: company.logo_url || company.logoUrl }
+    : {}),
 });

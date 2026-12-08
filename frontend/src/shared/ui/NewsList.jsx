@@ -26,38 +26,54 @@ export default function NewsList({ articles = [], descriptions = false }) {
         ) : (
           article.title
         );
+        const thumb = /^(\/images\/|https?:\/\/)/i.test(article.image_url || "")
+          ? article.image_url
+          : null;
         return (
           <article
             key={article.id || `${article.title}-${index}`}
-            className="approved-article"
+            className={`approved-article${thumb ? " approved-article--with-thumb" : ""}`}
           >
-            <div className="approved-article-category">
-              {article.category || "Thị trường & doanh nghiệp"}
-            </div>
-            <h3>{title}</h3>
-            {descriptions && article.description && (
-              <p className="approved-article-description">
-                {article.description}
-              </p>
+            {thumb && (
+              <img
+                className="approved-article-thumb"
+                src={thumb}
+                alt=""
+                loading="lazy"
+                onError={(e) => {
+                  e.currentTarget.style.display = "none";
+                }}
+              />
             )}
-            <p>
-              {inferPublisher(article)} ·{" "}
-              {article.published_at
-                ? new Date(article.published_at).toLocaleString("vi-VN")
-                : "Chưa rõ ngày công bố"}
-              {article.marker === "check" && <> · Có bài tương đồng</>}
-              {url && (
-                <a
-                  className="approved-news-source"
-                  href={url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label={`Mở bài gốc: ${article.title}`}
-                >
-                  <AppIcon name="external" />
-                </a>
+            <div className="approved-article-body">
+              <div className="approved-article-category">
+                {article.category || "Thị trường & doanh nghiệp"}
+              </div>
+              <h3>{title}</h3>
+              {descriptions && article.description && (
+                <p className="approved-article-description">
+                  {article.description}
+                </p>
               )}
-            </p>
+              <p>
+                {inferPublisher(article)} ·{" "}
+                {article.published_at
+                  ? new Date(article.published_at).toLocaleString("vi-VN")
+                  : "Chưa rõ ngày công bố"}
+                {article.marker === "check" && <> · Có bài tương đồng</>}
+                {url && (
+                  <a
+                    className="approved-news-source"
+                    href={url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={`Mở bài gốc: ${article.title}`}
+                  >
+                    <AppIcon name="external" />
+                  </a>
+                )}
+              </p>
+            </div>
           </article>
         );
       })}

@@ -20,7 +20,7 @@ export async function getCompanyCatalog() {
   const data = await readJson("");
   return (data?.items || []).map((item) => ({
     id: item.ticker, name: item.name || item.ticker, sector: item.sector || NO_SECTOR,
-    exchange: item.exchange, latestPeriod: item.latestPeriod,
+    exchange: item.exchange, latestPeriod: item.latestPeriod, logoUrl: item.logoUrl || item.logo_url || null,
   }));
 }
 
@@ -29,6 +29,7 @@ export async function getCompanyFinancials(ticker, signal) {
   const data = await readJson(`/${encodeURIComponent(ticker)}`, signal);
   return data && {
     id: data.ticker, name: data.name || data.ticker, sector: data.sector || NO_SECTOR, exchange: data.exchange,
+    logoUrl: data.logoUrl || data.logo_url || null,
     periods: data.periods || [], reports: data.reports || [], sources: data.sources || [],
   };
 }
