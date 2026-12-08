@@ -6,7 +6,7 @@ COPY frontend/ ./
 ARG VITE_GOOGLE_CLIENT_ID
 ENV VITE_GOOGLE_CLIENT_ID=$VITE_GOOGLE_CLIENT_ID
 ENV VITE_API_BASE_URL=""
-ENV NODE_OPTIONS="--max-old-space-size=768"
+ENV NODE_OPTIONS="--max-old-space-size=1280"
 RUN find src -name '*.test.js' -print0 | xargs -0 node --test
 RUN npm run build
 FROM finmind-frontend:cleanup-697e48cc
