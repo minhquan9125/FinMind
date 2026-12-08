@@ -47,6 +47,8 @@
 .graph-guide .gg-result-header{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:22px 24px 16px}
 .graph-guide .gg-company-heading{display:flex;align-items:center;gap:12px;min-width:0}
 .graph-guide .gg-company-symbol{display:grid;place-items:center;flex-shrink:0;min-width:54px;height:54px;padding:0 10px;border:1px solid #d8e7fd;border-radius:13px;background:#edf4ff;color:#2166d8;font-weight:750;font-size:16px}
+.graph-guide .gg-company-logo{display:block;width:36px;height:31px;object-fit:contain}
+.graph-guide .gg-company-symbol:has(.gg-company-logo){background:#fff}
 .graph-guide .gg-company-heading h2{font-size:22px;font-weight:750;line-height:1.25;color:#173352}
 .graph-guide .gg-company-heading p{margin-top:5px;color:#73839a;font-size:13px;line-height:1.5}
 .graph-guide .gg-view-switch{display:flex;gap:3px;flex-shrink:0;padding:4px;border:1px solid #e0e7f1;border-radius:10px;background:#f5f8fc}
@@ -80,7 +82,7 @@
 .graph-guide .gg-map-layout{--gg-stage-height:clamp(460px,57dvh,640px);display:grid;grid-template-columns:minmax(0,1fr);align-items:start;gap:16px;min-width:0;padding:0 24px 20px}
 .graph-guide .gg-branch-explorer .gg-map-layout{padding:0}
 .graph-guide .gg-map{min-width:0}
-.graph-guide .gg-viewport{overflow:hidden;min-width:0;border:1px solid #dce6f3;border-radius:12px 12px 0 0;background:#fbfdff}
+.graph-guide .gg-viewport{isolation:isolate;overflow:hidden;min-width:0;border:1px solid #dce6f3;border-radius:12px 12px 0 0;background:#fbfdff}
 .graph-guide .gg-viewport[data-focused=true]{border-color:#a7c4eb}
 .graph-guide .gg-canvas-toolbar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;border-bottom:1px solid #e3ebf5;background:#fff}
 .graph-guide .gg-canvas-status{display:flex;align-items:center;gap:7px;min-width:0;color:#7085a0;font-size:12px;font-weight:500}
@@ -91,7 +93,7 @@
 .graph-guide .gg-canvas-controls button{gap:5px;min-width:34px;min-height:34px;padding:5px 8px;border-color:transparent;background:transparent;color:#54708f;font-size:12px;white-space:nowrap}
 .graph-guide .gg-canvas-controls button:hover{background:#edf4ff;color:#2166d8}
 .graph-guide .gg-canvas{height:var(--gg-stage-height);min-width:0;background-color:#fbfdff;background-image:radial-gradient(#d6e1ef .7px,transparent .7px);background-size:24px 24px}
-.graph-guide .gg-canvas:has(.gg-network){background:#fff}
+.graph-guide .gg-canvas:has(.gg-network){background-color:#f8fbff;background-image:radial-gradient(#8eaad537 .8px,transparent .8px);background-size:22px 22px}
 .graph-guide .gg-network-tooltip{position:absolute;z-index:30;max-width:230px;pointer-events:none;border:1px solid #dbe5f1;border-radius:8px;padding:9px 12px;background:#fff;color:#29435f;font-size:12px;line-height:1.5;box-shadow:0 4px 16px #18365412}
 .graph-guide .gg-network-tooltip.gg-relation-tooltip{display:grid;gap:8px;width:300px;max-width:calc(100% - 20px);padding:14px 16px;border-color:#b9cfee;border-radius:10px;white-space:normal;overflow-wrap:anywhere;line-height:1.65}
 .graph-guide .gg-relation-endpoints{color:#718198;font-size:11px}
@@ -172,3 +174,49 @@
 @media(pointer:coarse){.graph-guide :is(.gg-canvas-controls,.gg-branch-tools) button{min-height:44px;min-width:44px}}
 @media(prefers-reduced-motion:reduce){.graph-guide *{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
 body:has(.graph-guide) [data-mascot-root]{display:none!important}
+
+/* Spatial view uses a low-glare stage and keeps research controls in the workspace palette. */
+.graph-guide .gg-space{position:absolute;inset:0;background:radial-gradient(ellipse at 48% 48%,#f8fcff 0%,#edf5fc 60%,#e2eef9 100%);color:#1d3b59}
+.graph-guide .gg-space::before{position:absolute;inset:0;pointer-events:none;content:"";background-image:radial-gradient(#6589ad4d .75px,transparent .75px);background-size:26px 26px;mask-image:radial-gradient(ellipse,#000,transparent 83%)}
+.graph-guide .gg-space button{pointer-events:auto;touch-action:manipulation}
+.graph-guide .gg-space-card{width:max-content;max-width:148px;display:grid;padding:3px 5px;border-radius:7px;background:#fffffffa;border:1px solid #bbd0e6;box-shadow:0 3px 10px #21466b19;text-align:center}
+.graph-guide .gg-space-card[data-root=true]{background:#e7f3ff;border-color:#76a7df}
+.graph-guide .gg-space-card[data-muted=true]{opacity:.65}
+.graph-guide .gg-space-card[data-active=true]{border-color:#3681d1;background:#e7f3ff}
+.graph-guide .gg-space-entity,.graph-guide .gg-space-duty{padding:3px 5px;line-height:1.3;overflow-wrap:anywhere}
+.graph-guide .gg-space-entity{display:flex;align-items:center;gap:5px;color:#173655;font-size:12px;font-weight:700;text-align:left}
+.graph-guide .gg-space-photo{width:24px;height:24px;flex:none;object-fit:contain;background:#fff;border:1px solid #e2ebf4;border-radius:4px}
+.graph-guide .gg-space-photo[data-kind=Person]{object-fit:cover;border-radius:50%}
+.graph-guide .gg-spatial-guide{position:absolute;z-index:55;top:12px;left:12px;display:flex;align-items:center;gap:3px;padding:3px;background:#fff;border:1px solid #dbe6f3;border-radius:8px}
+.graph-guide .gg-spatial-guide button{display:inline-flex;align-items:center;gap:4px;min-height:32px;padding:3px 7px;color:#244968;font-size:11px;font-weight:650;border-radius:5px}
+.graph-guide .gg-spatial-guide button:hover{background:#e9f2ff}
+.graph-guide .gg-space-duty{color:#285b88;font-size:11px;border-top:1px solid #dbe7f3}
+.graph-guide .gg-space-duty:hover{text-decoration:underline}
+.graph-guide .gg-space-relation{display:block;width:max-content;max-width:154px;min-height:26px;padding:4px 8px;border:1px solid #b5cce1;border-radius:6px;background:#ffffffed;color:#285b88;font-size:11px;line-height:1.25;text-align:center;overflow-wrap:anywhere;box-shadow:0 3px 7px #05152b55}
+.graph-guide .gg-space-relation[data-active=true],.graph-guide .gg-space-relation:hover{background:#edf6ff;border-color:#81b4e9}
+.graph-guide .gg-space :is(button):focus-visible,.graph-guide .gg-network-mode button:focus-visible{outline:2px solid #69b8ff;outline-offset:2px}
+.graph-guide .gg-network-mode{position:absolute;z-index:55;inset:12px 12px auto auto;display:flex;align-items:center;gap:3px;background:#fff;border:1px solid #dbe6f3;padding:3px;border-radius:8px;color:#315475;box-shadow:0 2px 7px #081b3624}
+.graph-guide .gg-network-mode button{display:inline-flex;align-items:center;min-height:32px;padding:3px 8px;gap:4px;border-radius:5px;font-size:12px;font-weight:650}
+.graph-guide .gg-network-mode button[aria-pressed=true]{background:#e9f2ff;color:#0b54ac}
+.graph-guide .gg-network-mode button:disabled{opacity:.5}
+.graph-guide .gg-space-loading{padding:16px;color:#355579;font-size:13px}
+.graph-guide .gg-map-footer{padding:14px 16px}
+.graph-guide .gg-legend-panel summary{display:flex;align-items:center;gap:6px;width:fit-content;min-height:30px;cursor:pointer;color:#183655;font-size:13px;font-weight:700;list-style:none}
+.graph-guide .gg-legend-panel summary::-webkit-details-marker{display:none}
+.graph-guide .gg-legend-panel summary svg{transition:transform .2s cubic-bezier(.2,.7,.3,1)}
+.graph-guide .gg-legend-panel[open] summary svg{transform:rotate(180deg)}
+.graph-guide .gg-legend-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,175px),1fr));gap:10px 16px;margin:8px 0 4px}
+.graph-guide .gg-legend-grid dt{display:flex;align-items:center;gap:8px;color:#233e5d;font-size:12px;font-weight:700}
+.graph-guide .gg-legend-grid dd{margin:4px 0 0 24px;color:#455f7a;font-size:11px;line-height:1.45}
+.graph-guide .gg-key{display:inline-block;flex:0 0 16px;height:16px;position:relative}
+.graph-guide .gg-key--company{background:#357add;border:1px solid #2257a9;border-radius:3px}
+.graph-guide .gg-key--person{background:#19a6a8;border:1px solid #07787c;border-radius:50%}
+.graph-guide .gg-key--event{background:#a084ef;border:1px solid #7557bd;clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%)}
+.graph-guide .gg-key--selected{border:2px solid #347fce;border-radius:50%;box-shadow:0 0 0 2px #d9ecff}
+.graph-guide .gg-key:is(.gg-key--directed,.gg-key--context,.gg-key--partner)::before{content:"";position:absolute;left:0;right:0;top:7px;border-top:2px solid #5685be}
+.graph-guide .gg-key--directed::after{content:"";position:absolute;right:1px;top:5px;border-top:2px solid #5685be;border-right:2px solid #5685be;width:6px;height:6px;transform:rotate(45deg)}
+.graph-guide .gg-key.gg-key--context::before{border-top-style:dashed;border-top-color:#788da6}
+.graph-guide .gg-key.gg-key--partner::before{border-top-color:#248982}
+.graph-guide .gg-map-instruction{color:#455f7a}
+@media(max-width:600px){.graph-guide .gg-space-relation{max-width:104px;font-size:10px;padding:3px 5px}.graph-guide .gg-space-card{max-width:98px}.graph-guide .gg-space-entity,.graph-guide .gg-space-duty{font-size:10px}}
+@media(prefers-reduced-motion:reduce){.graph-guide .gg-legend-panel summary svg{transition:none}}

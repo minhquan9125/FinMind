@@ -8,7 +8,7 @@ export function projectCompanies(companies) {
 
 export const TOPICS = [
   {id:'all',label:'Tất cả liên hệ',types:null},
-  {id:'people',label:'Nhân sự và chức vụ',types:['HOLDS_ROLE','FORMER_ROLE','APPOINTS','DISMISSES','RESIGNS','REQUESTS_RESIGNATION']},
+  {id:'people',label:'Nhân sự và chức vụ',types:['HOLDS_ROLE','FORMER_ROLE']},
   {id:'companies',label:'Công ty liên quan',types:['HAS_SUBSIDIARY','HAS_ASSOCIATE','COOPERATES_WITH']},
   {id:'owners',label:'Cổ đông và sở hữu',types:['OWNS_SHARES']},
   {id:'events',label:'Sự kiện',types:['INVOLVES','APPOINTS','DISMISSES','RESIGNS','REQUESTS_RESIGNATION']},

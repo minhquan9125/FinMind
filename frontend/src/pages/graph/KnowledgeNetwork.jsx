@@ -3,6 +3,7 @@ import cytoscape from 'cytoscape';
 import fcose from 'cytoscape-fcose';
 import { edgeKey, graphElements, graphStyles, nodeKey } from './cytoscapeModel.js';
 import { installGraphRepulsion, placeGraphLabel } from './graphRepulsion.js';
+import { spatialLayout } from './spatialGraph.js';
 
 cytoscape.use(fcose);
 
@@ -23,9 +24,9 @@ export default forwardRef(function KnowledgeNetwork({ nodes, edges, rootId, visi
     if (!cy || cy.destroyed()) return;
     const shown = cy.elements(':visible');
     if (shown.length) {
-      cy.fit(shown, host.current.clientWidth < 600 ? 32 : 48);
+      cy.fit(shown, host.current.clientWidth < 600 ? 24 : 36);
       // Keep tiny graphs at a readable natural size.
-      if (cy.zoom() > 1.1) cy.zoom({level:1.1, renderedPosition:{x:cy.width()/2,y:cy.height()/2}});
+      if (cy.zoom() > 1.2) cy.zoom({level:1.2, renderedPosition:{x:cy.width()/2,y:cy.height()/2}});
     }
   }
   useImperativeHandle(ref, () => ({
@@ -59,7 +60,7 @@ export default forwardRef(function KnowledgeNetwork({ nodes, edges, rootId, visi
       cy.on('mouseout', 'node, edge', event => {event.target.removeClass('hovered');setTooltip(null);host.current.style.cursor = '';});
       cy.on('pan zoom grab', () => setTooltip(null));
     } catch {
-      setError('Không thể hiển thị sơ đồ. Bạn có thể chuyển sang Danh sách để đọc dữ liệu và bằng chứng.');
+      setError('Không thể hiển thị sơ đồ. Mở Danh sách để đọc quan hệ và bằng chứng.');
     }
     const observer = new ResizeObserver(() => {
       if (!cy || cy.destroyed()) return;
@@ -93,9 +94,18 @@ export default forwardRef(function KnowledgeNetwork({ nodes, edges, rootId, visi
       previousKey.current = nextKey;
       repulsion.current?.cancel();
       layout.current?.stop();
-      // Use the library's force layout, including labels in collision bounds.
-      // A compact spring layout remains readable when several groups are expanded.
-      layout.current = cy.layout({name:'fcose', quality:'proof', randomize:true, fit:false, animate:false,
+      const directIds = new Set(edges.flatMap(edge =>
+        edge.source === rootId ? [edge.target] : edge.target === rootId ? [edge.source] : []));
+      const useLanes = nodes.length > 11 && directIds.size === nodes.length - 1;
+      const positions = useLanes ? spatialLayout(nodes, edges, rootId) : null;
+      // Use the library's force layout for paths that extend beyond the root's neighborhood.
+      layout.current = cy.layout(positions ? {
+        name:'preset', fit:false,
+        positions:node => {
+          const [x,y] = positions.get(node.data('originalId'));
+          return {x:x*54,y:y*54};
+        },
+      } : {name:'fcose', quality:'proof', randomize:true, fit:false, animate:false,
         padding:48, nodeDimensionsIncludeLabels:true, nodeSeparation:75,
         idealEdgeLength:140, nodeRepulsion:6000, numIter:1600,
         packComponents:false, fixedNodeConstraint:cy.getElementById(nodeKey(rootId)).length ? [{nodeId:nodeKey(rootId),position:{x:0,y:0}}] : undefined,

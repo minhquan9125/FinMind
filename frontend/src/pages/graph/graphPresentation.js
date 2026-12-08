@@ -5,9 +5,25 @@ export const relationNames = {
   RESIGNS: 'Từ nhiệm', REQUESTS_RESIGNATION: 'Đề nghị từ nhiệm',
 };
 export const entityNames = { Company: 'Doanh nghiệp', Person: 'Nhân sự', Event: 'Sự kiện' };
+const personnelTypes = new Set(['HOLDS_ROLE', 'FORMER_ROLE', 'RESIGNS', 'REQUESTS_RESIGNATION', 'APPOINTS', 'DISMISSES']);
+export const isPersonnelRelation = edge => personnelTypes.has(edge.type);
+const eventTypes = new Set(['INVOLVES', 'APPOINTS', 'DISMISSES', 'RESIGNS', 'REQUESTS_RESIGNATION']);
+const companyTypes = new Set(['HAS_SUBSIDIARY', 'HAS_ASSOCIATE', 'COOPERATES_WITH', 'OWNS_SHARES']);
+export const isEventRelation = edge => eventTypes.has(edge.type);
+
+export function showsEntitySubtitle(node, edge) {
+  if (node?.type === 'Person') return edge.type === 'HOLDS_ROLE' || edge.type === 'FORMER_ROLE';
+  return node?.type === 'Company' && companyTypes.has(edge.type);
+}
+
+export function relationTag(edge) {
+  if (edge.type === 'HOLDS_ROLE' && edge.attributes?.position) return edge.attributes.position;
+  return isPersonnelRelation(edge) ? relationLabel(edge) : relationNames[edge.type] || edge.type;
+}
+
 export function relationLabel(edge) {
   const position = edge.attributes?.position;
-  return position && ['HOLDS_ROLE', 'FORMER_ROLE', 'RESIGNS', 'REQUESTS_RESIGNATION', 'APPOINTS', 'DISMISSES'].includes(edge.type)
+  return position && isPersonnelRelation(edge)
     ? `${relationNames[edge.type]}: ${position}` : relationNames[edge.type] || edge.type;
 }
 export function displayDate(value) {
