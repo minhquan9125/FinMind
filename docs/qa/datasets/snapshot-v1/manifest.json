@@ -1,0 +1,97 @@
+{
+  "schema_version": "finmind-qa-snapshot-v1",
+  "purpose": "snapshot regression reference",
+  "financial_truth_certified": false,
+  "formal_b3_acceptance_approved": false,
+  "counts": {
+    "calibration": 40,
+    "final": 80,
+    "extended_reference": 23
+  },
+  "files_sha256": {
+    "calibration": "3ced4ae3735e651cc84216a7896b2a34a225cc5b6cdd353188c84fe7231fa1e4",
+    "final": "b9bf68381810080747c70e1bf1c9678c50c3c9d12931f2a09892bfed4e0c51b3",
+    "extended_reference": "0730cef0bbb3a2f53fc84bfeef25f0f4b5fee234cc0d3f976b74bf4531e823d1"
+  },
+  "sources": {
+    "data/normalized/VCB.json": {
+      "sha256": "bcba274b389e4c664fc277ec99ed1c2699b027c1c1583385236b44d534dc10ee",
+      "dataset_version": "20261029T083727Z",
+      "provider": "VIETCAP_VCI"
+    },
+    "data/normalized/BID.json": {
+      "sha256": "d43203c68b7d83282176806f6b617a45aabc2966bc771e0dd5a44b8c9f69f2ed",
+      "dataset_version": "20261029T083729Z",
+      "provider": "VIETCAP_VCI"
+    },
+    "data/normalized/CTG.json": {
+      "sha256": "64f5dcde15fdec277a58b5d01876d4ab8ef2fdf80048a4e5140f93254eab3f29",
+      "dataset_version": "20261029T083730Z",
+      "provider": "VIETCAP_VCI"
+    },
+    "data/normalized/MBB.json": {
+      "sha256": "07d8a1c94aa0f7d5361ddc95aa35c36d60790f274c39b30730f30bf5d0264124",
+      "dataset_version": "20261029T083732Z",
+      "provider": "VIETCAP_VCI"
+    },
+    "data/normalized/TCB.json": {
+      "sha256": "c691baae5814c79a6569d2716442578c7b84187078cfa6c48ec0d563643a09a2",
+      "dataset_version": "20261029T083733Z",
+      "provider": "VIETCAP_VCI"
+    },
+    "data/normalized/FPT.json": {
+      "sha256": "6c244824b210a90fd8ad2a5c8f4a3f94275889a847728538394cfa92ca5394d7",
+      "dataset_version": "20261029T083735Z",
+      "provider": "VIETCAP_VCI"
+    },
+    "data/normalized/CMG.json": {
+      "sha256": "0f4ffe749d8607770864e516bef2fa29f0f2e360c812314229e849d7e8b199ae",
+      "dataset_version": "20261029T083736Z",
+      "provider": "VIETCAP_VCI"
+    },
+    "data/normalized/ELC.json": {
+      "sha256": "ce52b2ef3377e78adf71f33711f7c300dc3a776e1868d0e8923d405b06b13c88",
+      "dataset_version": "20261029T083738Z",
+      "provider": "VIETCAP_VCI"
+    },
+    "data/normalized/ITD.json": {
+      "sha256": "68b8ff9c6a14338dcfbb590315d628c93960162a4f420596ea5b25512ccc419d",
+      "dataset_version": "20261029T083740Z",
+      "provider": "VIETCAP_VCI"
+    },
+    "data/normalized/ICT.json": {
+      "sha256": "bff1cd080a13aa063ee0feb518501d9c5f4dcc5417881c69e570955c68bcbefa",
+      "dataset_version": "20261029T083741Z",
+      "provider": "VIETCAP_VCI"
+    },
+    "data/News/FPT/events.json": {
+      "sha256": "598cff9fa18ccf0cd70dc0701be5efba309870fd2692063d9293ecaef09eb18f",
+      "provider": "FINMIND_NEWS_EXTRACTION"
+    },
+    "data/News/VCB/events.json": {
+      "sha256": "20302c6d6d11d632160fd82b0220b7e6313a94f439e3b14241a7436aacbcf28f",
+      "provider": "FINMIND_NEWS_EXTRACTION"
+    },
+    "data/News/CTG/events.json": {
+      "sha256": "129442910378b5ec66ab3e43a8d8ac9817f9839c9c7cb9cc2bd13a1b46014f15",
+      "provider": "FINMIND_NEWS_EXTRACTION"
+    },
+    "data/News/MBB/events.json": {
+      "sha256": "7501751b9ffcc048dac0cf45da4d70ee66a605cbf42f1fadb61804a8f8db34bd",
+      "provider": "FINMIND_NEWS_EXTRACTION"
+    },
+    "data/News/TCB/events.json": {
+      "sha256": "20919ec107a3a659203e3278b133bd23637f4cdd370f2b9549855a82d693f519",
+      "provider": "FINMIND_NEWS_EXTRACTION"
+    },
+    "data/router/v3/router_challenge_set.json": {
+      "sha256": "48af335d7ab5b9928a00e4347ff0ef7d1e32bc4897c22c093340b0ffe7498aba",
+      "dataset_version": "router-v3-year-correlation-challenge-v2-reviewed"
+    }
+  },
+  "limitations": [
+    "SOURCE_NATIVE and UNKNOWN scope are retained from unverified source metadata.",
+    "calibration and final cover numerical snapshot lookup; extended_reference covers S1 2025 snapshot, News event provenance, and router challenge/refusal cases.",
+    "Final answers must stay out of retrieval queries, prompts and parameter tuning."
+  ]
+}
