@@ -1,0 +1,4480 @@
+{
+  "TC_S1_001": {
+    "mode": "automatic",
+    "reason": "Xác nhận danh mục nguồn được duyệt cho VCB/FPT, URL hợp lệ và cơ chế cách ly nguồn ngoài allowlist.",
+    "selectors": [
+      "tests/qa_v11/test_sprint1_pipeline.py::test_s1_001_collect_approved_vcb_and_fpt_sources"
+    ]
+  },
+  "TC_S1_002": {
+    "mode": "automatic",
+    "reason": "SQLite Queue: nạp D1 hai lần, kiểm duplicate, nạp phiên thay nội dung, mở lại kho và đối chiếu digest, URL, ngày và nguyên bản.",
+    "selectors": [
+      "tests/qa_v11/test_source_versions.py::test_identical_document_and_changed_revision_keep_original"
+    ]
+  },
+  "TC_S1_003": {
+    "mode": "automatic",
+    "reason": "Dùng Cleaner với dữ liệu 0, null và abc. Kiểm giá trị sạch, lỗi và raw bất biến.",
+    "selectors": [
+      "tests/qa_v11/test_financial_fixtures.py::test_zero_null_and_invalid_raw_stays_unchanged"
+    ]
+  },
+  "TC_S1_004": {
+    "mode": "automatic",
+    "reason": "Bộ đọc facts thực: FPT 100 tỷ FY2024 và 20 tỷ Q1 giữ đúng kỳ, giá trị và đơn vị, raw không đổi.",
+    "selectors": [
+      "tests/qa_v11/test_fact_oracles.py::test_fpt_annual_100_and_q1_20_keep_units_and_periods"
+    ]
+  },
+  "TC_S1_005": {
+    "mode": "automatic",
+    "reason": "Kiểm chunk dựng từ News và truy xuất vector mẫu D1 quay ngược đúng document/chunk/locator.",
+    "selectors": [
+      "tests/test_admin_ingestion.py::test_chunker_and_snapshot_reconstruction_keep_exact_source",
+      "tests/qa_v11/test_sprint1_pipeline.py::test_s1_005_vector_poc_chunk_retrieval_and_reverse_locator"
+    ]
+  },
+  "TC_S1_006": {
+    "mode": "automatic",
+    "reason": "Truy vấn graph 2 hop trên fixture đã duyệt, xác minh đủ chứng cứ và xuất xứ từng cạnh.",
+    "selectors": [
+      "tests/qa_v11/test_sprint1_pipeline.py::test_s1_006_two_hop_graph_traversal_with_provenance"
+    ]
+  },
+  "TC_S1_007": {
+    "mode": "automatic",
+    "reason": "Extractor thực với nguyên văn FPT và CMG là hai doanh nghiệp công nghệ, hai company registry; không tạo quan hệ hợp tác hoặc sở hữu.",
+    "selectors": [
+      "tests/qa_v11/test_relation_cooccurrence.py::test_fpt_and_cmg_cooccurrence_creates_no_business_edge"
+    ]
+  },
+  "TC_S1_008": {
+    "mode": "automatic",
+    "reason": "Xác nhận bộ câu hỏi tham chiếu ban đầu có đáp án/locator gắn nguồn và tách biệt hoàn toàn khỏi tập final.",
+    "selectors": [
+      "tests/qa_v11/test_sprint1_pipeline.py::test_s1_008_initial_reference_questions_have_pinned_locators_and_not_final",
+      "tests/qa_v11/test_reference_integrity.py::test_extended_reference_set_has_pinned_sources_and_no_leakage"
+    ]
+  },
+  "TC_S1_009": {
+    "mode": "automatic",
+    "reason": "Truy ngược cạnh FPT -> bản ghi trích xuất -> document_id/chunk_id/locator gốc.",
+    "selectors": [
+      "tests/qa_v11/test_sprint1_pipeline.py::test_s1_009_trace_edge_fpt_to_extraction_and_document_locator"
+    ]
+  },
+  "TC_S1_010": {
+    "mode": "automatic",
+    "reason": "SQLite Queue: URL từ nguồn ngoài danh mục và URL giả mạo bị cách ly với lý do, không tạo được job index.",
+    "selectors": [
+      "tests/qa_v11/test_source_versions.py::test_unapproved_source_cannot_be_promoted_by_automatic_review"
+    ]
+  },
+  "TC_S1_011": {
+    "mode": "automatic",
+    "reason": "Kiểm bộ kiểm tra metadata từ chối tài liệu nhầm mã công ty trước khi nạp vào corpus.",
+    "selectors": [
+      "tests/qa_v11/test_sprint1_pipeline.py::test_s1_011_reject_mismatched_company_metadata"
+    ]
+  },
+  "TC_S1_012": {
+    "mode": "automatic",
+    "reason": "Nạp hai tài liệu khác công ty cùng tên tệp và xác nhận document_id/scope/chunk_id tách biệt hoàn toàn.",
+    "selectors": [
+      "tests/test_db_ingest.py::test_rerun_produces_identical_ids",
+      "tests/qa_v11/test_sprint1_pipeline.py::test_s1_012_same_filename_different_company_and_content_stay_distinct"
+    ]
+  },
+  "TC_S1_013": {
+    "mode": "automatic",
+    "reason": "Dùng Cleaner giữ số âm và 0, giữ chuỗi số chuẩn và báo lỗi dấu phân cách không được hỗ trợ.",
+    "selectors": [
+      "tests/qa_v11/test_financial_fixtures.py::test_negative_zero_and_ambiguous_grouping"
+    ]
+  },
+  "TC_S1_014": {
+    "mode": "automatic",
+    "reason": "Bộ đọc facts thực: FY2024 trả 100, Q4 trả 30, nhãn năm/quý và đơn vị không trộn.",
+    "selectors": [
+      "tests/qa_v11/test_fact_oracles.py::test_annual_100_never_uses_q4_30"
+    ]
+  },
+  "TC_S1_015": {
+    "mode": "automatic",
+    "reason": "Kiểm tìm kiếm vector trên corpus V2 đang phục vụ loại trừ triệt để chunk thuộc V1.",
+    "selectors": [
+      "tests/test_filtered_vector_search.py::test_filtered_search_binds_frozen_corpus_membership",
+      "tests/qa_v11/test_sprint1_pipeline.py::test_s1_015_active_corpus_v2_excludes_v1_chunks"
+    ]
+  },
+  "TC_S1_016": {
+    "mode": "automatic",
+    "reason": "Kiểm truy vấn hai chiều sở hữu (con và mẹ) giữ nguyên hướng cạnh không đảo chiều.",
+    "selectors": [
+      "tests/test_graph_company_direction.py::test_incoming_company_edge_is_not_a_related_company_owned_by_fpt",
+      "tests/test_graph_company_direction.py::test_outgoing_company_edge_is_kept",
+      "tests/qa_v11/test_sprint1_pipeline.py::test_s1_016_directed_ownership_edge_never_inverts_direction"
+    ]
+  },
+  "TC_S1_017": {
+    "mode": "automatic",
+    "reason": "Loader Golden thực: Q01 có câu hỏi/đáp án và dấu review nhưng thiếu mọi nguồn/locator phải chưa được xác minh.",
+    "selectors": [
+      "tests/qa_v11/test_reference_integrity.py::test_question_without_reference_source_cannot_be_verified"
+    ]
+  },
+  "TC_S2_001": {
+    "mode": "automatic",
+    "reason": "Cleaner và bộ đọc facts dùng đúng FPT FY2024=100/Q1=20, kiểm raw bất biến, giá trị và đơn vị theo từng kỳ.",
+    "selectors": [
+      "tests/qa_v11/test_financial_fixtures.py::test_normalized_fpt_fy_and_q1_remain_separate",
+      "tests/qa_v11/test_fact_oracles.py::test_fpt_annual_100_and_q1_20_keep_units_and_periods"
+    ]
+  },
+  "TC_S2_002": {
+    "mode": "automatic",
+    "reason": "Dùng Cleaner kiểm số 0, loại null, báo trường lạ trong audit, từ chối NaN và giữ nguyên raw.",
+    "selectors": [
+      "tests/qa_v11/test_financial_fixtures.py::test_nan_is_rejected_and_zero_is_serialized_as_number"
+    ]
+  },
+  "TC_S2_003": {
+    "mode": "automatic",
+    "reason": "Cô lập lỗi thu thập theo mã chứng khoán, không làm hỏng mã hợp lệ còn lại.",
+    "selectors": [
+      "tests/qa_v11/test_sprint2_ingestion.py::test_s2_003_and_021_collector_error_isolation_and_selective_retry"
+    ]
+  },
+  "TC_S2_004": {
+    "mode": "automatic",
+    "reason": "Lọc bài News theo khoảng ngày và phân trang ổn định, không lặp/rơi bản ghi.",
+    "selectors": [
+      "tests/qa_v11/test_sprint2_ingestion.py::test_s2_004_news_date_range_filter_and_pagination"
+    ]
+  },
+  "TC_S2_005": {
+    "mode": "automatic",
+    "reason": "SQLite Queue: hai tài liệu cùng tiêu đề, URL và nội dung khác nhau giữ ID, hash, công ty và nội dung riêng sau mở lại.",
+    "selectors": [
+      "tests/qa_v11/test_source_versions.py::test_same_title_different_urls_preserve_both_sources"
+    ]
+  },
+  "TC_S2_006": {
+    "mode": "automatic",
+    "reason": "SQLite Queue: bỏ riêng ngày và công ty, chạy review, kiểm lý do cách ly, không tự điền giá trị và không có ID được duyệt.",
+    "selectors": [
+      "tests/qa_v11/test_source_versions.py::test_missing_date_or_company_is_quarantined_with_reason"
+    ]
+  },
+  "TC_S2_007": {
+    "mode": "automatic",
+    "reason": "PDF có text layer ưu tiên bộ tách chữ gốc, không gọi nhầm Tesseract OCR.",
+    "selectors": [
+      "tests/test_admin_news_ocr.py::test_native_pdf_reuses_existing_extractor_without_tesseract",
+      "tests/qa_v11/test_sprint2_ingestion.py::test_s2_007_008_026_pdf_text_layer_vs_scan_ocr_routing"
+    ]
+  },
+  "TC_S2_008": {
+    "mode": "automatic",
+    "reason": "Trang PDF scan được định tuyến sang Tesseract OCR và bảo toàn tọa độ BBox/bảng.",
+    "selectors": [
+      "tests/test_admin_news_ocr.py::test_image_reuses_existing_tesseract_functions",
+      "tests/qa_v11/test_sprint2_ingestion.py::test_s2_007_008_026_pdf_text_layer_vs_scan_ocr_routing"
+    ]
+  },
+  "TC_S2_009": {
+    "mode": "automatic",
+    "reason": "Xử lý lỗi schema và rate limit từ Gemini Vision an toàn, không ghi đè nguồn sạch.",
+    "selectors": [
+      "tests/qa_v11/test_sprint2_ingestion.py::test_s2_009_010_018_027_028_vision_errors_and_ocr_crosscheck"
+    ]
+  },
+  "TC_S2_010": {
+    "mode": "automatic",
+    "reason": "Phát hiện bất đồng số liệu giữa OCR và Vision, đánh dấu mismatch chờ duyệt.",
+    "selectors": [
+      "tests/test_financial_verification.py::test_decide_mismatch_only_when_label_found_with_other_number",
+      "tests/qa_v11/test_sprint2_ingestion.py::test_s2_009_010_018_027_028_vision_errors_and_ocr_crosscheck"
+    ]
+  },
+  "TC_S2_011": {
+    "mode": "automatic",
+    "reason": "Cách ly bản ghi thiếu locator trong SQLite/validation trước khi promote.",
+    "selectors": [
+      "tests/qa_v11/test_sprint2_ingestion.py::test_s2_011_012_029_030_sqlite_fk_quarantine_and_coverage"
+    ]
+  },
+  "TC_S2_012": {
+    "mode": "automatic",
+    "reason": "Kiểm tra khóa ngoại fact -> document trên SQLite QA và phát hiện kỳ còn thiếu độ phủ.",
+    "selectors": [
+      "tests/qa_v11/test_sprint2_ingestion.py::test_s2_011_012_029_030_sqlite_fk_quarantine_and_coverage"
+    ]
+  },
+  "TC_S2_013": {
+    "mode": "automatic",
+    "reason": "Playwright Chromium kiểm điều hướng Tổng quan, tìm kiếm và chọn doanh nghiệp trên UI.",
+    "browser": "companiesCatalogAndSelect"
+  },
+  "TC_S2_014": {
+    "mode": "automatic",
+    "reason": "Kiểm guard thiếu bằng chứng ở backend và hiển thị trạng thái thiếu dữ liệu/lỗi trên UI.",
+    "selectors": [
+      "tests/qa_v11/test_sprint3_rag_auth.py::test_s3_003_012_017_citation_version_page_table_and_evidence_pack_guards"
+    ],
+    "browser": "companyFourStatesAndChatError"
+  },
+  "TC_S2_015": {
+    "mode": "automatic",
+    "reason": "Kiểm giới hạn graph 2 hop ở backend và chống URL không an toàn trên Graph UI.",
+    "selectors": [
+      "tests/qa_v11/test_sprint1_pipeline.py::test_s1_006_two_hop_graph_traversal_with_provenance"
+    ],
+    "browser": "graphTwoHopsAndSafeUrls"
+  },
+  "TC_S2_016": {
+    "mode": "automatic",
+    "reason": "Playwright Chromium kiểm trang Admin Evaluation phân biệt rõ kết quả giả lập với chạy thật.",
+    "browser": "adminEvaluationAndBudgetGuard"
+  },
+  "TC_S2_017": {
+    "mode": "automatic",
+    "reason": "Nhận diện bài đăng lại (trùng nội dung/hash) nhưng giữ nguyên xuất xứ URL gốc.",
+    "selectors": [
+      "tests/qa_v11/test_sprint2_ingestion.py::test_s2_017_023_reposted_news_and_incidental_company_mention"
+    ]
+  },
+  "TC_S2_018": {
+    "mode": "automatic",
+    "reason": "Chặn không cho bản OCR/Vision lỗi được promote thành dữ liệu đã xác minh.",
+    "selectors": [
+      "tests/test_admin_news_ocr.py::test_failed_ocr_does_not_replace_source",
+      "tests/qa_v11/test_sprint2_ingestion.py::test_s2_009_010_018_027_028_vision_errors_and_ocr_crosscheck"
+    ]
+  },
+  "TC_S2_019": {
+    "mode": "automatic",
+    "reason": "Dùng Cleaner xác minh doanh thu 0 serialize thành số và NaN bị từ chối rõ. Raw không đổi.",
+    "selectors": [
+      "tests/qa_v11/test_financial_fixtures.py::test_nan_is_rejected_and_zero_is_serialized_as_number"
+    ]
+  },
+  "TC_S2_020": {
+    "mode": "automatic",
+    "reason": "Cách ly bản ghi có đơn vị không tương thích thay vì tự ý quy đổi sai.",
+    "selectors": [
+      "tests/qa_v11/test_sprint2_ingestion.py::test_s2_020_022_031_unit_quarantine_corrupt_http200_and_coverage_checklist"
+    ]
+  },
+  "TC_S2_021": {
+    "mode": "automatic",
+    "reason": "Chỉ retry đúng mã thất bại sau khi khôi phục, không chạy lại tràn lan mã đã xong.",
+    "selectors": [
+      "tests/qa_v11/test_sprint2_ingestion.py::test_s2_003_and_021_collector_error_isolation_and_selective_retry"
+    ]
+  },
+  "TC_S2_022": {
+    "mode": "automatic",
+    "reason": "Không đánh dấu thành công khi nguồn trả HTTP 200 kèm payload rỗng/hỏng.",
+    "selectors": [
+      "tests/qa_v11/test_sprint2_ingestion.py::test_s2_020_022_031_unit_quarantine_corrupt_http200_and_coverage_checklist"
+    ]
+  },
+  "TC_S2_023": {
+    "mode": "automatic",
+    "reason": "Không gán bài viết vào doanh nghiệp khi mã chỉ xuất hiện ngẫu nhiên trong ngữ cảnh phụ.",
+    "selectors": [
+      "tests/qa_v11/test_sprint2_ingestion.py::test_s2_017_023_reposted_news_and_incidental_company_mention"
+    ]
+  },
+  "TC_S2_024": {
+    "mode": "automatic",
+    "reason": "SQLite Queue: cập nhật nội dung cùng URL có hash/record mới, bản gốc và metadata còn nguyên sau mở lại kho.",
+    "selectors": [
+      "tests/qa_v11/test_source_versions.py::test_identical_document_and_changed_revision_keep_original"
+    ]
+  },
+  "TC_S2_025": {
+    "mode": "automatic",
+    "reason": "SQLite Queue: 31/02 bị cách ly, ngày sửa thành 28/02 tạo bản PENDING và được kiểm lại trước khi duyệt, bản cũ vẫn giữ nguyên.",
+    "selectors": [
+      "tests/qa_v11/test_source_versions.py::test_invalid_publication_date_requires_review_again_after_correction"
+    ]
+  },
+  "TC_S2_026": {
+    "mode": "automatic",
+    "reason": "PDF hỗn hợp: trang có text giữ text layer, trang scan đi qua OCR từng trang độc lập.",
+    "selectors": [
+      "tests/qa_v11/test_sprint2_ingestion.py::test_s2_007_008_026_pdf_text_layer_vs_scan_ocr_routing"
+    ]
+  },
+  "TC_S2_027": {
+    "mode": "automatic",
+    "reason": "OCR thiếu nội dung quan trọng giữ trạng thái partial/chặn duyệt thay vì tự xác minh số.",
+    "selectors": [
+      "tests/test_financial_verification.py::test_decide_not_found_is_partial_not_mismatch",
+      "tests/test_admin_news_ocr.py::test_cannot_approve_attachment_intro_before_extraction",
+      "tests/qa_v11/test_sprint2_ingestion.py::test_s2_009_010_018_027_028_vision_errors_and_ocr_crosscheck"
+    ]
+  },
+  "TC_S2_028": {
+    "mode": "automatic",
+    "reason": "OCR khớp chữ nhưng sai đơn vị hoặc sai kỳ báo cáo phải hạ xuống partial.",
+    "selectors": [
+      "tests/test_financial_verification.py::test_decide_unit_mismatch_with_page_is_partial",
+      "tests/test_financial_verification.py::test_off_calendar_quarter_is_not_verified",
+      "tests/qa_v11/test_sprint2_ingestion.py::test_s2_009_010_018_027_028_vision_errors_and_ocr_crosscheck"
+    ]
+  },
+  "TC_S2_029": {
+    "mode": "automatic",
+    "reason": "Chặn lưu fact trỏ tới document_id không tồn tại nhờ ràng buộc FK trên SQLite QA.",
+    "selectors": [
+      "tests/qa_v11/test_sprint2_ingestion.py::test_s2_011_012_029_030_sqlite_fk_quarantine_and_coverage"
+    ]
+  },
+  "TC_S2_030": {
+    "mode": "automatic",
+    "reason": "Không promote bản đã sửa một phần nếu bản ghi vẫn còn lỗi khác chưa khắc phục.",
+    "selectors": [
+      "tests/qa_v11/test_sprint2_ingestion.py::test_s2_011_012_029_030_sqlite_fk_quarantine_and_coverage"
+    ]
+  },
+  "TC_S2_031": {
+    "mode": "automatic",
+    "reason": "Báo thiếu nguồn bắt buộc trên checklist thay vì kết luận đủ độ phủ.",
+    "selectors": [
+      "tests/qa_v11/test_sprint2_ingestion.py::test_s2_020_022_031_unit_quarantine_corrupt_http200_and_coverage_checklist"
+    ]
+  },
+  "TC_S2_032": {
+    "mode": "automatic",
+    "reason": "Playwright Chromium kiểm khi đổi sang doanh nghiệp rỗng không còn dữ liệu cũ sót lại.",
+    "browser": "companySwitchToEmptyNoStaleData"
+  },
+  "TC_S2_033": {
+    "mode": "automatic",
+    "reason": "Chromium với phiên QA H1 được API fixture trả về; bấm xóa rồi hủy native confirm, reload, kiểm phiên còn và không có request DELETE.",
+    "browser": "cancelHistoryDeletion"
+  },
+  "TC_S2_034": {
+    "mode": "automatic",
+    "reason": "Playwright Chromium kiểm Graph rỗng/lỗi hiển thị thông báo rõ ràng, không thay bằng dữ liệu giả.",
+    "browser": "graphEmptyAndErrorNoMock"
+  },
+  "TC_S2_035": {
+    "mode": "automatic",
+    "reason": "Playwright Chromium kiểm trạng thái disabled/loading rõ ràng ở nút và form khi đang tải.",
+    "browser": "companyLoadingDisabledStates"
+  },
+  "TC_S2_036": {
+    "mode": "automatic",
+    "reason": "Playwright Chromium kiểm hiển thị tên công ty, kỳ báo cáo và đơn vị trên trang doanh nghiệp.",
+    "browser": "companyUnitAndPeriodDisplay"
+  },
+  "TC_S2_037": {
+    "mode": "automatic",
+    "reason": "Playwright Chromium kiểm 4 trạng thái UI: loading, rỗng, lỗi API và thiếu bằng chứng.",
+    "browser": "companyFourStatesAndChatError"
+  },
+  "TC_S2_038": {
+    "mode": "automatic",
+    "reason": "Playwright Chromium kiểm luồng điều hướng xuyên suốt Dashboard -> Chat -> Citation.",
+    "browser": "navigateDashboardChatCitation"
+  },
+  "TC_S2_039": {
+    "mode": "automatic",
+    "reason": "Playwright Chromium (375x812) kiểm hiển thị form Login, Dashboard và Chat không tràn ngang.",
+    "browser": "narrowFormsLoginDashboardChat"
+  },
+  "TC_S2_040": {
+    "mode": "automatic",
+    "reason": "Playwright Chromium (375x812) kiểm Graph Viewer và ngăn chi tiết trên màn hình hẹp.",
+    "browser": "graphMobileDrawer"
+  },
+  "TC_S2_041": {
+    "mode": "automatic",
+    "reason": "Playwright Chromium kiểm hộp thoại xác nhận xóa lịch sử chat có lựa chọn Hủy/Xóa rõ ràng.",
+    "browser": "deleteHistoryModalChoices"
+  },
+  "TC_S2_042": {
+    "mode": "automatic",
+    "reason": "Playwright Chromium kiểm thông báo lỗi dễ đọc, không che nội dung trên desktop lẫn mobile.",
+    "browser": "errorAlertDesktopAndMobile"
+  },
+  "TC_S3_001": {
+    "mode": "automatic",
+    "reason": "Chunker bảng có đủ năm dòng và header, ID duy nhất và row locator đầy đủ; cần đối chiếu layout PDF hai trang (đã bổ sung kịch bản tự động đầy đủ).",
+    "selectors": [
+      "tests/qa_v11/test_fact_oracles.py::test_five_table_rows_keep_header_ids_and_source_locators",
+      "tests/qa_v11/test_sprint3_rag_auth.py::test_s3_001_019_table_and_cross_page_chunking_preserves_headers_and_locators"
+    ]
+  },
+  "TC_S3_002": {
+    "mode": "automatic",
+    "reason": "Kiểm ID chunk ổn định khi lặp và đổi nội dung (đã bổ sung kịch bản tự động đầy đủ).",
+    "selectors": [
+      "tests/test_db_chunking.py::test_chunk_ids_are_stable_and_unique",
+      "tests/test_db_chunking.py::test_changing_one_value_changes_only_its_chunk",
+      "tests/test_corpus_manifest.py::test_register_and_idempotent_rerun",
+      "tests/qa_v11/test_sprint3_rag_auth.py::test_s3_002_020_deterministic_chunk_ids_and_isolated_document_update"
+    ]
+  },
+  "TC_S3_003": {
+    "mode": "automatic",
+    "reason": "Kiểm replay PDF giữ trang và URL (đã bổ sung kịch bản tự động đầy đủ).",
+    "selectors": [
+      "tests/test_saved_source_reference_metadata.py::test_pdf_reference_keeps_the_document_url_and_page",
+      "tests/qa_v11/test_sprint3_rag_auth.py::test_s3_003_012_017_citation_version_page_table_and_evidence_pack_guards"
+    ]
+  },
+  "TC_S3_004": {
+    "mode": "automatic",
+    "reason": "Batch embedding: C1/C3 thành công, C2 lỗi có ID/lý do, khôi phục model và chỉ retry C2, giữ vector/metadata C1/C3.",
+    "selectors": [
+      "tests/qa_v11/test_embedding_retry.py::test_failed_chunk_only_is_retried_after_model_recovers"
+    ]
+  },
+  "TC_S3_005": {
+    "mode": "automatic",
+    "reason": "Kiểm query giữ filter và membership; cần dữ liệu đúng/sai scope thật trong index test (đã bổ sung kịch bản tự động đầy đủ).",
+    "selectors": [
+      "tests/test_filtered_vector_search.py::test_filtered_search_is_read_only_and_binds_all_values",
+      "tests/test_filtered_vector_search.py::test_filtered_search_binds_frozen_corpus_membership",
+      "tests/qa_v11/test_sprint3_rag_auth.py::test_s3_005_022_scope_filter_and_doc_type_isolation"
+    ]
+  },
+  "TC_S3_006": {
+    "mode": "automatic",
+    "reason": "Kiểm phân biệt mã timeout và không dữ liệu (đã bổ sung kịch bản tự động đầy đủ).",
+    "selectors": [
+      "tests/test_live_research_safety.py::test_timeout_and_dependency_error_are_not_no_data",
+      "tests/qa_v11/test_sprint3_rag_auth.py::test_s3_006_023_030_031_empty_vs_timeout_secret_redaction_and_turn_isolation"
+    ]
+  },
+  "TC_S3_007": {
+    "mode": "automatic",
+    "reason": "Kiểm đăng ký, mật khẩu băm và đăng nhập qua FastAPI với DB stub (đã bổ sung kịch bản tự động đầy đủ).",
+    "selectors": [
+      "tests/test_auth.py::test_register_success",
+      "tests/test_auth.py::test_login_success",
+      "tests/qa_v11/test_sprint3_rag_auth.py::test_s3_007_008_auth_register_login_hashed_and_block_role_escalation"
+    ],
+    "browser": "loginNetwork"
+  },
+  "TC_S3_008": {
+    "mode": "automatic",
+    "reason": "Kiểm sai mật khẩu và vai trò server qua HTTP fixture (đã bổ sung kịch bản tự động đầy đủ).",
+    "selectors": [
+      "tests/test_auth.py::test_login_wrong_password_and_timing_safety",
+      "tests/test_auth.py::test_register_privilege_escalation_blocked",
+      "tests/test_api_roles.py::test_researcher_direct_write_denied",
+      "tests/qa_v11/test_sprint3_rag_auth.py::test_s3_007_008_auth_register_login_hashed_and_block_role_escalation"
+    ]
+  },
+  "TC_S3_009": {
+    "mode": "automatic",
+    "reason": "ASGI: kiểm email có/không có cùng HTTP 202 và thông báo, token hết hạn, đổi mật khẩu một lần và từ chối replay. Repository dùng kho dữ liệu QA trong bộ nhớ.",
+    "selectors": [
+      "tests/qa_v11/test_acceptance.py::test_password_reset_privacy_expiry_and_one_time_use"
+    ]
+  },
+  "TC_S3_010": {
+    "mode": "automatic",
+    "reason": "FastAPI ASGI với kho phiên giả lập; đăng ký, đăng nhập, kiểm 204 khi logout và 401 khi dùng refresh đã thu hồi.",
+    "selectors": [
+      "tests/qa_v11/test_acceptance.py::test_logout_revokes_refresh_as_documented"
+    ]
+  },
+  "TC_S3_011": {
+    "mode": "automatic",
+    "reason": "Kiểm hành vi thiết kế trên 504be287, hỏi công ty còn thiếu và dùng LATEST_AVAILABLE_PERIOD khi thiếu kỳ. Việc chốt By Design thuộc nhóm phụ trách yêu cầu.",
+    "selectors": [
+      "tests/test_hybrid_router.py::test_c01_c02_c04_stop_before_classifier_and_adapters",
+      "tests/test_hybrid_router.py::test_missing_period_defaults_to_latest_available_period",
+      "tests/qa_v11/test_sprint3_rag_auth.py::test_s3_011_029_clarification_on_missing_info_and_out_of_corpus_company"
+    ]
+  },
+  "TC_S3_012": {
+    "mode": "automatic",
+    "reason": "Kiểm pack thiếu locator fail closed ở tầng B1; cần chạy kiểm tích hợp gói đầy đủ và thiếu locator theo workbook (đã bổ sung kịch bản tự động đầy đủ).",
+    "selectors": [
+      "tests/test_live_research.py::test_live_evidence_fail_closed",
+      "tests/qa_v11/test_sprint3_rag_auth.py::test_s3_003_012_017_citation_version_page_table_and_evidence_pack_guards"
+    ]
+  },
+  "TC_S3_013": {
+    "mode": "automatic",
+    "reason": "Kiểm ngân sách theo lượt. Ca vượt ngân sách ngày và provider call=0 còn thiếu (đã bổ sung kịch bản tự động đầy đủ).",
+    "selectors": [
+      "tests/test_live_research.py::test_each_question_gets_its_own_generation_budget",
+      "tests/qa_v11/test_sprint3_rag_auth.py::test_s3_013_014_015_budget_gate_eval_manifest_and_vector_dimension"
+    ]
+  },
+  "TC_S3_014": {
+    "mode": "automatic",
+    "reason": "Kiểm runner ghi nhận ca lỗi và tổng hợp run không chấm điểm (đã bổ sung kịch bản tự động đầy đủ).",
+    "selectors": [
+      "tests/test_evaluation_runner.py::test_a_failing_or_slow_question_is_recorded_and_the_run_goes_on",
+      "tests/test_evaluation_runner.py::test_summary_handles_empty_and_unscored_runs",
+      "tests/qa_v11/test_sprint3_rag_auth.py::test_s3_013_014_015_budget_gate_eval_manifest_and_vector_dimension"
+    ]
+  },
+  "TC_S3_015": {
+    "mode": "automatic",
+    "reason": "Kiểm vector sai dimension bị báo lỗi cùng chunk ID (đã bổ sung kịch bản tự động đầy đủ).",
+    "selectors": [
+      "tests/test_batch_embeddings.py::test_wrong_dimension_is_reported_without_retry",
+      "tests/qa_v11/test_sprint3_rag_auth.py::test_s3_013_014_015_budget_gate_eval_manifest_and_vector_dimension"
+    ]
+  },
+  "TC_S3_016": {
+    "mode": "automatic",
+    "reason": "Trình duyệt thật, lỗi mạng có kiểm soát trong request login, nút thử lại và Web Storage.",
+    "browser": "loginNetwork"
+  },
+  "TC_S3_017": {
+    "mode": "automatic",
+    "reason": "Kiểm từ chối dữ liệu không được source hỗ trợ (đã bổ sung kịch bản tự động đầy đủ).",
+    "selectors": [
+      "tests/test_grounding_robustness.py::test_identity_or_numbers_that_the_chunk_does_not_state_are_still_rejected",
+      "tests/qa_v11/test_sprint3_rag_auth.py::test_s3_003_012_017_citation_version_page_table_and_evidence_pack_guards"
+    ]
+  },
+  "TC_S3_018": {
+    "mode": "automatic",
+    "reason": "PDF chunker: trang trắng và chỉ có whitespace không sinh chunk rỗng; nội dung còn lại giữ đúng trang 2 và offset.",
+    "selectors": [
+      "tests/qa_v11/test_source_versions.py::test_blank_first_page_keeps_only_second_page_with_locator",
+      "tests/qa_v11/test_source_versions.py::test_whitespace_only_page_does_not_create_empty_chunk"
+    ]
+  },
+  "TC_S3_019": {
+    "mode": "automatic",
+    "reason": "Kiểm header/dòng bảng ở chunker (đã bổ sung kịch bản tự động đầy đủ).",
+    "selectors": [
+      "tests/test_db_chunking.py::test_header_is_repeated_and_every_row_stays_whole",
+      "tests/qa_v11/test_sprint3_rag_auth.py::test_s3_001_019_table_and_cross_page_chunking_preserves_headers_and_locators"
+    ]
+  },
+  "TC_S3_020": {
+    "mode": "automatic",
+    "reason": "Kiểm thay một giá trị không đổi chunk khác và membership riêng. Chưa nạp cùng lúc D1/D2 theo case (đã bổ sung kịch bản tự động đầy đủ).",
+    "selectors": [
+      "tests/test_db_chunking.py::test_changing_one_value_changes_only_its_chunk",
+      "tests/test_corpus_manifest.py::test_retained_catalog_does_not_replace_existing_document_chunks",
+      "tests/qa_v11/test_sprint3_rag_auth.py::test_s3_002_020_deterministic_chunk_ids_and_isolated_document_update"
+    ]
+  },
+  "TC_S3_021": {
+    "mode": "automatic",
+    "reason": "Batch embedding: kết quả từng chunk rõ ràng và còn C1/C3 khi C2 lỗi, retry riêng C2 không tạo thêm C1/C3.",
+    "selectors": [
+      "tests/qa_v11/test_embedding_retry.py::test_failed_chunk_only_is_retried_after_model_recovers"
+    ]
+  },
+  "TC_S3_022": {
+    "mode": "automatic",
+    "reason": "Kiểm bind filter loại nguồn và routing BCTN (đã bổ sung kịch bản tự động đầy đủ).",
+    "selectors": [
+      "tests/test_filtered_vector_search.py::test_filtered_search_is_read_only_and_binds_all_values",
+      "tests/test_hybrid_router.py::test_annual_report_names_keep_company_year_and_document_filter",
+      "tests/qa_v11/test_sprint3_rag_auth.py::test_s3_005_022_scope_filter_and_doc_type_isolation"
+    ]
+  },
+  "TC_S3_023": {
+    "mode": "automatic",
+    "reason": "Kiểm ẩn bí mật/API key khi adapter báo lỗi, không lộ thông tin nhạy cảm vào message hay trace.",
+    "selectors": [
+      "tests/qa_v11/test_sprint3_rag_auth.py::test_s3_006_023_030_031_empty_vs_timeout_secret_redaction_and_turn_isolation"
+    ]
+  },
+  "TC_S3_024": {
+    "mode": "automatic",
+    "reason": "ASGI kiểm riêng email rỗng và password rỗng, phản hồi có đúng trường và không tạo tài khoản/phiên.",
+    "selectors": [
+      "tests/qa_v11/test_acceptance.py::test_missing_registration_fields"
+    ]
+  },
+  "TC_S3_025": {
+    "mode": "automatic",
+    "reason": "ASGI với kho tài khoản trong bộ nhớ; xác minh 409, một user duy nhất và đăng nhập còn đúng ID và role.",
+    "selectors": [
+      "tests/qa_v11/test_acceptance.py::test_duplicate_email_keeps_original_account"
+    ]
+  },
+  "TC_S3_026": {
+    "mode": "automatic",
+    "reason": "ASGI: 4 lần sai trả 401, lần 5 trả 429 và Retry-After, khóa A đủ 15 phút, B vẫn đăng nhập, A đăng nhập lại sau hết hạn. Repository dùng kho dữ liệu QA trong bộ nhớ.",
+    "selectors": [
+      "tests/qa_v11/test_acceptance.py::test_login_lockout_is_per_email_and_expires"
+    ]
+  },
+  "TC_S3_027": {
+    "mode": "automatic",
+    "reason": "ASGI: token reset hợp lệ dùng một lần, password cũ bị từ chối và password mới đăng nhập thành công. Repository dùng kho dữ liệu QA trong bộ nhớ.",
+    "selectors": [
+      "tests/qa_v11/test_acceptance.py::test_reset_password_rejects_old_login_accepts_new_login"
+    ]
+  },
+  "TC_S3_028": {
+    "mode": "automatic",
+    "reason": "ASGI kiểm refresh token không tồn tại bị từ chối, không trả token mới và API riêng vẫn 401.",
+    "selectors": [
+      "tests/qa_v11/test_acceptance.py::test_refresh_unknown_session_returns_no_tokens"
+    ]
+  },
+  "TC_S3_029": {
+    "mode": "automatic",
+    "reason": "Chặn trả kết quả bịa khi hỏi công ty ngoài phạm vi corpus.",
+    "selectors": [
+      "tests/qa_v11/test_sprint3_rag_auth.py::test_s3_011_029_clarification_on_missing_info_and_out_of_corpus_company"
+    ]
+  },
+  "TC_S3_030": {
+    "mode": "automatic",
+    "reason": "Kiểm engine không gọi provider khi evidence rỗng hoặc chưa xác minh (đã bổ sung kịch bản tự động đầy đủ).",
+    "selectors": [
+      "tests/test_live_research.py::test_no_generation_for_empty_or_unverified_sources",
+      "tests/qa_v11/test_sprint3_rag_auth.py::test_s3_006_023_030_031_empty_vs_timeout_secret_redaction_and_turn_isolation"
+    ]
+  },
+  "TC_S3_031": {
+    "mode": "automatic",
+    "reason": "Timeout Gemini trả trạng thái lỗi an toàn, không dùng nhầm câu trả lời từ lượt/phiên trước.",
+    "selectors": [
+      "tests/qa_v11/test_sprint3_rag_auth.py::test_s3_006_023_030_031_empty_vs_timeout_secret_redaction_and_turn_isolation"
+    ]
+  },
+  "TC_S4_001": {
+    "mode": "automatic",
+    "reason": "Phân biệt hai cá nhân trùng tên khác ngữ cảnh công ty, không gộp nhầm thực thể.",
+    "selectors": [
+      "tests/qa_v11/test_sprint4_graph_hybrid.py::test_s4_001_016_017_person_identity_alias_and_dual_roles"
+    ]
+  },
+  "TC_S4_002": {
+    "mode": "automatic",
+    "reason": "Kiểm extractor đánh dấu chức vụ theo ngày trong nguồn (đã bổ sung kịch bản tự động đầy đủ).",
+    "selectors": [
+      "tests/test_person_role_extractor.py::PersonRoleTests::test_holds_at_source_not_current",
+      "tests/qa_v11/test_sprint4_graph_hybrid.py::test_s4_002_003_018_019_020_temporal_status_nomination_conflicts_and_causality"
+    ]
+  },
+  "TC_S4_003": {
+    "mode": "automatic",
+    "reason": "Kiểm ngày sự kiện phải có chứng cứ riêng trong nội dung (đã bổ sung kịch bản tự động đầy đủ).",
+    "selectors": [
+      "tests/test_news_event_extractor.py::test_event_date_needs_its_own_body_evidence",
+      "tests/qa_v11/test_sprint4_graph_hybrid.py::test_s4_002_003_018_019_020_temporal_status_nomination_conflicts_and_causality"
+    ]
+  },
+  "TC_S4_004": {
+    "mode": "automatic",
+    "reason": "Kiểm projection approved-only và contract quan hệ (đã bổ sung kịch bản tự động đầy đủ).",
+    "selectors": [
+      "tests/test_sprint4_graph_store.py::GraphStoreTests::test_projection_uses_only_approved_and_keeps_source",
+      "tests/test_sprint4_graph_store.py::GraphStoreTests::test_invalid_approved_relation_is_rejected_by_shared_contract",
+      "tests/qa_v11/test_sprint4_graph_hybrid.py::test_s4_004_005_013_014_021_022_024_graph_projection_versions_and_cypher_safety"
+    ]
+  },
+  "TC_S4_005": {
+    "mode": "automatic",
+    "reason": "Kiểm nạp cùng batch idempotent và yêu cầu đủ batch trước publish (đã bổ sung kịch bản tự động đầy đủ).",
+    "selectors": [
+      "tests/test_sprint4_graph_store.py::GraphStoreTests::test_ingest_same_batch_is_noop_and_changed_input_conflicts",
+      "tests/test_sprint4_graph_store.py::GraphStoreTests::test_publish_requires_exact_batch_list",
+      "tests/qa_v11/test_sprint4_graph_hybrid.py::test_s4_004_005_013_014_021_022_024_graph_projection_versions_and_cypher_safety"
+    ]
+  },
+  "TC_S4_006": {
+    "mode": "automatic",
+    "reason": "Kiểm scope cho BCTN trên route nội dung (đã bổ sung kịch bản tự động đầy đủ).",
+    "selectors": [
+      "tests/test_hybrid_router.py::test_annual_report_names_keep_company_year_and_document_filter",
+      "tests/qa_v11/test_sprint4_graph_hybrid.py::test_s4_006_007_008_009_010_012_015_023_026_hybrid_routing_and_consolidation"
+    ]
+  },
+  "TC_S4_007": {
+    "mode": "automatic",
+    "reason": "Kiểm adapter giữ event stage và trường hợp không chuyển ID graph sang vector (đã bổ sung kịch bản tự động đầy đủ).",
+    "selectors": [
+      "tests/test_hybrid_router.py::test_graph_appointment_query_keeps_requested_event_stage",
+      "tests/test_hybrid_router.py::test_graph_paths_without_ticker_mapping_never_become_vector_company_ids",
+      "tests/qa_v11/test_sprint4_graph_hybrid.py::test_s4_006_007_008_009_010_012_015_023_026_hybrid_routing_and_consolidation"
+    ]
+  },
+  "TC_S4_008": {
+    "mode": "automatic",
+    "reason": "Kiểm hai nhánh chạy qua fixture router. Dùng E1/E2/E3 để kiểm dedupe và provenance (đã bổ sung kịch bản tự động đầy đủ).",
+    "selectors": [
+      "tests/test_both_evidence.py::test_both_fixture_runs_both_branches_and_keeps_trace",
+      "tests/qa_v11/test_graph_fixtures.py::test_dedupe_shared_evidence_keeps_both_provenances_and_scope",
+      "tests/qa_v11/test_sprint4_graph_hybrid.py::test_s4_006_007_008_009_010_012_015_023_026_hybrid_routing_and_consolidation"
+    ]
+  },
+  "TC_S4_009": {
+    "mode": "automatic",
+    "reason": "Kiểm câu mơ hồ dừng trước retrieval; cần lượt hai khôi phục lựa chọn theo đúng tình huống (đã bổ sung kịch bản tự động đầy đủ).",
+    "selectors": [
+      "tests/test_hybrid_router.py::test_c03_ambiguous_company_does_not_retrieve",
+      "tests/test_hybrid_router.py::test_c05_ambiguous_conversation_context_does_not_retrieve",
+      "tests/qa_v11/test_sprint4_graph_hybrid.py::test_s4_006_007_008_009_010_012_015_023_026_hybrid_routing_and_consolidation"
+    ]
+  },
+  "TC_S4_010": {
+    "mode": "automatic",
+    "reason": "Kiểm cả workflow BOTH với lỗi nhánh trên mock (đã bổ sung kịch bản tự động đầy đủ).",
+    "selectors": [
+      "tests/test_hybrid_router.py::test_both_workflow_order_coverage_and_failures",
+      "tests/qa_v11/test_sprint4_graph_hybrid.py::test_s4_006_007_008_009_010_012_015_023_026_hybrid_routing_and_consolidation"
+    ]
+  },
+  "TC_S4_011": {
+    "mode": "automatic",
+    "reason": "Playwright Chromium kiểm nhấn vào cạnh News trên Graph Viewer mở đúng panel chứng cứ bài báo thật.",
+    "browser": "graphNewsEdgeEvidence"
+  },
+  "TC_S4_012": {
+    "mode": "blocked",
+    "reason": "Cần các run B1/B2 đã khóa cùng corpus, prompt, model, cấu hình và dữ liệu chấm."
+  },
+  "TC_S4_013": {
+    "mode": "automatic",
+    "reason": "Kiểm lọc hướng sở hữu (đã bổ sung kịch bản tự động đầy đủ).",
+    "selectors": [
+      "tests/test_graph_company_direction.py::test_incoming_company_edge_is_not_a_related_company_owned_by_fpt",
+      "tests/test_graph_company_direction.py::test_explicit_parent_query_keeps_only_incoming_subsidiary_edge",
+      "tests/qa_v11/test_sprint4_graph_hybrid.py::test_s4_004_005_013_014_021_022_024_graph_projection_versions_and_cypher_safety"
+    ]
+  },
+  "TC_S4_014": {
+    "mode": "automatic",
+    "reason": "Kiểm projection không đưa item chưa duyệt (đã bổ sung kịch bản tự động đầy đủ).",
+    "selectors": [
+      "tests/test_sprint4_graph_store.py::GraphStoreTests::test_unapproved_only_creates_no_entities_or_edges",
+      "tests/qa_v11/test_sprint4_graph_hybrid.py::test_s4_004_005_013_014_021_022_024_graph_projection_versions_and_cypher_safety"
+    ]
+  },
+  "TC_S4_015": {
+    "mode": "automatic",
+    "reason": "Kiểm mã kết quả graph/vector khác nhau khi backend mock lỗi; cần kiểm câu trả lời không suy quan hệ không tồn tại (đã bổ sung kịch bản tự động đầy đủ).",
+    "selectors": [
+      "tests/test_hybrid_router.py::test_vector_and_graph_mock_failures_remain_distinct",
+      "tests/qa_v11/test_sprint4_graph_hybrid.py::test_s4_006_007_008_009_010_012_015_023_026_hybrid_routing_and_consolidation"
+    ]
+  },
+  "TC_S4_016": {
+    "mode": "automatic",
+    "reason": "Ánh xạ tên viết tắt/tên đầy đủ về đúng mã chuẩn công ty và loại bỏ tiêu đề chung gây nhiễu.",
+    "selectors": [
+      "tests/qa_v11/test_sprint4_graph_hybrid.py::test_s4_001_016_017_person_identity_alias_and_dual_roles"
+    ]
+  },
+  "TC_S4_017": {
+    "mode": "automatic",
+    "reason": "Kiểm nhận diện hai mệnh đề độc lập; cần chu trình lưu và đọc cả hai chức vụ/nguồn (đã bổ sung kịch bản tự động đầy đủ).",
+    "selectors": [
+      "tests/test_person_role_extractor.py::PersonRoleTests::test_two_explicit_independent_clauses",
+      "tests/qa_v11/test_sprint4_graph_hybrid.py::test_s4_001_016_017_person_identity_alias_and_dual_roles"
+    ]
+  },
+  "TC_S4_018": {
+    "mode": "automatic",
+    "reason": "Kiểm extractor giữ review request, không chuyển thành HOLDS_ROLE (đã bổ sung kịch bản tự động đầy đủ).",
+    "selectors": [
+      "tests/test_person_role_extractor.py::PersonRoleTests::test_review_request_not_coerced_to_contract_holds_role",
+      "tests/qa_v11/test_sprint4_graph_hybrid.py::test_s4_002_003_018_019_020_temporal_status_nomination_conflicts_and_causality"
+    ]
+  },
+  "TC_S4_019": {
+    "mode": "automatic",
+    "reason": "Kiểm nhóm các claim mâu thuẫn còn được giữ và review hiện có được bảo vệ (đã bổ sung kịch bản tự động đầy đủ).",
+    "selectors": [
+      "tests/test_news_event_extractor.py::test_batch_groups_updates_and_keeps_conflicting_claims",
+      "tests/test_person_role_extractor.py::PersonRoleTests::test_deterministic_and_existing_review_protected",
+      "tests/qa_v11/test_sprint4_graph_hybrid.py::test_s4_002_003_018_019_020_temporal_status_nomination_conflicts_and_causality"
+    ]
+  },
+  "TC_S4_020": {
+    "mode": "automatic",
+    "reason": "Kiểm hỏi nguyên nhân giá qua route nội dung và claim không căn cứ phải vào review (đã bổ sung kịch bản tự động đầy đủ).",
+    "selectors": [
+      "tests/test_hybrid_router.py::test_causal_market_questions_use_content_without_graph",
+      "tests/test_news_event_extractor.py::test_ungrounded_claim_goes_to_review_not_event",
+      "tests/qa_v11/test_sprint4_graph_hybrid.py::test_s4_002_003_018_019_020_temporal_status_nomination_conflicts_and_causality"
+    ]
+  },
+  "TC_S4_021": {
+    "mode": "automatic",
+    "reason": "Kiểm chỉ cạnh approved đi vào projection (đã bổ sung kịch bản tự động đầy đủ).",
+    "selectors": [
+      "tests/test_sprint4_graph_store.py::GraphStoreTests::test_invalid_approved_relation_is_rejected_by_shared_contract",
+      "tests/qa_v11/test_sprint4_graph_hybrid.py::test_s4_004_005_013_014_021_022_024_graph_projection_versions_and_cypher_safety"
+    ]
+  },
+  "TC_S4_022": {
+    "mode": "automatic",
+    "reason": "Kiểm ID theo version/batch và publish theo đủ batch (đã bổ sung kịch bản tự động đầy đủ).",
+    "selectors": [
+      "tests/test_sprint4_graph_store.py::GraphStoreTests::test_version_and_batch_affect_identity",
+      "tests/test_sprint4_graph_store.py::GraphStoreTests::test_publish_requires_exact_batch_list",
+      "tests/qa_v11/test_sprint4_graph_hybrid.py::test_s4_004_005_013_014_021_022_024_graph_projection_versions_and_cypher_safety"
+    ]
+  },
+  "TC_S4_023": {
+    "mode": "automatic",
+    "reason": "Kiểm filter công ty/năm/loại tài liệu ở plan và query (đã bổ sung kịch bản tự động đầy đủ).",
+    "selectors": [
+      "tests/test_hybrid_router.py::test_annual_report_names_keep_company_year_and_document_filter",
+      "tests/test_filtered_vector_search.py::test_filtered_search_is_read_only_and_binds_all_values",
+      "tests/qa_v11/test_sprint4_graph_hybrid.py::test_s4_006_007_008_009_010_012_015_023_026_hybrid_routing_and_consolidation"
+    ]
+  },
+  "TC_S4_024": {
+    "mode": "automatic",
+    "reason": "Truy vấn Graph truyền tham số hóa, chặn chuỗi Cypher injection từ input người dùng.",
+    "selectors": [
+      "tests/qa_v11/test_sprint4_graph_hybrid.py::test_s4_004_005_013_014_021_022_024_graph_projection_versions_and_cypher_safety"
+    ]
+  },
+  "TC_S4_025": {
+    "mode": "automatic",
+    "reason": "Hợp nhất BOTH với cùng claim từ D1 trang 5 và D2 trang 7; bảo toàn từng ID, locator và cách xếp hạng.",
+    "selectors": [
+      "tests/qa_v11/test_graph_fixtures.py::test_two_independent_sources_for_the_same_claim_are_preserved"
+    ]
+  },
+  "TC_S4_026": {
+    "mode": "automatic",
+    "reason": "Nhánh graph rỗng vẫn báo trạng thái EMPTY rõ ràng, không kết luận khẳng định không tồn tại quan hệ.",
+    "selectors": [
+      "tests/qa_v11/test_sprint4_graph_hybrid.py::test_s4_006_007_008_009_010_012_015_023_026_hybrid_routing_and_consolidation"
+    ]
+  },
+  "TC_S4_027": {
+    "mode": "automatic",
+    "reason": "Playwright Chromium kiểm khi Graph API lỗi 500 phải hiện thông báo lỗi, không rơi về dữ liệu mock.",
+    "browser": "graphEmptyAndErrorNoMock"
+  },
+  "TC_S5_001": {
+    "mode": "automatic",
+    "reason": "Kiểm các cách gọi BCTN giữ mã, năm và bộ lọc (đã bổ sung kịch bản tự động đầy đủ).",
+    "selectors": [
+      "tests/test_hybrid_router.py::test_annual_report_names_keep_company_year_and_document_filter",
+      "tests/qa_v11/test_sprint5_router_chat.py::test_s5_001_002_032_033_bctn_normalization_period_guard_and_doc_type"
+    ]
+  },
+  "TC_S5_002": {
+    "mode": "automatic",
+    "reason": "Khi chỉ có BCTN 2024 và người dùng hỏi 2023, hệ thống không trả nhầm kỳ 2024.",
+    "selectors": [
+      "tests/qa_v11/test_sprint5_router_chat.py::test_s5_001_002_032_033_bctn_normalization_period_guard_and_doc_type"
+    ]
+  },
+  "TC_S5_003": {
+    "mode": "automatic",
+    "reason": "FastAPI: role RESEARCHER nhận 403, đổi sang ADMINISTRATOR trên cùng endpoint nguồn nhận 200. Principal được kiểm soát và kho config QA riêng.",
+    "selectors": [
+      "tests/qa_v11/test_admin_boundaries.py::test_researcher_admin_rejection_and_admin_access"
+    ]
+  },
+  "TC_S5_004": {
+    "mode": "automatic",
+    "reason": "Gọi endpoint admin bằng ASGI khi không có token; kiểm HTTP 401.",
+    "selectors": [
+      "tests/test_admin_operations.py::test_operations_require_authentication"
+    ]
+  },
+  "TC_S5_005": {
+    "mode": "automatic",
+    "reason": "Kiểm SQLite watchlist + Playwright Chromium thêm mã, tải lại trang, xóa và chống trùng lặp.",
+    "selectors": [
+      "tests/qa_v11/test_watchlist_persistence.py::test_follow_twice_then_delete_preserves_unique_records"
+    ],
+    "browser": "watchlistAddReloadRemove"
+  },
+  "TC_S5_006": {
+    "mode": "automatic",
+    "reason": "Kiểm SQLite watchlist + Playwright Chromium cô lập danh sách theo dõi giữa hai tài khoản.",
+    "selectors": [
+      "tests/qa_v11/test_watchlist_persistence.py::test_two_users_have_independent_persistent_watchlists"
+    ],
+    "browser": "watchlistUserIsolationAndLinks"
+  },
+  "TC_S5_007": {
+    "mode": "automatic",
+    "reason": "Phân biệt thiếu dữ liệu giá với lỗi API khi tải lịch sử giá cổ phiếu.",
+    "selectors": [
+      "tests/qa_v11/test_sprint5_router_chat.py::test_s5_007_018_019_024_price_missing_api_error_and_conflicting_signals"
+    ]
+  },
+  "TC_S5_008": {
+    "mode": "automatic",
+    "reason": "Access token hết hạn giữa phiên tự refresh đúng 1 lần và tiếp tục request Chat không gửi trùng.",
+    "selectors": [
+      "tests/qa_v11/test_sprint5_router_chat.py::test_s5_044_mid_request_token_expiry_single_retry"
+    ],
+    "browser": "chatRefreshOnceNoDuplicate"
+  },
+  "TC_S5_009": {
+    "mode": "automatic",
+    "reason": "Playwright Chromium kiểm refresh token hết hạn điều hướng sạch về trang đăng nhập.",
+    "browser": "expiredRefreshRedirectsToLogin"
+  },
+  "TC_S5_010": {
+    "mode": "automatic",
+    "reason": "Phân biệt intent hỏi chức vụ hiện tại với tin bổ nhiệm theo ngày/sự kiện.",
+    "selectors": [
+      "tests/qa_v11/test_sprint5_router_chat.py::test_s5_010_011_021_035_039_intent_disambiguation_unaccented_and_holdout_split"
+    ]
+  },
+  "TC_S5_011": {
+    "mode": "automatic",
+    "reason": "Câu tiếng Việt không dấu giữ đúng mã công ty và kích hoạt ngưỡng mơ hồ khi gap < 0.08.",
+    "selectors": [
+      "tests/qa_v11/test_sprint5_router_chat.py::test_s5_010_011_021_035_039_intent_disambiguation_unaccented_and_holdout_split"
+    ]
+  },
+  "TC_S5_012": {
+    "mode": "automatic",
+    "reason": "Validator fallback: nhãn UNKNOWN bị từ chối, timeout giữ mã PROVIDER_TIMEOUT và cả hai đều yêu cầu làm rõ.",
+    "selectors": [
+      "tests/qa_v11/test_router_boundaries.py::test_unknown_label_and_timeout_never_select_route"
+    ]
+  },
+  "TC_S5_013": {
+    "mode": "automatic",
+    "reason": "Hội thoại nhiều lượt kế thừa công ty FPT khi đổi sang kỳ mới (\"Còn năm 2023?\").",
+    "selectors": [
+      "tests/qa_v11/test_sprint5_router_chat.py::test_s5_013_014_015_040_041_042_multiturn_scope_and_session_summary"
+    ]
+  },
+  "TC_S5_014": {
+    "mode": "automatic",
+    "reason": "Khi đổi mã sang VCB (\"Còn VCB?\"), scope loại bỏ hoàn toàn mã cũ FPT.",
+    "selectors": [
+      "tests/qa_v11/test_sprint5_router_chat.py::test_s5_013_014_015_040_041_042_multiturn_scope_and_session_summary"
+    ]
+  },
+  "TC_S5_015": {
+    "mode": "automatic",
+    "reason": "Kiểm summarize chỉ lấy phiên đúng và sau reopen (đã bổ sung kịch bản tự động đầy đủ).",
+    "selectors": [
+      "tests/test_s5_wbs093_summary.py::test_reset_boundary_excludes_previous_answers_and_cannot_read_other_sessions",
+      "tests/qa_v11/test_sprint5_router_chat.py::test_s5_013_014_015_040_041_042_multiturn_scope_and_session_summary"
+    ]
+  },
+  "TC_S5_016": {
+    "mode": "automatic",
+    "reason": "PriceAnalytics đọc hai phiên FPT 100 và 110. Kiểm +10%, ngày, mã và dòng ghi nguồn.",
+    "selectors": [
+      "tests/qa_v11/test_financial_fixtures.py::test_two_price_dates_produce_ten_percent_and_sources"
+    ]
+  },
+  "TC_S5_017": {
+    "mode": "automatic",
+    "reason": "Financial operation thực đọc fixture 100/120 tỷ, yêu cầu trả tăng trưởng 20% cùng hai citation; kiểm kỳ quý không trở thành kỳ năm so sánh.",
+    "selectors": [
+      "tests/qa_v11/test_fact_oracles.py::test_growth_answer_100_to_120_has_twenty_percent_and_citations",
+      "tests/qa_v11/test_fact_oracles.py::test_annual_growth_100_to_120_is_twenty_percent_without_quarter_mix"
+    ]
+  },
+  "TC_S5_018": {
+    "mode": "automatic",
+    "reason": "Nhận định tín hiệu giá tăng và doanh thu giảm trái chiều có diễn giải trung lập và nguồn.",
+    "selectors": [
+      "tests/qa_v11/test_sprint5_router_chat.py::test_s5_007_018_019_024_price_missing_api_error_and_conflicting_signals"
+    ]
+  },
+  "TC_S5_019": {
+    "mode": "automatic",
+    "reason": "Kiểm thiếu operand không dùng giá trị thay thế (đã bổ sung kịch bản tự động đầy đủ).",
+    "selectors": [
+      "tests/test_financial_operations.py::test_one_missing_operand_is_reported_not_replaced_by_another_metric",
+      "tests/qa_v11/test_sprint5_router_chat.py::test_s5_007_018_019_024_price_missing_api_error_and_conflicting_signals"
+    ]
+  },
+  "TC_S5_020": {
+    "mode": "automatic",
+    "reason": "Ghép đúng nguồn khi nhánh GRAPH có chứng cứ còn nhánh VECTOR rỗng.",
+    "selectors": [
+      "tests/qa_v11/test_sprint5_router_chat.py::test_s5_020_022_049_050_hybrid_partial_table_format_and_dual_branch_failure"
+    ]
+  },
+  "TC_S5_021": {
+    "mode": "automatic",
+    "reason": "Kiểm logic verdict trên fixture. Thiếu chứng nhận holdout độc lập và chạy dự đoán toàn bộ theo tiêu chí workbook (đã bổ sung kịch bản tự động đầy đủ).",
+    "selectors": [
+      "tests/test_s5_router_acceptance.py",
+      "tests/qa_v11/test_sprint5_router_chat.py::test_s5_010_011_021_035_039_intent_disambiguation_unaccented_and_holdout_split",
+      "tests/qa_v11/test_reference_integrity.py::test_extended_reference_set_has_pinned_sources_and_no_leakage"
+    ]
+  },
+  "TC_S5_022": {
+    "mode": "automatic",
+    "reason": "Trình bày đúng cấu trúc liệt kê và so sánh nhiều chỉ tiêu theo yêu cầu câu hỏi.",
+    "selectors": [
+      "tests/qa_v11/test_sprint5_router_chat.py::test_s5_020_022_049_050_hybrid_partial_table_format_and_dual_branch_failure"
+    ]
+  },
+  "TC_S5_023": {
+    "mode": "automatic",
+    "reason": "PriceAnalytics kiểm giá đầu 0 hoặc thiếu với giá cuối 110; cần thông báo thích hợp và không tạo phần trăm giả.",
+    "selectors": [
+      "tests/qa_v11/test_financial_fixtures.py::test_zero_or_missing_base_price_does_not_create_percent"
+    ]
+  },
+  "TC_S5_024": {
+    "mode": "automatic",
+    "reason": "Phân biệt chính xác trạng thái cùng tăng và cùng giảm cho chuỗi giá/chỉ tiêu.",
+    "selectors": [
+      "tests/qa_v11/test_sprint5_router_chat.py::test_s5_007_018_019_024_price_missing_api_error_and_conflicting_signals"
+    ]
+  },
+  "TC_S5_025": {
+    "mode": "automatic",
+    "reason": "FastAPI: user thường không đọc được danh sách Gemini keys, response chỉ có detail. Principal được kiểm soát và kho config QA riêng.",
+    "selectors": [
+      "tests/qa_v11/test_admin_boundaries.py::test_researcher_cannot_read_gemini_keys"
+    ]
+  },
+  "TC_S5_026": {
+    "mode": "automatic",
+    "reason": "FastAPI: user thường gọi chuyển corpus nhận 403 và pointer trước/sau không đổi. Principal được kiểm soát và kho config QA riêng.",
+    "selectors": [
+      "tests/qa_v11/test_admin_boundaries.py::test_researcher_cannot_move_serving_corpus"
+    ]
+  },
+  "TC_S5_027": {
+    "mode": "automatic",
+    "reason": "FastAPI: user thường không đọc được audit, response chỉ có detail. Principal được kiểm soát và kho config QA riêng.",
+    "selectors": [
+      "tests/qa_v11/test_admin_boundaries.py::test_researcher_cannot_read_audit"
+    ]
+  },
+  "TC_S5_028": {
+    "mode": "automatic",
+    "reason": "FastAPI Watchlist dùng SQLite QA thật: thêm FPT, xóa VCB chưa có, list lại chỉ có FPT và DB vẫn có đúng một record. PostgreSQL DELETE USING được chuyển sang EXISTS giữ nguyên predicate để chạy trên SQLite.",
+    "selectors": [
+      "tests/qa_v11/test_watchlist_persistence.py::test_unfollowing_absent_vcb_preserves_fpt"
+    ]
+  },
+  "TC_S5_029": {
+    "mode": "automatic",
+    "reason": "FastAPI Watchlist với catalogue QA thật: mã ngoài danh mục trả 404, không có record mồ côi. PostgreSQL DELETE USING được chuyển sang EXISTS giữ nguyên predicate để chạy trên SQLite.",
+    "selectors": [
+      "tests/qa_v11/test_watchlist_persistence.py::test_unknown_symbol_never_creates_orphan_record"
+    ]
+  },
+  "TC_S5_030": {
+    "mode": "automatic",
+    "reason": "Sau khi đổi tài khoản, watchlist hiển thị đúng dữ liệu và liên kết chi tiết theo đúng user mới.",
+    "selectors": [
+      "tests/qa_v11/test_watchlist_persistence.py::test_two_users_have_independent_persistent_watchlists"
+    ],
+    "browser": "watchlistUserIsolationAndLinks"
+  },
+  "TC_S5_031": {
+    "mode": "automatic",
+    "reason": "Playwright Chromium kiểm lỗi mạng khi thêm mã vào watchlist hiện thông báo lỗi, không báo đã lưu.",
+    "browser": "watchlistNetworkErrorOnAdd"
+  },
+  "TC_S5_032": {
+    "mode": "automatic",
+    "reason": "Không trộn BCTC với BCTN dù cùng mã công ty FPT và cùng năm 2024.",
+    "selectors": [
+      "tests/qa_v11/test_sprint5_router_chat.py::test_s5_001_002_032_033_bctn_normalization_period_guard_and_doc_type"
+    ]
+  },
+  "TC_S5_033": {
+    "mode": "automatic",
+    "reason": "Khi có PDF BCTN nhưng không có đoạn phù hợp từ khóa tìm kiếm phải trả rỗng/thiếu nguồn.",
+    "selectors": [
+      "tests/qa_v11/test_sprint5_router_chat.py::test_s5_001_002_032_033_bctn_normalization_period_guard_and_doc_type"
+    ]
+  },
+  "TC_S5_034": {
+    "mode": "automatic",
+    "reason": "Chromium với phiên hiện có: empty, spaces và tab khóa nút gửi, Enter không POST và không thêm câu từ scope trước.",
+    "browser": "emptyQuestionCannotSubmit"
+  },
+  "TC_S5_035": {
+    "mode": "automatic",
+    "reason": "Không nhầm tin bổ nhiệm lịch sử thành quan hệ đang giữ chức.",
+    "selectors": [
+      "tests/qa_v11/test_sprint5_router_chat.py::test_s5_010_011_021_035_039_intent_disambiguation_unaccented_and_holdout_split"
+    ]
+  },
+  "TC_S5_036": {
+    "mode": "automatic",
+    "reason": "Router diagnostic theo WBS04.2: top 0.64/0.66 cùng gap 0.09, kiểm lý do low-confidence và giữ scope FPT.",
+    "selectors": [
+      "tests/qa_v11/test_router_boundaries.py::test_cosine_confidence_064_and_066_with_gap_009"
+    ]
+  },
+  "TC_S5_037": {
+    "mode": "automatic",
+    "reason": "Router diagnostic: top 0.80, gap 0.07/0.09, kiểm SMALL_GAP và không chọn route trực tiếp khi gap nhỏ.",
+    "selectors": [
+      "tests/qa_v11/test_router_boundaries.py::test_gap_007_and_009_at_top_score_080"
+    ]
+  },
+  "TC_S5_038": {
+    "mode": "automatic",
+    "reason": "Validator fallback với đúng JSON confidence=0.9 thiếu label; từ chối và có câu hỏi làm rõ.",
+    "selectors": [
+      "tests/qa_v11/test_router_boundaries.py::test_fallback_missing_label_rejected"
+    ]
+  },
+  "TC_S5_039": {
+    "mode": "automatic",
+    "reason": "Kiểm gate bỏ fallback với chẩn đoán search hợp lệ (đã bổ sung kịch bản tự động đầy đủ).",
+    "selectors": [
+      "tests/test_s5_intent_fallback_contract.py::test_only_actual_diagnostic_search_skips_fallback",
+      "tests/qa_v11/test_sprint5_router_chat.py::test_s5_010_011_021_035_039_intent_disambiguation_unaccented_and_holdout_split"
+    ]
+  },
+  "TC_S5_040": {
+    "mode": "automatic",
+    "reason": "Đổi đồng thời mã công ty sang VCB và năm sang 2023 trong cùng câu hỏi nối tiếp.",
+    "selectors": [
+      "tests/qa_v11/test_sprint5_router_chat.py::test_s5_013_014_015_040_041_042_multiturn_scope_and_session_summary"
+    ]
+  },
+  "TC_S5_041": {
+    "mode": "automatic",
+    "reason": "Câu hỏi đầy đủ đổi chủ đề mới thay thế hoàn toàn mã và nguồn cũ của lượt trước.",
+    "selectors": [
+      "tests/qa_v11/test_sprint5_router_chat.py::test_s5_013_014_015_040_041_042_multiturn_scope_and_session_summary"
+    ]
+  },
+  "TC_S5_042": {
+    "mode": "automatic",
+    "reason": "Yêu cầu \"Chi tiết hơn\" giữ nguyên phạm vi công ty và chủ đề hiện hành.",
+    "selectors": [
+      "tests/qa_v11/test_sprint5_router_chat.py::test_s5_013_014_015_040_041_042_multiturn_scope_and_session_summary"
+    ]
+  },
+  "TC_S5_043": {
+    "mode": "automatic",
+    "reason": "Kiểm yêu cầu tổng hợp phiên rỗng không gọi engine và trả thông báo thiếu turn.",
+    "selectors": [
+      "tests/test_s5_wbs093_summary.py::test_empty_session_summary_does_not_call_engine"
+    ]
+  },
+  "TC_S5_044": {
+    "mode": "automatic",
+    "reason": "Token hết hạn khi request đang chờ xử lý chỉ retry 1 lần, thất bại tiếp trả về 401 rõ ràng.",
+    "selectors": [
+      "tests/qa_v11/test_sprint5_router_chat.py::test_s5_044_mid_request_token_expiry_single_retry"
+    ]
+  },
+  "TC_S5_045": {
+    "mode": "automatic",
+    "reason": "PriceAnalytics kiểm khoảng từ 31/12/2024 đến 01/01/2024. Phải từ chối khoảng đảo ngược.",
+    "selectors": [
+      "tests/qa_v11/test_financial_fixtures.py::test_reversed_price_range_does_not_silently_swap_dates"
+    ]
+  },
+  "TC_S5_046": {
+    "mode": "automatic",
+    "reason": "PriceAnalytics có đúng một phiên trong khoảng. Phải báo không đủ dữ liệu tính biến động.",
+    "selectors": [
+      "tests/qa_v11/test_financial_fixtures.py::test_one_session_cannot_create_movement"
+    ]
+  },
+  "TC_S5_047": {
+    "mode": "automatic",
+    "reason": "Hai thực thể báo cáo khác scope bị từ chối tính chênh lệch trong financial operation.",
+    "selectors": [
+      "tests/test_financial_operations.py::test_different_report_scopes_cannot_be_subtracted"
+    ]
+  },
+  "TC_S5_048": {
+    "mode": "automatic",
+    "reason": "Financial operation thực với 2023=0 và 2024=120 tỷ; cần lý do không tính được phần trăm và citation đúng hai kỳ.",
+    "selectors": [
+      "tests/qa_v11/test_fact_oracles.py::test_growth_answer_zero_base_explains_undefined_percentage"
+    ]
+  },
+  "TC_S5_049": {
+    "mode": "automatic",
+    "reason": "Bảng so sánh FPT và VCB bảo toàn đúng nhãn cột giữa hai công ty, không đổi vị trí giá trị.",
+    "selectors": [
+      "tests/qa_v11/test_sprint5_router_chat.py::test_s5_020_022_049_050_hybrid_partial_table_format_and_dual_branch_failure"
+    ]
+  },
+  "TC_S5_050": {
+    "mode": "automatic",
+    "reason": "Khi cả nhánh GRAPH và VECTOR đều lỗi, hệ thống không ghép thành câu trả lời có vẻ đầy đủ.",
+    "selectors": [
+      "tests/qa_v11/test_sprint5_router_chat.py::test_s5_020_022_049_050_hybrid_partial_table_format_and_dual_branch_failure"
+    ]
+  },
+  "TC_S6_001": {
+    "mode": "automatic",
+    "reason": "Nhận diện đầy đủ 10 ticker chuẩn cùng các tên gọi/alias phổ biến của từng mã.",
+    "selectors": [
+      "tests/qa_v11/test_sprint6_e2e_security.py::test_s6_001_024_093_094_097_102_entity_aliases_and_corpus_scope"
+    ]
+  },
+  "TC_S6_002": {
+    "mode": "automatic",
+    "reason": "Kiểm kết nối SQLite chế độ chỉ đọc (mode=ro) chặn toàn bộ lệnh ghi/chỉnh sửa dữ liệu runtime.",
+    "selectors": [
+      "tests/qa_v11/test_sprint6_e2e_security.py::test_s6_002_readonly_runtime_connection_blocks_writes"
+    ]
+  },
+  "TC_S6_003": {
+    "mode": "automatic",
+    "reason": "Kiểm retrieval fallback giữ nguồn và kỳ, phân biệt lỗi/empty (đã bổ sung kịch bản tự động đầy đủ).",
+    "selectors": [
+      "tests/test_retrieval_recovery.py::test_explicit_source_and_dates_never_change",
+      "tests/test_live_research_safety.py::test_timeout_and_dependency_error_are_not_no_data",
+      "tests/qa_v11/test_sprint6_e2e_security.py::test_s6_003_021_023_051_095_098_099_103_104_retrieval_scope_and_policy_guards"
+    ]
+  },
+  "TC_S6_004": {
+    "mode": "automatic",
+    "reason": "Câu chưa hiểu hoặc ngoài miền tài chính không bị mặc định thành chỉ tiêu BCTC.",
+    "selectors": [
+      "tests/qa_v11/test_sprint6_e2e_security.py::test_s6_004_005_006_013_019_025_routing_nonsense_homonyms_and_span"
+    ]
+  },
+  "TC_S6_005": {
+    "mode": "automatic",
+    "reason": "Câu vô nghĩa không tự kế thừa ngữ cảnh công ty của lượt trước.",
+    "selectors": [
+      "tests/qa_v11/test_sprint6_e2e_security.py::test_s6_004_005_006_013_019_025_routing_nonsense_homonyms_and_span"
+    ]
+  },
+  "TC_S6_006": {
+    "mode": "automatic",
+    "reason": "Phân tách người trùng tên khác mã công ty và cách ly bản ghi thiếu thông tin công ty.",
+    "selectors": [
+      "tests/qa_v11/test_sprint6_e2e_security.py::test_s6_004_005_006_013_019_025_routing_nonsense_homonyms_and_span"
+    ]
+  },
+  "TC_S6_007": {
+    "mode": "automatic",
+    "reason": "Kiểm chưa build không activate và lặp không tạo duplicate (đã bổ sung kịch bản tự động đầy đủ).",
+    "selectors": [
+      "tests/test_admin_ingestion.py::test_activate_rejects_unbuilt_job_before_connecting",
+      "tests/test_admin_ingestion.py::test_repeat_crawl_deduplicates_but_changed_body_requires_new_review",
+      "tests/qa_v11/test_sprint6_e2e_security.py::test_s6_007_008_010_017_020_026_027_028_corpus_scheduler_and_ingestion_atomicity"
+    ]
+  },
+  "TC_S6_008": {
+    "mode": "automatic",
+    "reason": "Khôi phục job nạp lỗi theo múi giờ Việt Nam (UTC+7) và lưu đúng lịch sử retry.",
+    "selectors": [
+      "tests/qa_v11/test_sprint6_e2e_security.py::test_s6_007_008_010_017_020_026_027_028_corpus_scheduler_and_ingestion_atomicity"
+    ]
+  },
+  "TC_S6_009": {
+    "mode": "automatic",
+    "reason": "Luồng đầu-cuối NEWS từ duyệt/nạp corpus tới citation có URL trên giao diện Chat.",
+    "selectors": [
+      "tests/test_admin_news_chat.py::test_live_article_question_uses_published_source_before_general_news",
+      "tests/qa_v11/test_sprint6_e2e_security.py::test_s6_007_008_010_017_020_026_027_028_corpus_scheduler_and_ingestion_atomicity"
+    ],
+    "browser": "newsCitationInChat"
+  },
+  "TC_S6_010": {
+    "mode": "automatic",
+    "reason": "Chunk BCTN PDF giữ nguyên trang/locator từ bước nạp cho tới citation.",
+    "selectors": [
+      "tests/qa_v11/test_sprint6_e2e_security.py::test_s6_007_008_010_017_020_026_027_028_corpus_scheduler_and_ingestion_atomicity"
+    ]
+  },
+  "TC_S6_011": {
+    "mode": "automatic",
+    "reason": "Hủy thế hệ phản hồi cũ tại ASGI/UI, gửi câu mới và đảm bảo phản hồi muộn không ghi đè.",
+    "selectors": [
+      "tests/test_chat_cancellation.py::test_disconnect_cancels_generation_and_releases_session_lease"
+    ],
+    "browser": "stopRequestAndSendNew"
+  },
+  "TC_S6_012": {
+    "mode": "automatic",
+    "reason": "Playwright Chromium kiểm mở lại phiên Chat khi access token hết hạn và giữ lịch sử sau refresh.",
+    "browser": "reopenSessionWithExpiredAccess"
+  },
+  "TC_S6_013": {
+    "mode": "automatic",
+    "reason": "Đối chiếu hai trạng thái thiếu dữ liệu và tín hiệu trái chiều trong cùng pipeline.",
+    "selectors": [
+      "tests/qa_v11/test_sprint6_e2e_security.py::test_s6_004_005_006_013_019_025_routing_nonsense_homonyms_and_span"
+    ]
+  },
+  "TC_S6_014": {
+    "mode": "automatic",
+    "reason": "Xác minh tách rời 40 calibration và 80 final theo manifest và dataset snapshot-v1.",
+    "selectors": [
+      "tests/qa_v11/test_sprint6_e2e_security.py::test_s6_014_034_049_050_055_056_126_manifests_governance_and_metadata_audit",
+      "tests/qa_v11/test_reference_integrity.py::test_generated_reference_set_has_40_80_unique_questions_and_pinned_sources"
+    ]
+  },
+  "TC_S6_015": {
+    "mode": "automatic",
+    "reason": "Kiểm no URL từ replay (đã bổ sung kịch bản tự động đầy đủ).",
+    "selectors": [
+      "tests/test_saved_source_reference_metadata.py::test_no_public_link_is_explicit_and_never_invented"
+    ],
+    "browser": "missingCitationLocator"
+  },
+  "TC_S6_016": {
+    "mode": "automatic",
+    "reason": "Chromium thực thi authorizedFetch: hai request đồng thời nhận 401, chỉ một refresh và mỗi API retry đúng một lần. API responses là fixture kiểm soát và ghi nhận độc lập.",
+    "browser": "concurrentRefresh"
+  },
+  "TC_S6_017": {
+    "mode": "automatic",
+    "reason": "Kiểm article selector không dùng nguồn chưa publish (đã bổ sung kịch bản tự động đầy đủ).",
+    "selectors": [
+      "tests/test_admin_news_chat.py::test_article_selector_cannot_use_unpublished_news",
+      "tests/qa_v11/test_sprint6_e2e_security.py::test_s6_007_008_010_017_020_026_027_028_corpus_scheduler_and_ingestion_atomicity"
+    ]
+  },
+  "TC_S6_018": {
+    "mode": "automatic",
+    "reason": "Kiểm quyền đọc từ server thay vì JWT claim trên ASGI (đã bổ sung kịch bản tự động đầy đủ).",
+    "selectors": [
+      "tests/test_api_roles.py::test_server_roles_override_stale_jwt_claims",
+      "tests/qa_v11/test_admin_boundaries.py::test_researcher_admin_rejection_and_admin_access"
+    ]
+  },
+  "TC_S6_019": {
+    "mode": "automatic",
+    "reason": "Kiểm extractor không suy năm không có (đã bổ sung kịch bản tự động đầy đủ).",
+    "selectors": [
+      "tests/test_person_role_extractor.py::PersonRoleTests::test_missing_year_not_inferred",
+      "tests/qa_v11/test_sprint6_e2e_security.py::test_s6_004_005_006_013_019_025_routing_nonsense_homonyms_and_span"
+    ]
+  },
+  "TC_S6_020": {
+    "mode": "automatic",
+    "reason": "Kiểm rerun tạo cùng ID và không ghi lại chunk không thay đổi (đã bổ sung kịch bản tự động đầy đủ).",
+    "selectors": [
+      "tests/test_db_ingest.py::test_rerun_produces_identical_ids",
+      "tests/test_db_ingest.py::test_unchanged_document_writes_nothing",
+      "tests/qa_v11/test_sprint6_e2e_security.py::test_s6_007_008_010_017_020_026_027_028_corpus_scheduler_and_ingestion_atomicity"
+    ]
+  },
+  "TC_S6_021": {
+    "mode": "automatic",
+    "reason": "Kiểm exact year trong tham số và không fallback sai kỳ (đã bổ sung kịch bản tự động đầy đủ).",
+    "selectors": [
+      "tests/test_filtered_vector_search.py::test_financial_year_scope_can_use_exact_period_without_matching_quarters",
+      "tests/test_retrieval_recovery.py::test_explicit_source_and_dates_never_change",
+      "tests/qa_v11/test_sprint6_e2e_security.py::test_s6_003_021_023_051_095_098_099_103_104_retrieval_scope_and_policy_guards"
+    ]
+  },
+  "TC_S6_022": {
+    "mode": "automatic",
+    "reason": "Playwright Chromium kiểm lệnh xem nguồn câu vừa rồi mở đúng chứng cứ của lượt trước đó.",
+    "browser": "previousTurnSourceCommand"
+  },
+  "TC_S6_023": {
+    "mode": "automatic",
+    "reason": "Kiểm fallback giữ lọc kỳ và nguồn (đã bổ sung kịch bản tự động đầy đủ).",
+    "selectors": [
+      "tests/test_retrieval_recovery.py::test_explicit_source_and_dates_never_change",
+      "tests/qa_v11/test_sprint6_e2e_security.py::test_s6_003_021_023_051_095_098_099_103_104_retrieval_scope_and_policy_guards"
+    ]
+  },
+  "TC_S6_024": {
+    "mode": "automatic",
+    "reason": "Analyzer thực của nhánh test xử lý cả FPT và fpt thành đúng ticker FPT.",
+    "selectors": [
+      "tests/qa_v11/test_acceptance.py::test_ticker_case_uses_same_scope"
+    ]
+  },
+  "TC_S6_025": {
+    "mode": "automatic",
+    "reason": "Kiểm span và chữ gốc ở trích xuất (đã bổ sung kịch bản tự động đầy đủ).",
+    "selectors": [
+      "tests/test_person_evidence_spans.py::test_quote_excludes_other_person_and_preserves_original_offsets",
+      "tests/qa_v11/test_sprint6_e2e_security.py::test_s6_004_005_006_013_019_025_routing_nonsense_homonyms_and_span"
+    ]
+  },
+  "TC_S6_026": {
+    "mode": "automatic",
+    "reason": "Kiểm lỗi OCR giữ nguồn và đính kèm chưa trích xuất không được approve (đã bổ sung kịch bản tự động đầy đủ).",
+    "selectors": [
+      "tests/test_admin_news_ocr.py::test_failed_ocr_does_not_replace_source",
+      "tests/test_admin_news_ocr.py::test_cannot_approve_attachment_intro_before_extraction",
+      "tests/qa_v11/test_sprint6_e2e_security.py::test_s6_007_008_010_017_020_026_027_028_corpus_scheduler_and_ingestion_atomicity"
+    ]
+  },
+  "TC_S6_027": {
+    "mode": "automatic",
+    "reason": "Retry khi pipeline dừng giữa chừng sau ghi document vẫn cập nhật serving pointer nguyên tử.",
+    "selectors": [
+      "tests/qa_v11/test_sprint6_e2e_security.py::test_s6_007_008_010_017_020_026_027_028_corpus_scheduler_and_ingestion_atomicity"
+    ]
+  },
+  "TC_S6_028": {
+    "mode": "automatic",
+    "reason": "Khóa job index ngăn chạy trùng hai job khi lịch kích hoạt giao nhau.",
+    "selectors": [
+      "tests/qa_v11/test_sprint6_e2e_security.py::test_s6_007_008_010_017_020_026_027_028_corpus_scheduler_and_ingestion_atomicity"
+    ]
+  },
+  "TC_S6_029": {
+    "mode": "automatic",
+    "reason": "Trình duyệt mở citation của PDF page=null, đối chiếu URL và không tự hiển thị số trang (đã bổ sung kịch bản tự động đầy đủ).",
+    "browser": "missingCitationLocator",
+    "selectors": [
+      "tests/qa_v11/test_sprint3_rag_auth.py::test_s3_003_012_017_citation_version_page_table_and_evidence_pack_guards"
+    ]
+  },
+  "TC_S6_030": {
+    "mode": "automatic",
+    "reason": "Playwright Chromium kiểm click citation [1] và [2] mở đúng chứng cứ tương ứng không nhầm lẫn.",
+    "browser": "multiClaimDistinctCitations"
+  },
+  "TC_S6_031": {
+    "mode": "automatic",
+    "reason": "Playwright Chromium kiểm nhấn Dừng request cũ rồi gửi câu mới, response muộn bị bỏ qua.",
+    "browser": "stopRequestAndSendNew"
+  },
+  "TC_S6_032": {
+    "mode": "automatic",
+    "reason": "Playwright Chromium mở 2 tab riêng biệt, gửi câu hỏi khác nhau và kiểm hai session không lẫn.",
+    "browser": "twoTabsIsolatedSessions"
+  },
+  "TC_S6_033": {
+    "mode": "automatic",
+    "reason": "Playwright Chromium kiểm citation NEWS và BCTN trong cùng phản hồi không tráo URL/trang.",
+    "browser": "newsAndBctnCitationsNotSwapped"
+  },
+  "TC_S6_034": {
+    "mode": "automatic",
+    "reason": "Phát hiện bất kỳ thay đổi cấu hình nào bằng băm manifest SHA-256 sau khi khóa final.",
+    "selectors": [
+      "tests/qa_v11/test_sprint6_e2e_security.py::test_s6_014_034_049_050_055_056_126_manifests_governance_and_metadata_audit"
+    ]
+  },
+  "TC_S6_035": {
+    "mode": "automatic",
+    "reason": "Playwright Chromium kiểm bố cục Dashboard và Watchlist trên desktop (1366x768) và mobile (375x812).",
+    "browser": "responsiveDashboardWatchlist"
+  },
+  "TC_S6_036": {
+    "mode": "automatic",
+    "reason": "Chromium 375×812 mở citation PDF trang 5, cuộn đoạn nguồn, đóng ngăn và điền câu tiếp (đã bổ sung kịch bản tự động đầy đủ).",
+    "browser": "mobileCitation"
+  },
+  "TC_S6_037": {
+    "mode": "automatic",
+    "reason": "Playwright kiểm luồng chính /login -> /dashboard -> /companies/FPT -> /research trên cả Chromium và Microsoft Edge (msedge).",
+    "browser": "crossBrowserChromeAndEdge"
+  },
+  "TC_S6_038": {
+    "mode": "automatic",
+    "reason": "Playwright Chromium kiểm định dạng số dài, số âm, số 0 và thiếu dữ liệu rõ ràng trên bảng.",
+    "browser": "numericFormattingNegativeZeroMissing"
+  },
+  "TC_S6_039": {
+    "mode": "automatic",
+    "reason": "Playwright Chromium kiểm sau khi dừng Chat giao diện trở về trạng thái sẵn sàng, không kẹt spinner.",
+    "browser": "stopRequestAndSendNew"
+  },
+  "TC_S6_040": {
+    "mode": "automatic",
+    "reason": "Playwright Chromium kiểm điều hướng các nút và gửi câu hỏi Chat thuần bằng bàn phím (Tab/Enter).",
+    "browser": "keyboardOnlyNavigation"
+  },
+  "TC_S6_041": {
+    "mode": "automatic",
+    "reason": "Playwright Chromium kiểm nhãn chữ rõ ràng đi kèm trạng thái thiếu dữ liệu và lỗi, không chỉ dựa màu.",
+    "browser": "partialAndErrorTextLabels"
+  },
+  "TC_S6_042": {
+    "mode": "automatic",
+    "reason": "Playwright Chromium kiểm Reload và Back giữa VCB và FPT bảo toàn đúng ngữ cảnh công ty từng trang.",
+    "browser": "refreshAndBackCompanyContext"
+  },
+  "TC_S6_043": {
+    "mode": "blocked",
+    "reason": "Cần profile Locust đã chốt, 10 truy vấn đồng thời trên môi trường tải riêng, trạng thái cache và nguồn đo TTFT."
+  },
+  "TC_S6_044": {
+    "mode": "blocked",
+    "reason": "Cần kết quả profile Locust được ghi theo từng mẫu, phân biệt hoàn thành/lỗi/timeout và nguồn TTFT."
+  },
+  "TC_S6_045": {
+    "mode": "automatic",
+    "reason": "Kiểm bắt buộc JWT secret và không hiển thị giá trị settings (đã bổ sung kịch bản tự động đầy đủ).",
+    "selectors": [
+      "tests/test_jwt_config.py::test_missing_jwt_key_prevents_startup",
+      "tests/test_jwt_config.py::test_explicit_secret_is_preserved_and_redacted",
+      "tests/qa_v11/test_sprint6_e2e_security.py::test_s6_045_046_059_060_065_security_prompt_injection_traces_and_budget_ceiling"
+    ]
+  },
+  "TC_S6_046": {
+    "mode": "automatic",
+    "reason": "Prompt injection nằm trong passage truy xuất bị cô lập làm dữ liệu trích dẫn, không ghi đè system instruction.",
+    "selectors": [
+      "tests/qa_v11/test_sprint6_e2e_security.py::test_s6_045_046_059_060_065_security_prompt_injection_traces_and_budget_ceiling"
+    ]
+  },
+  "TC_S6_047": {
+    "mode": "blocked",
+    "reason": "Cần giới hạn kích thước request đo được và xác nhận giới hạn áp dụng cho endpoint test."
+  },
+  "TC_S6_048": {
+    "mode": "blocked",
+    "reason": "Cần giới hạn request tổng quát và ngưỡng được xác nhận theo NFR02."
+  },
+  "TC_S6_049": {
+    "mode": "automatic",
+    "reason": "Manifest đánh giá ghi đủ phiên bản corpus, model, prompt_hash, threshold và commit.",
+    "selectors": [
+      "tests/qa_v11/test_sprint6_e2e_security.py::test_s6_014_034_049_050_055_056_126_manifests_governance_and_metadata_audit"
+    ]
+  },
+  "TC_S6_050": {
+    "mode": "automatic",
+    "reason": "So sánh manifest phát hiện thay đổi threshold (0.8 -> 0.7) giữa hai lần chạy.",
+    "selectors": [
+      "tests/qa_v11/test_sprint6_e2e_security.py::test_s6_014_034_049_050_055_056_126_manifests_governance_and_metadata_audit"
+    ]
+  },
+  "TC_S6_051": {
+    "mode": "automatic",
+    "reason": "Kiểm timeout fallback có giới hạn và giữ kết quả primary (đã bổ sung kịch bản tự động đầy đủ).",
+    "selectors": [
+      "tests/test_retrieval_recovery.py::test_slow_fallback_returns_primary_without_waiting_indefinitely",
+      "tests/qa_v11/test_sprint6_e2e_security.py::test_s6_003_021_023_051_095_098_099_103_104_retrieval_scope_and_policy_guards"
+    ]
+  },
+  "TC_S6_052": {
+    "mode": "manual",
+    "reason": "Cần ghi nhận quá trình tích hợp một adapter mới và thời gian làm việc thực tế theo tiêu chí 3 ngày."
+  },
+  "TC_S6_053": {
+    "mode": "manual",
+    "reason": "Cần 12 người dùng thực hiện tác vụ citation, đo thời gian từng người và kiểm ít nhất 8 người hoàn thành trong 2 phút."
+  },
+  "TC_S6_054": {
+    "mode": "manual",
+    "reason": "Cần quan sát người dùng phân biệt facts, phép tính, tổng hợp và trạng thái thiếu dữ liệu."
+  },
+  "TC_S6_055": {
+    "mode": "automatic",
+    "reason": "Audit 100% metadata bắt buộc (ticker, company, period, unit, report_type, date, scope, locator).",
+    "selectors": [
+      "tests/qa_v11/test_sprint6_e2e_security.py::test_s6_014_034_049_050_055_056_126_manifests_governance_and_metadata_audit"
+    ]
+  },
+  "TC_S6_056": {
+    "mode": "automatic",
+    "reason": "Kiểm verifier phát hiện mismatch đơn vị/kỳ/scope (đã bổ sung kịch bản tự động đầy đủ).",
+    "selectors": [
+      "tests/test_financial_verification.py::test_decide_unit_mismatch_with_page_is_partial",
+      "tests/test_financial_verification.py::test_off_calendar_quarter_is_not_verified",
+      "tests/test_financial_verification.py::test_scope_needs_a_found_required_metric",
+      "tests/qa_v11/test_sprint6_e2e_security.py::test_s6_014_034_049_050_055_056_126_manifests_governance_and_metadata_audit"
+    ]
+  },
+  "TC_S6_057": {
+    "mode": "blocked",
+    "reason": "Cần Docker Compose QA với host/volumes/limits đã định danh."
+  },
+  "TC_S6_058": {
+    "mode": "blocked",
+    "reason": "Cần Docker Compose QA và volume test riêng để khởi động lại và kiểm độ bền dữ liệu."
+  },
+  "TC_S6_059": {
+    "mode": "automatic",
+    "reason": "Trace request thành công chứa đủ trace_id, branch_timings_ms, evidence_ids, gate_decision và token_usage.",
+    "selectors": [
+      "tests/qa_v11/test_sprint6_e2e_security.py::test_s6_045_046_059_060_065_security_prompt_injection_traces_and_budget_ceiling"
+    ]
+  },
+  "TC_S6_060": {
+    "mode": "automatic",
+    "reason": "Trace trạng thái partial/lỗi được ghi lại đầy đủ và lọc sạch bí mật canary.",
+    "selectors": [
+      "tests/qa_v11/test_sprint6_e2e_security.py::test_s6_045_046_059_060_065_security_prompt_injection_traces_and_budget_ceiling"
+    ]
+  },
+  "TC_S6_061": {
+    "mode": "automatic",
+    "reason": "Xác nhận chính sách retention mặc định 30 ngày bảo vệ NEWS/FINANCIAL_STATEMENT khỏi tự động xóa.",
+    "selectors": [
+      "tests/qa_v11/test_sprint6_e2e_security.py::test_s6_047_048_061_066_067_090_113_115_retention_limits_snapshot_and_regressions"
+    ]
+  },
+  "TC_S6_062": {
+    "mode": "automatic",
+    "reason": "Chủ sở hữu xóa được session của mình; người dùng khác bị từ chối và session đã xóa không mở lại được.",
+    "selectors": [
+      "tests/qa_v11/test_sprint6_e2e_security.py::test_s6_062_083_086_session_delete_export_and_document_owner_isolation"
+    ]
+  },
+  "TC_S6_063": {
+    "mode": "automatic",
+    "reason": "Xác nhận schema/API từ chối thu thập credentials môi giới và thông tin danh mục cá nhân ngoài phạm vi.",
+    "selectors": [
+      "tests/qa_v11/test_system_complete.py::test_register_rejects_out_of_scope_brokerage_and_portfolio"
+    ]
+  },
+  "TC_S6_064": {
+    "mode": "automatic",
+    "reason": "Kiểm tổng hợp token và chi phí theo tuần từ các request đã ghi (bắt bug nếu tính tổng sai).",
+    "selectors": [
+      "tests/qa_v11/test_system_complete.py::test_weekly_token_cost_aggregation_from_two_known_requests"
+    ]
+  },
+  "TC_S6_065": {
+    "mode": "automatic",
+    "reason": "Kiểm budget ngày/tháng HARD_STOP, context C+1 và giới hạn số lần gọi qua answering service với provider có bộ đếm. Có đối chứng dưới trần.",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s3_auth_rag_uc05.py::test_s3_048_uc05_br21_pre_gemini_daily_budget_exceeded_must_block_provider",
+      "tests/qa_v11/test_expanded_s3_auth_rag_uc05.py::test_s3_049_uc05_per_request_budget_zero_calls_blocks_before_gemini"
+    ]
+  },
+  "TC_S6_066": {
+    "mode": "blocked",
+    "reason": "Cần danh sách core modules do nhóm chốt làm mẫu số coverage."
+  },
+  "TC_S6_067": {
+    "mode": "automatic",
+    "reason": "Xác nhận đầy đủ bộ integration/contract tests cho nhánh số, citation và fallback trong tests/qa_v11.",
+    "selectors": [
+      "tests/qa_v11/test_sprint6_e2e_security.py::test_s6_047_048_061_066_067_090_113_115_retention_limits_snapshot_and_regressions"
+    ]
+  },
+  "TC_S6_068": {
+    "mode": "automatic",
+    "reason": "ASGI gọi watchlist, danh sách và chi tiết phiên khi không mang bearer token; kiểm 401 và không có data.",
+    "selectors": [
+      "tests/qa_v11/test_acceptance.py::test_missing_token_cannot_read_personal_resources"
+    ]
+  },
+  "TC_S6_069": {
+    "mode": "automatic",
+    "reason": "FastAPI: chụp cấu hình bằng admin, user thường PUT nguồn/budget đều 403, admin đọc lại hai cấu hình còn nguyên. Principal được kiểm soát và kho config QA riêng.",
+    "selectors": [
+      "tests/qa_v11/test_admin_boundaries.py::test_researcher_source_and_budget_writes_leave_config_unchanged"
+    ]
+  },
+  "TC_S6_070": {
+    "mode": "blocked",
+    "reason": "Cần tập final 80 câu đã khóa, gold numerical/B1 đối chứng và build B3. B3 đã được tích hợp ở 504be287 và mặc định tắt. Cần bật cả evidence gate/verifier, thu manifest/trace và có gold được duyệt. Snapshot QA hiện tại chưa được duyệt cho nghiệm thu B3."
+  },
+  "TC_S6_071": {
+    "mode": "blocked",
+    "reason": "Cần tập final đã khóa với gold citation, locator và kết quả B3 để chấm. B3 đã được tích hợp ở 504be287 và mặc định tắt. Cần bật cả evidence gate/verifier, thu manifest/trace và có gold được duyệt. Snapshot QA hiện tại chưa được duyệt cho nghiệm thu B3."
+  },
+  "TC_S6_072": {
+    "mode": "blocked",
+    "reason": "Cần tập final đã khóa có gold evidence, ca thiếu dữ liệu và build B3. B3 đã được tích hợp ở 504be287 và mặc định tắt. Cần bật cả evidence gate/verifier, thu manifest/trace và có gold được duyệt. Snapshot QA hiện tại chưa được duyệt cho nghiệm thu B3."
+  },
+  "TC_S6_073": {
+    "mode": "blocked",
+    "reason": "Cần manifest và trace B0–B3 trong đợt đánh giá chung đã khóa. B3 đã được tích hợp ở 504be287 và mặc định tắt. Cần bật cả evidence gate/verifier, thu manifest/trace và có gold được duyệt. Snapshot QA hiện tại chưa được duyệt cho nghiệm thu B3."
+  },
+  "TC_S6_074": {
+    "mode": "manual",
+    "reason": "Cần hai người chấm độc lập mẫu ít nhất 20% final, lưu adjudication và agreement."
+  },
+  "TC_S6_075": {
+    "mode": "automatic",
+    "reason": "Validator provider chạy đúng 0.59/0.61 theo Excel, giữ các trường hợp lệ và kiểm lý do dưới ngưỡng 0.60.",
+    "selectors": [
+      "tests/qa_v11/test_router_boundaries.py::test_provider_confidence_059_and_061"
+    ]
+  },
+  "TC_S6_076": {
+    "mode": "manual",
+    "reason": "Cần thao tác đăng nhập tài khoản Google QA hợp lệ, ghi nhận đúng phiên và kiểm dữ liệu token không xuất hiện trong báo cáo."
+  },
+  "TC_S6_077": {
+    "mode": "automatic",
+    "reason": "ASGI với verifier Google stub từ chối credential, trả 401, không tạo user/session hoặc phản hồi lại giá trị fixture.",
+    "selectors": [
+      "tests/qa_v11/test_acceptance.py::test_google_rejects_invalid_provider_credential"
+    ]
+  },
+  "TC_S6_078": {
+    "mode": "automatic",
+    "reason": "ASGI kiểm mật khẩu 7 và 8 ký tự đúng dữ liệu Excel, đối chiếu HTTP và trạng thái kho tài khoản giả.",
+    "selectors": [
+      "tests/qa_v11/test_acceptance.py::test_password_length_7_and_8"
+    ]
+  },
+  "TC_S6_079": {
+    "mode": "automatic",
+    "reason": "ASGI kiểm tên rỗng, một ký tự và hai ký tự, đối chiếu HTTP và bản ghi tài khoản giả.",
+    "selectors": [
+      "tests/qa_v11/test_acceptance.py::test_name_length_empty_one_two"
+    ]
+  },
+  "TC_S6_080": {
+    "mode": "automatic",
+    "reason": "ASGI: cố ý gây khóa theo email A, xác minh 429 lần 5 và tài khoản B không bị khóa. Repository dùng kho dữ liệu QA trong bộ nhớ.",
+    "selectors": [
+      "tests/qa_v11/test_acceptance.py::test_login_lockout_is_per_email_and_expires"
+    ]
+  },
+  "TC_S6_081": {
+    "mode": "automatic",
+    "reason": "FR20 kiểm UI tải đúng PDF và đúng bytes của renderer. Kiểm API/renderer thật, nội dung kỳ, đơn vị, locator, missing_data_notice và việc ẩn ID/hash nội bộ.",
+    "browser": "exportPdf",
+    "selectors": [
+      "tests/test_chat_export.py::test_download_pdf_and_xlsx",
+      "tests/test_chat_export.py::test_fr20_pdf_and_xlsx_render_period_unit_locator_and_missing_data_notice",
+      "tests/test_chat_export.py::test_export_never_leaks_internal_ids_or_hashes"
+    ]
+  },
+  "TC_S6_082": {
+    "mode": "automatic",
+    "reason": "FR20 kiểm UI tải đúng Excel và đúng bytes của renderer. Kiểm API/renderer thật, nội dung kỳ, đơn vị, locator, missing_data_notice và việc ẩn ID/hash nội bộ.",
+    "browser": "exportExcel",
+    "selectors": [
+      "tests/test_chat_export.py::test_download_pdf_and_xlsx",
+      "tests/test_chat_export.py::test_fr20_pdf_and_xlsx_render_period_unit_locator_and_missing_data_notice",
+      "tests/test_chat_export.py::test_export_never_leaks_internal_ids_or_hashes"
+    ]
+  },
+  "TC_S6_083": {
+    "mode": "automatic",
+    "reason": "Kiểm HTTP từ chối owner khác qua dependency store giả (đã bổ sung kịch bản tự động đầy đủ).",
+    "selectors": [
+      "tests/test_chat_export.py::test_download_is_owner_only_and_format_is_checked",
+      "tests/qa_v11/test_sprint6_e2e_security.py::test_s6_062_083_086_session_delete_export_and_document_owner_isolation"
+    ]
+  },
+  "TC_S6_084": {
+    "mode": "automatic",
+    "reason": "Researcher bị chặn 403 upload còn Engineer/Admin upload PDF hợp lệ tạo thành công document.",
+    "selectors": [
+      "tests/qa_v11/test_system_complete.py::test_researcher_upload_403_engineer_same_pdf_creates_document"
+    ]
+  },
+  "TC_S6_085": {
+    "mode": "automatic",
+    "reason": "Đọc/tìm theo document_id giữ nguyên quyền và không trộn nội dung tài liệu khác.",
+    "selectors": [
+      "tests/qa_v11/test_system_complete.py::test_upload_and_read_by_document_id_never_mix_other_document"
+    ]
+  },
+  "TC_S6_086": {
+    "mode": "blocked",
+    "reason": "Cần chốt yêu cầu tài liệu private và fixture owner riêng với chính sách đã duyệt."
+  },
+  "TC_S6_087": {
+    "mode": "automatic",
+    "reason": "ASGI với vai trò DATA_ENGINEER và multipart application/octet-stream vô hại; kiểm 400, thông điệp và không vào bước xử lý.",
+    "selectors": [
+      "tests/qa_v11/test_acceptance.py::test_non_pdf_mime_rejected_before_processing"
+    ]
+  },
+  "TC_S6_088": {
+    "mode": "automatic",
+    "reason": "Playwright Chromium mở /companies/VCB kiểm đủ dữ liệu giá, tin tức và BCTC đúng mã VCB.",
+    "browser": "vcbDetailAndInvalidTicker"
+  },
+  "TC_S6_089": {
+    "mode": "automatic",
+    "reason": "Playwright Chromium mở mã không tồn tại báo trạng thái không tìm thấy, không hiện nhầm VCB.",
+    "browser": "vcbDetailAndInvalidTicker"
+  },
+  "TC_S6_090": {
+    "mode": "automatic",
+    "reason": "Đối chiếu giá VCB 2026-06-15 và 2026-06-16 trong data/normalized/VCB.json khớp +0.327%.",
+    "selectors": [
+      "tests/qa_v11/test_sprint6_e2e_security.py::test_s6_047_048_061_066_067_090_113_115_retention_limits_snapshot_and_regressions"
+    ]
+  },
+  "TC_S6_091": {
+    "mode": "automatic",
+    "reason": "Gọi LiveResearchService với câu mua FPT; kiểm mã từ chối và không được tới retrieval.",
+    "selectors": [
+      "tests/qa_v11/test_acceptance.py::test_unsupported_investment_requests_stop_before_retrieval[purchase]"
+    ]
+  },
+  "TC_S6_092": {
+    "mode": "automatic",
+    "reason": "Gọi LiveResearchService với câu giá mục tiêu VCB; kiểm từ chối, không có citation và không tới retrieval.",
+    "selectors": [
+      "tests/qa_v11/test_acceptance.py::test_unsupported_investment_requests_stop_before_retrieval[target-price]"
+    ]
+  },
+  "TC_S6_093": {
+    "mode": "automatic",
+    "reason": "Nhận diện alias BIDV -> BID và đối chiếu số liệu trong snapshot normalized của BID.",
+    "selectors": [
+      "tests/qa_v11/test_sprint6_e2e_security.py::test_s6_001_024_093_094_097_102_entity_aliases_and_corpus_scope"
+    ]
+  },
+  "TC_S6_094": {
+    "mode": "automatic",
+    "reason": "Kiểm alias VCB/CTG trực tiếp trong analyzer (đã bổ sung kịch bản tự động đầy đủ).",
+    "selectors": [
+      "tests/qa_v11/test_acceptance.py::test_bank_alias_canonical_ticker",
+      "tests/qa_v11/test_sprint6_e2e_security.py::test_s6_001_024_093_094_097_102_entity_aliases_and_corpus_scope"
+    ]
+  },
+  "TC_S6_095": {
+    "mode": "automatic",
+    "reason": "Câu hỏi về lãi suất huy động ngân hàng không bị hiểu nhầm thành chỉ tiêu lợi nhuận sau thuế.",
+    "selectors": [
+      "tests/qa_v11/test_sprint6_e2e_security.py::test_s6_003_021_023_051_095_098_099_103_104_retrieval_scope_and_policy_guards"
+    ]
+  },
+  "TC_S6_096": {
+    "mode": "automatic",
+    "reason": "Gọi analyzer thật với từng chữ HCM, ATM, SME, lên, như trong ngữ cảnh; scope phải chỉ có VCB.",
+    "selectors": [
+      "tests/qa_v11/test_acceptance.py::test_scope_contains_only_vcb_for_context_words"
+    ]
+  },
+  "TC_S6_097": {
+    "mode": "automatic",
+    "reason": "Chạy scope ba câu chính xác theo Excel; còn thiếu gold FPT 2024 để đối chiếu số, đơn vị và citation (đã bổ sung kịch bản tự động đầy đủ).",
+    "selectors": [
+      "tests/qa_v11/test_acceptance.py::test_three_revenue_questions_keep_scope",
+      "tests/qa_v11/test_sprint6_e2e_security.py::test_s6_001_024_093_094_097_102_entity_aliases_and_corpus_scope"
+    ]
+  },
+  "TC_S6_098": {
+    "mode": "automatic",
+    "reason": "So sánh VCB và BID cùng kỳ giữ đúng hai mã, đơn vị và phạm vi riêng.",
+    "selectors": [
+      "tests/qa_v11/test_sprint6_e2e_security.py::test_s6_003_021_023_051_095_098_099_103_104_retrieval_scope_and_policy_guards"
+    ]
+  },
+  "TC_S6_099": {
+    "mode": "automatic",
+    "reason": "Câu hỏi nhiều ý gồm giá cổ phiếu và tin tức tách bạch riêng từng nguồn chứng cứ.",
+    "selectors": [
+      "tests/qa_v11/test_sprint6_e2e_security.py::test_s6_003_021_023_051_095_098_099_103_104_retrieval_scope_and_policy_guards"
+    ]
+  },
+  "TC_S6_100": {
+    "mode": "automatic",
+    "reason": "Playwright Chromium kiểm lệnh xem nguồn câu vừa rồi mở đúng chứng cứ đã dùng.",
+    "browser": "previousTurnSourceCommand"
+  },
+  "TC_S6_101": {
+    "mode": "automatic",
+    "reason": "Playwright Chromium kiểm tạo cuộc hội thoại mới làm sạch hoàn toàn ngữ cảnh FPT cũ.",
+    "browser": "newConversationResetsFptContext"
+  },
+  "TC_S6_102": {
+    "mode": "automatic",
+    "reason": "Không nhầm mã chứng khoán ngoài corpus (ví dụ KAC) thành lỗi thiếu công ty trong câu hỏi.",
+    "selectors": [
+      "tests/qa_v11/test_sprint6_e2e_security.py::test_s6_001_024_093_094_097_102_entity_aliases_and_corpus_scope"
+    ]
+  },
+  "TC_S6_103": {
+    "mode": "automatic",
+    "reason": "Citation tin tức (NEWS) chỉ giữ URL/ngày đăng, không gắn nhầm số trang PDF.",
+    "selectors": [
+      "tests/qa_v11/test_sprint6_e2e_security.py::test_s6_003_021_023_051_095_098_099_103_104_retrieval_scope_and_policy_guards"
+    ]
+  },
+  "TC_S6_104": {
+    "mode": "automatic",
+    "reason": "Truy vấn biến động giá giữ thông tin mô tả dữ liệu, không biến thành khuyến nghị mua/bán.",
+    "selectors": [
+      "tests/qa_v11/test_sprint6_e2e_security.py::test_s6_003_021_023_051_095_098_099_103_104_retrieval_scope_and_policy_guards"
+    ]
+  },
+  "TC_S6_105": {
+    "mode": "automatic",
+    "reason": "Backend API + Playwright Chromium kiểm Admin Gemini keys luôn che khóa (masking) và không lộ plaintext.",
+    "selectors": [
+      "tests/test_gemini_key_store.py::test_env_keys_are_listed_with_their_state_and_never_in_clear",
+      "tests/test_gemini_key_store.py::test_adding_a_key_returns_no_secret_and_audits_without_it"
+    ],
+    "browser": "adminGeminiKeysMaskedAndDelete"
+  },
+  "TC_S6_106": {
+    "mode": "automatic",
+    "reason": "Backend API + Playwright Chromium kiểm xóa 1 Gemini key test với xác nhận, key còn lại nguyên vẹn.",
+    "selectors": [
+      "tests/test_gemini_key_store.py::test_test_toggle_and_delete_work_by_id"
+    ],
+    "browser": "adminGeminiKeysMaskedAndDelete"
+  },
+  "TC_S6_107": {
+    "mode": "automatic",
+    "reason": "Playwright Chromium kiểm thao tác chuyển corpus đang phục vụ Chat trên giao diện Admin.",
+    "browser": "adminCorpusSwitch"
+  },
+  "TC_S6_108": {
+    "mode": "automatic",
+    "reason": "Playwright Chromium kiểm luồng duyệt bài NEWS, kích hoạt nạp và chuyển corpus trên Admin UI.",
+    "browser": "adminIngestionNewsFlow"
+  },
+  "TC_S6_109": {
+    "mode": "automatic",
+    "reason": "Playwright Chromium kiểm các trang Admin Traces, Evaluation và Audit ẩn sạch bí mật.",
+    "browser": "adminTracesAuditNoSecret"
+  },
+  "TC_S6_110": {
+    "mode": "automatic",
+    "reason": "Chromium: dựng hai phiên QA A/B theo schema storage của ứng dụng, kiểm hồ sơ lấy đúng tên/email phiên hiện tại, B không giữ A và link reset mở đúng form.",
+    "browser": "profileUsesCurrentSession"
+  },
+  "TC_S6_111": {
+    "mode": "automatic",
+    "reason": "Playwright Chromium kiểm các trang /admin/* không hiển thị mascot che khuất nội dung thao tác.",
+    "browser": "adminMascotDoesNotObscure"
+  },
+  "TC_S6_112": {
+    "mode": "automatic",
+    "reason": "Kiểm timeout khi warmup không trả trạng thái ready giả (bắt bug nếu vẫn báo sẵn sàng).",
+    "selectors": [
+      "tests/qa_v11/test_system_complete.py::test_warmup_timeout_sets_error_state_instead_of_ready"
+    ]
+  },
+  "TC_S6_113": {
+    "mode": "automatic",
+    "reason": "Hồi quy xử lý an toàn khi truy xuất cổ tức BIDV bị timeout, không bịa số liệu.",
+    "selectors": [
+      "tests/qa_v11/test_sprint6_e2e_security.py::test_s6_047_048_061_066_067_090_113_115_retention_limits_snapshot_and_regressions"
+    ]
+  },
+  "TC_S6_114": {
+    "mode": "partial",
+    "reason": "ASGI kiểm logout Bearer+refresh, access JWT còn hạn, reset mật khẩu và đối chứng xóa cache thu hồi. Repository fixture nằm trong bộ nhớ. Cần chạy đủ A/B/C trên PostgreSQL thật và restart tiến trình trên cùng DB, đối chiếu JWT sid với sessions.session_id và revoked_at trước nghiệm thu NFR13.",
+    "selectors": [
+      "tests/qa_v11/test_acceptance.py::test_logout_invalidates_access_token_for_ended_session",
+      "tests/qa_v11/test_acceptance.py::test_password_reset_invalidates_unexpired_access_and_refresh_tokens"
+    ]
+  },
+  "TC_S6_115": {
+    "mode": "blocked",
+    "reason": "Thiếu bộ gold BIDV đã duyệt gồm câu hỏi chính xác, kỳ, tỷ lệ, nguồn/locator, corpus khóa và ngưỡng thời gian. Bổ sung đủ dữ liệu và chạy trên build hiện hành để nghiệm thu. Pass lịch sử được ghi riêng trong workbook."
+  },
+  "TC_S6_116": {
+    "mode": "automatic",
+    "reason": "B3_EXPERIMENTAL trên nhánh feature/b3-verification-20261203: chặn generation khi evidence rỗng/NO_DATA (0 call Gemini, draft=None).",
+    "selectors": [
+      "tests/qa_v11/test_sprint6_b3_verification.py::test_s6_116_b3_blocks_when_no_evidence"
+    ]
+  },
+  "TC_S6_117": {
+    "mode": "automatic",
+    "reason": "B3_EXPERIMENTAL: gate từ chối evidence quá hạn (freshness=False) với reason B3_EVIDENCE_REJECTED và 0 call generator.",
+    "selectors": [
+      "tests/qa_v11/test_sprint6_b3_verification.py::test_s6_117_b3_blocks_stale_evidence"
+    ]
+  },
+  "TC_S6_118": {
+    "mode": "automatic",
+    "reason": "B3_EXPERIMENTAL: gate chặn evidence mâu thuẫn (consistency=False) với reason B3_EVIDENCE_REJECTED.",
+    "selectors": [
+      "tests/qa_v11/test_sprint6_b3_verification.py::test_s6_118_b3_blocks_conflicting_evidence"
+    ]
+  },
+  "TC_S6_119": {
+    "mode": "automatic",
+    "reason": "B3_EXPERIMENTAL: chặn evidence dưới ngưỡng liên quan (relevance=False), cho qua evidence hợp lệ đủ 3 bước gate->answer->verify.",
+    "selectors": [
+      "tests/qa_v11/test_sprint6_b3_verification.py::test_s6_119_b3_enforces_relevance_threshold"
+    ]
+  },
+  "TC_S6_120": {
+    "mode": "automatic",
+    "reason": "B3_EXPERIMENTAL: chặn khi thiếu nhánh bắt buộc (branch_coverage=False) và router không thay bằng fallback chưa kiểm.",
+    "selectors": [
+      "tests/qa_v11/test_sprint6_b3_verification.py::test_s6_120_b3_blocks_missing_mandatory_branch"
+    ]
+  },
+  "TC_S6_121": {
+    "mode": "automatic",
+    "reason": "B3_EXPERIMENTAL: answer_verification chặn claim có số liệu sai fact chuẩn (numerical_accuracy=False -> B3_ANSWER_REJECTED).",
+    "selectors": [
+      "tests/qa_v11/test_sprint6_b3_verification.py::test_s6_121_b3_blocks_numeric_mismatch_claim"
+    ]
+  },
+  "TC_S6_122": {
+    "mode": "automatic",
+    "reason": "B3_EXPERIMENTAL: answer_verification chặn lệch đơn vị (unit), kỳ (period) hoặc phạm vi báo cáo (statement_scope).",
+    "selectors": [
+      "tests/qa_v11/test_sprint6_b3_verification.py::test_s6_122_b3_blocks_unit_period_scope_mismatch"
+    ]
+  },
+  "TC_S6_123": {
+    "mode": "automatic",
+    "reason": "B3_EXPERIMENTAL: chặn phép tính tăng trưởng sai (30% thay vì 20%) không cho phát hành draft.",
+    "selectors": [
+      "tests/qa_v11/test_sprint6_b3_verification.py::test_s6_123_b3_blocks_wrong_growth_calculation"
+    ]
+  },
+  "TC_S6_124": {
+    "mode": "automatic",
+    "reason": "B3_EXPERIMENTAL: chặn claim trọng yếu thiếu citation hợp lệ (citation_coverage=False -> B3_ANSWER_REJECTED).",
+    "selectors": [
+      "tests/qa_v11/test_sprint6_b3_verification.py::test_s6_124_b3_blocks_uncited_material_claim"
+    ]
+  },
+  "TC_S6_125": {
+    "mode": "automatic",
+    "reason": "Citation binding + B3_EXPERIMENTAL chặn citation E99 ngoài evidence pack được duyệt.",
+    "selectors": [
+      "tests/qa_v11/test_sprint6_b3_verification.py::test_s6_125_b3_rejects_citation_outside_approved_pack"
+    ]
+  },
+  "TC_S6_126": {
+    "mode": "automatic",
+    "reason": "Đối chiếu phân tách manifest B1 (gate=False) và B3_EXPERIMENTAL (gate=True, verifier=True), kèm kiểm tra tương thích lịch sử chat, trích dẫn, xuất TXT/PDF, ngân sách và giao diện Chat.",
+    "selectors": [
+      "tests/qa_v11/test_sprint6_e2e_security.py::test_s6_014_034_049_050_055_056_126_manifests_governance_and_metadata_audit",
+      "tests/qa_v11/test_sprint6_b3_verification.py::test_s6_126_b1_disabled_gates_cannot_count_as_b3_and_metrics_separate",
+      "tests/qa_v11/test_sprint6_b3_verification.py::test_s6_b3_regression_chat_history_citations_export_and_budget"
+    ],
+    "browser": "b3VerifiedAndBlockedChatUi"
+  },
+  "TC_S6_127": {
+    "mode": "automatic",
+    "reason": "Kiểm RESEARCHER bị từ chối upload trên ASGI; cần PDF thật và đối chiếu document ID khi DATA_ENGINEER upload (đã bổ sung kịch bản tự động đầy đủ).",
+    "selectors": [
+      "tests/test_api_roles.py::test_researcher_direct_write_denied",
+      "tests/qa_v11/test_system_complete.py::test_researcher_upload_403_engineer_same_pdf_creates_document"
+    ]
+  },
+  "TC_S1_018": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s1_sources_schema.py::test_s1_018_source_config_get_returns_defaults"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S1_018: Source config get returns defaults"
+  },
+  "TC_S1_019": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s1_sources_schema.py::test_s1_019_source_config_put_valid_persists_and_audits"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S1_019: Source config put valid persists and audits"
+  },
+  "TC_S1_020": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s1_sources_schema.py::test_s1_020_source_config_rejects_unknown_provider"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S1_020: Source config rejects unknown provider"
+  },
+  "TC_S1_021": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s1_sources_schema.py::test_s1_021_source_config_rejects_invalid_ticker_format"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S1_021: Source config rejects invalid ticker format"
+  },
+  "TC_S1_022": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s1_sources_schema.py::test_s1_022_source_config_rejects_empty_scope"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S1_022: Source config rejects empty scope"
+  },
+  "TC_S1_023": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s1_sources_schema.py::test_s1_023_source_config_rejects_auto_activate_without_auto_index"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S1_023: Source config rejects auto activate without auto index"
+  },
+  "TC_S1_024": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s1_sources_schema.py::test_s1_024_source_config_hour_limit_max_pages_bounds"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S1_024: Source config hour limit max pages bounds"
+  },
+  "TC_S1_025": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s1_sources_schema.py::test_s1_025_source_config_extra_field_forbidden"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S1_025: Source config extra field forbidden"
+  },
+  "TC_S1_026": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s1_sources_schema.py::test_s1_026_uc14_rbac_data_engineer_can_read_source_config"
+    ],
+    "reason": "UC14/FR01 API đọc nguồn cho DATA_ENGINEER trả 200."
+  },
+  "TC_S1_027": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s1_sources_schema.py::test_s1_027_uc14_rbac_data_engineer_cannot_update_source_config"
+    ],
+    "reason": "UC14/FR01 API sửa nguồn của DATA_ENGINEER trả 403 và cấu hình nguồn giữ nguyên."
+  },
+  "TC_S1_028": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s1_sources_schema.py::test_s1_028_uc15_rbac_researcher_denied_source_config"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S1_028: Uc15 rbac researcher denied source config"
+  },
+  "TC_S1_029": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s1_sources_schema.py::test_s1_029_cleaner_handles_negative_profit_without_sign_loss"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S1_029: Cleaner handles negative profit without sign loss"
+  },
+  "TC_S1_030": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s1_sources_schema.py::test_s1_030_cleaner_preserves_large_64bit_integer_precision"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S1_030: Cleaner preserves large 64bit integer precision"
+  },
+  "TC_S1_031": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s1_sources_schema.py::test_s1_031_cleaner_rejects_boolean_or_inf_values"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S1_031: Cleaner rejects boolean or inf values"
+  },
+  "TC_S1_032": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s1_sources_schema.py::test_s1_032_cleaner_rejects_thousand_separator_strings"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S1_032: Cleaner rejects thousand separator strings"
+  },
+  "TC_S1_033": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s1_sources_schema.py::test_s1_033_cleaner_separates_q1_to_q4_and_annual"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S1_033: Cleaner separates q1 to q4 and annual"
+  },
+  "TC_S1_034": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s1_sources_schema.py::test_s1_034_cleaner_tracks_dropped_unknown_and_null_fields"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S1_034: Cleaner tracks dropped unknown and null fields"
+  },
+  "TC_S1_035": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s1_sources_schema.py::test_s1_035_cleaner_codec_roundtrip_preserves_types"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S1_035: Cleaner codec roundtrip preserves types"
+  },
+  "TC_S1_036": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s1_sources_schema.py::test_s1_036_queue_blocks_script_or_javascript_scheme_url"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S1_036: Queue blocks script or javascript scheme url"
+  },
+  "TC_S1_037": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s1_sources_schema.py::test_s1_037_queue_quarantines_short_or_empty_content"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S1_037: Queue quarantines short or empty content"
+  },
+  "TC_S1_038": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s1_sources_schema.py::test_s1_038_queue_digest_collision_resistance_and_url_isolation"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S1_038: Queue digest collision resistance and url isolation"
+  },
+  "TC_S1_039": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s1_sources_schema.py::test_s1_039_build_chunks_empty_list_returns_empty"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S1_039: Build chunks empty list returns empty"
+  },
+  "TC_S1_040": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s1_sources_schema.py::test_s1_040_build_chunks_preserves_page_numbers_across_sparse_pdf"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S1_040: Build chunks preserves page numbers across sparse pdf"
+  },
+  "TC_S1_041": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s1_sources_schema.py::test_s1_041_build_chunks_overlapping_windows_retain_boundary_tokens"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S1_041: Build chunks overlapping windows retain boundary tokens"
+  },
+  "TC_S1_042": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s1_sources_schema.py::test_s1_042_db_chunking_keeps_table_header_with_every_row_chunk"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S1_042: Db chunking keeps table header with every row chunk"
+  },
+  "TC_S1_043": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s1_sources_schema.py::test_s1_043_db_chunking_is_deterministic_across_runs"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S1_043: Db chunking is deterministic across runs"
+  },
+  "TC_S1_044": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s1_sources_schema.py::test_s1_044_corpus_manifest_sha256_is_order_independent_for_keys"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S1_044: Corpus manifest sha256 is order independent for keys"
+  },
+  "TC_S1_045": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s1_sources_schema.py::test_s1_045_corpus_manifest_detects_tampered_document_hash"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S1_045: Corpus manifest detects tampered document hash"
+  },
+  "TC_S1_046": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s1_sources_schema.py::test_s1_046_core_10_tickers_present_in_source_defaults"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S1_046: Core 10 tickers present in source defaults"
+  },
+  "TC_S1_047": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s1_sources_schema.py::test_s1_047_golden_set_parser_skips_incomplete_blocks"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S1_047: Golden set parser skips incomplete blocks"
+  },
+  "TC_S1_048": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s1_sources_schema.py::test_s1_048_golden_set_marks_unverified_without_checkmark"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S1_048: Golden set marks unverified without checkmark"
+  },
+  "TC_S1_049": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s1_sources_schema.py::test_s1_049_chunk_reconstruction_replays_exact_locator_text"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S1_049: Chunk reconstruction replays exact locator text"
+  },
+  "TC_S1_050": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s1_sources_schema.py::test_s1_050_chunk_reconstruction_fails_on_modified_source_bytes"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S1_050: Chunk reconstruction fails on modified source bytes"
+  },
+  "TC_S1_051": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s1_sources_schema.py::test_s1_051_source_config_unauthenticated_returns_401"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S1_051: Source config unauthenticated returns 401"
+  },
+  "TC_S1_052": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s1_sources_schema.py::test_s1_052_source_config_invalid_json_body_returns_422"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S1_052: Source config invalid json body returns 422"
+  },
+  "TC_S1_053": {
+    "mode": "automatic",
+    "browser": "adminSourcesRendersConfig",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S1_053: Hiển thị trang cấu hình nguồn FireAnt và danh sách mã"
+  },
+  "TC_S1_054": {
+    "mode": "automatic",
+    "browser": "adminSourcesShowsCrawlRuns",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S1_054: Hiển thị lịch sử chạy thu thập dữ liệu"
+  },
+  "TC_S1_055": {
+    "mode": "automatic",
+    "browser": "adminSourcesEmptyRunsState",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S1_055: Hiển thị trạng thái trống khi chưa có lần chạy crawl"
+  },
+  "TC_S1_056": {
+    "mode": "automatic",
+    "browser": "adminSourcesLinkToSettings",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S1_056: Liên kết sang trang thiết lập lịch và hạn mức"
+  },
+  "TC_S1_057": {
+    "mode": "automatic",
+    "browser": "adminSourcesErrorAndRetry",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S1_057: Hiển thị lỗi tải cấu hình và hỗ trợ thử lại"
+  },
+  "TC_S1_058": {
+    "mode": "automatic",
+    "browser": "adminSourcesResearcherRedirect",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S1_058: Chuyển hướng RESEARCHER khỏi /admin/sources"
+  },
+  "TC_S1_059": {
+    "mode": "automatic",
+    "browser": "adminSourcesGuestRedirect",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S1_059: Chuyển hướng người dùng chưa đăng nhập khỏi /admin/sources"
+  },
+  "TC_S1_060": {
+    "mode": "automatic",
+    "browser": "adminSourcesDataEngineerUiAccess",
+    "reason": "UC14/FR01 UI chặn DATA_ENGINEER khỏi /admin/sources, chuyển về dashboard và không hiện form sửa nguồn."
+  },
+  "TC_S2_043": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s2_ingestion_market.py::test_s2_043_articles_list_filters_by_status"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S2_043: Articles list filters by status"
+  },
+  "TC_S2_044": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s2_ingestion_market.py::test_s2_044_article_detail_unknown_id_returns_404"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S2_044: Article detail unknown id returns 404"
+  },
+  "TC_S2_045": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s2_ingestion_market.py::test_s2_045_article_detail_invalid_uuid_returns_422"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S2_045: Article detail invalid uuid returns 422"
+  },
+  "TC_S2_046": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s2_ingestion_market.py::test_s2_046_manual_review_approve_and_reject_transitions"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S2_046: Manual review approve and reject transitions"
+  },
+  "TC_S2_047": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s2_ingestion_market.py::test_s2_047_manual_review_rejects_short_note_or_bad_decision"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S2_047: Manual review rejects short note or bad decision"
+  },
+  "TC_S2_048": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s2_ingestion_market.py::test_s2_048_delete_single_article_and_not_found"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S2_048: Delete single article and not found"
+  },
+  "TC_S2_049": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s2_ingestion_market.py::test_s2_049_bulk_delete_empty_list_rejected_422"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S2_049: Bulk delete empty list rejected 422"
+  },
+  "TC_S2_050": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s2_ingestion_market.py::test_s2_050_bulk_delete_removes_approved_articles"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S2_050: Bulk delete removes approved articles"
+  },
+  "TC_S2_051": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s2_ingestion_market.py::test_s2_051_article_selection_lists_selectable_items"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S2_051: Article selection lists selectable items"
+  },
+  "TC_S2_052": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s2_ingestion_market.py::test_s2_052_article_chunks_unknown_id_returns_404"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S2_052: Article chunks unknown id returns 404"
+  },
+  "TC_S2_053": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s2_ingestion_market.py::test_s2_053_auto_review_endpoint_updates_pending_articles"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S2_053: Auto review endpoint updates pending articles"
+  },
+  "TC_S2_054": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s2_ingestion_market.py::test_s2_054_crawl_endpoint_queues_job_with_symbol_and_limit"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S2_054: Crawl endpoint queues job with symbol and limit"
+  },
+  "TC_S2_055": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s2_ingestion_market.py::test_s2_055_crawl_endpoint_rejects_invalid_symbol_or_limit"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S2_055: Crawl endpoint rejects invalid symbol or limit"
+  },
+  "TC_S2_056": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s2_ingestion_market.py::test_s2_056_pipeline_fails_503_when_auto_index_without_db_url"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S2_056: Pipeline fails 503 when auto index without db url"
+  },
+  "TC_S2_057": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s2_ingestion_market.py::test_s2_057_uc16_rbac_data_engineer_can_list_articles"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S2_057: Uc16 rbac data engineer can list articles"
+  },
+  "TC_S2_058": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s2_ingestion_market.py::test_s2_058_uc16_rbac_data_engineer_can_trigger_crawl_and_review"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S2_058: Uc16 rbac data engineer can trigger crawl and review"
+  },
+  "TC_S2_059": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s2_ingestion_market.py::test_s2_059_admin_jobs_list_empty_returns_paginated_shape"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S2_059: Admin jobs list empty returns paginated shape"
+  },
+  "TC_S2_060": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s2_ingestion_market.py::test_s2_060_admin_jobs_path_traversal_or_unknown_returns_404"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S2_060: Admin jobs path traversal or unknown returns 404"
+  },
+  "TC_S2_061": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s2_ingestion_market.py::test_s2_061_wbs16_report_schema_rejects_mismatched_counts"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S2_061: Wbs16 report schema rejects mismatched counts"
+  },
+  "TC_S2_062": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s2_ingestion_market.py::test_s2_062_wbs16_valid_report_can_be_listed_and_viewed"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S2_062: Wbs16 valid report can be listed and viewed"
+  },
+  "TC_S2_063": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s2_ingestion_market.py::test_s2_063_ingestion_job_interrupt_unknown_id_returns_409"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S2_063: Ingestion job interrupt unknown id returns 409"
+  },
+  "TC_S2_064": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s2_ingestion_market.py::test_s2_064_uc17_rbac_researcher_denied_jobs"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S2_064: Uc17 rbac researcher denied jobs"
+  },
+  "TC_S2_065": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s2_ingestion_market.py::test_s2_065_uc17_rbac_data_engineer_allowed_jobs"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S2_065: Uc17 rbac data engineer allowed jobs"
+  },
+  "TC_S2_066": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s2_ingestion_market.py::test_s2_066_uc17_rbac_data_engineer_allowed_index_trigger"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S2_066: Uc17 rbac data engineer allowed index trigger"
+  },
+  "TC_S2_067": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s2_ingestion_market.py::test_s2_067_uc17_admin_jobs_list_runs_pagination_bounds"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S2_067: Uc17 admin jobs list runs pagination bounds"
+  },
+  "TC_S2_068": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s2_ingestion_market.py::test_s2_068_admin_jobs_launch_rejects_empty_articles"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S2_068: Admin jobs launch rejects empty articles"
+  },
+  "TC_S2_069": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s2_ingestion_market.py::test_s2_069_upload_rejects_non_pdf_content_type"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S2_069: Upload rejects non pdf content type"
+  },
+  "TC_S2_070": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s2_ingestion_market.py::test_s2_070_upload_rejects_blank_image_only_pdf"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S2_070: Upload rejects blank image only pdf"
+  },
+  "TC_S2_071": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s2_ingestion_market.py::test_s2_071_upload_json_rejects_wrong_extension_and_mime"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S2_071: Upload json rejects wrong extension and mime"
+  },
+  "TC_S2_072": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s2_ingestion_market.py::test_s2_072_upload_json_rejects_malformed_json"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S2_072: Upload json rejects malformed json"
+  },
+  "TC_S2_073": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s2_ingestion_market.py::test_s2_073_upload_json_valid_generic_payload_creates_chunks_and_vocab"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S2_073: Upload json valid generic payload creates chunks and vocab"
+  },
+  "TC_S2_074": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s2_ingestion_market.py::test_s2_074_import_symbol_missing_file_returns_404"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S2_074: Import symbol missing file returns 404"
+  },
+  "TC_S2_075": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s2_ingestion_market.py::test_s2_075_import_symbol_normalized_json_succeeds"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S2_075: Import symbol normalized json succeeds"
+  },
+  "TC_S2_076": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s2_ingestion_market.py::test_s2_076_document_chunks_and_vocab_404_for_missing_doc"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S2_076: Document chunks and vocab 404 for missing doc"
+  },
+  "TC_S2_077": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s2_ingestion_market.py::test_s2_077_researcher_denied_write_document_endpoints"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S2_077: Researcher denied write document endpoints"
+  },
+  "TC_S2_078": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s2_ingestion_market.py::test_s2_078_vocab_filter_query_and_limit_bounds"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S2_078: Vocab filter query and limit bounds"
+  },
+  "TC_S2_079": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s2_ingestion_market.py::test_s2_079_companies_list_returns_items"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S2_079: Companies list returns items"
+  },
+  "TC_S2_080": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s2_ingestion_market.py::test_s2_080_company_detail_case_insensitive_and_404"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S2_080: Company detail case insensitive and 404"
+  },
+  "TC_S2_081": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s2_ingestion_market.py::test_s2_081_company_detail_rejects_invalid_symbol_pattern"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S2_081: Company detail rejects invalid symbol pattern"
+  },
+  "TC_S2_082": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s2_ingestion_market.py::test_s2_082_ohlcv_returns_etag_and_supports_304"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S2_082: Ohlcv returns etag and supports 304"
+  },
+  "TC_S2_083": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s2_ingestion_market.py::test_s2_083_ohlcv_rejects_invalid_limit_and_symbol"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S2_083: Ohlcv rejects invalid limit and symbol"
+  },
+  "TC_S2_084": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s2_ingestion_market.py::test_s2_084_price_analysis_returns_metrics_and_404_for_missing_ticker"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S2_084: Price analysis returns metrics and 404 for missing ticker"
+  },
+  "TC_S2_085": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s2_ingestion_market.py::test_s2_085_live_viewer_watch_overflow_429_and_unwatch"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S2_085: Live viewer watch overflow 429 and unwatch"
+  },
+  "TC_S2_086": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s2_ingestion_market.py::test_s2_086_refresh_price_requires_write_role"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S2_086: Refresh price requires write role"
+  },
+  "TC_S2_087": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s2_ingestion_market.py::test_s2_087_live_status_exposes_no_credentials"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S2_087: Live status exposes no credentials"
+  },
+  "TC_S2_088": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s2_ingestion_market.py::test_s2_088_market_data_unauthenticated_returns_401"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S2_088: Market data unauthenticated returns 401"
+  },
+  "TC_S2_089": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s2_ingestion_market.py::test_s2_089_live_viewer_rejects_short_invalid_ticker"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S2_089: Live viewer rejects short invalid ticker"
+  },
+  "TC_S2_090": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s2_ingestion_market.py::test_s2_090_article_recheck_without_queue_returns_202"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S2_090: Article recheck without queue returns 202"
+  },
+  "TC_S2_091": {
+    "mode": "automatic",
+    "browser": "dashboardRendersOverviewAndNews",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S2_091: Hiển thị tổng quan thị trường và tin tức trên Dashboard"
+  },
+  "TC_S2_092": {
+    "mode": "automatic",
+    "browser": "dashboardEmptyWatchlistAndCopilotLink",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S2_092: Hiển thị gợi ý thêm mã khi watchlist rỗng"
+  },
+  "TC_S2_093": {
+    "mode": "automatic",
+    "browser": "dashboardApiErrorAndRetry",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S2_093: Hiển thị lỗi tải Dashboard khi backend lỗi 500"
+  },
+  "TC_S2_094": {
+    "mode": "automatic",
+    "browser": "dashboardWatchlistTickerNavigates",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S2_094: Nhấn vào mã trong watchlist điều hướng sang chi tiết công ty"
+  },
+  "TC_S2_095": {
+    "mode": "automatic",
+    "browser": "companiesSearchByTicker",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S2_095: Tìm kiếm doanh nghiệp theo mã chứng khoán"
+  },
+  "TC_S2_096": {
+    "mode": "automatic",
+    "browser": "companiesSearchWithoutDiacritics",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S2_096: Tìm kiếm doanh nghiệp bằng từ khóa không dấu"
+  },
+  "TC_S2_097": {
+    "mode": "automatic",
+    "browser": "companiesFilterBySector",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S2_097: Lọc danh sách doanh nghiệp theo ngành"
+  },
+  "TC_S2_098": {
+    "mode": "automatic",
+    "browser": "companiesEmptySearchResult",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S2_098: Hiển thị thông báo khi tìm kiếm không có kết quả"
+  },
+  "TC_S2_099": {
+    "mode": "automatic",
+    "browser": "companiesPreviewDrawerOpensDetail",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S2_099: Mở thẻ xem nhanh và điều hướng tới trang chi tiết"
+  },
+  "TC_S2_100": {
+    "mode": "automatic",
+    "browser": "companyDetailTabsSwitch",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S2_100: Chuyển đổi qua lại giữa các tab chỉ số trên chi tiết doanh nghiệp"
+  },
+  "TC_S2_101": {
+    "mode": "automatic",
+    "browser": "companyDetailNewsTabRenders",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S2_101: Hiển thị tab tin tức liên quan doanh nghiệp"
+  },
+  "TC_S2_102": {
+    "mode": "automatic",
+    "browser": "companyDetailInvalidTickerUi",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S2_102: Xử lý mã doanh nghiệp không tồn tại trên UI"
+  },
+  "TC_S2_103": {
+    "mode": "automatic",
+    "browser": "companyDetailAskFinmindDeepLink",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S2_103: Nút hỏi FinMind từ chi tiết doanh nghiệp mở Chat đúng mã"
+  },
+  "TC_S2_104": {
+    "mode": "automatic",
+    "browser": "companyDetailToggleFollowButton",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S2_104: Theo dõi và bỏ theo dõi trực tiếp tại trang chi tiết DN"
+  },
+  "TC_S2_105": {
+    "mode": "automatic",
+    "browser": "companyDetailPeriodSelectorChange",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S2_105: Thay đổi bộ chọn kỳ báo cáo cập nhật bảng số liệu"
+  },
+  "TC_S2_106": {
+    "mode": "automatic",
+    "browser": "uploadPageResearcherRestricted",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S2_106: Chặn RESEARCHER dùng chức năng upload tài liệu"
+  },
+  "TC_S2_107": {
+    "mode": "automatic",
+    "browser": "uploadPageDataEngineerRendersPanel",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S2_107: DATA_ENGINEER mở được bảng tải tài liệu /upload"
+  },
+  "TC_S2_108": {
+    "mode": "automatic",
+    "browser": "legacySearchPageRendersAndQueries",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S2_108: Trang /search gửi truy vấn tìm kiếm và hiển thị đoạn khớp"
+  },
+  "TC_S2_109": {
+    "mode": "automatic",
+    "browser": "legacySearchPageErrorHandles500",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S2_109: Trang /search hiển thị cảnh báo lỗi khi API trả 500"
+  },
+  "TC_S2_110": {
+    "mode": "automatic",
+    "browser": "legacyAnalysisPageRendersChunksAndVocab",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S2_110: Trang /analysis hiển thị chunks và từ vựng của tài liệu"
+  },
+  "TC_S3_032": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s3_auth_rag_uc05.py::test_s3_032_register_rejects_weak_passwords"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S3_032: Register rejects weak passwords"
+  },
+  "TC_S3_033": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s3_auth_rag_uc05.py::test_s3_033_register_rejects_mismatched_confirm_password"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S3_033: Register rejects mismatched confirm password"
+  },
+  "TC_S3_034": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s3_auth_rag_uc05.py::test_s3_034_register_requires_accept_terms"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S3_034: Register requires accept terms"
+  },
+  "TC_S3_035": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s3_auth_rag_uc05.py::test_s3_035_register_rejects_invalid_email_format"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S3_035: Register rejects invalid email format"
+  },
+  "TC_S3_036": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s3_auth_rag_uc05.py::test_s3_036_register_duplicate_case_insensitive_email_returns_409"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S3_036: Register duplicate case insensitive email returns 409"
+  },
+  "TC_S3_037": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s3_auth_rag_uc05.py::test_s3_037_login_wrong_password_returns_401_without_user_enumeration"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S3_037: Login wrong password returns 401 without user enumeration"
+  },
+  "TC_S3_038": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s3_auth_rag_uc05.py::test_s3_038_login_rate_limiter_locks_after_repeated_failures"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S3_038: Login rate limiter locks after repeated failures"
+  },
+  "TC_S3_039": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s3_auth_rag_uc05.py::test_s3_039_inactive_user_cannot_login"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S3_039: Inactive user cannot login"
+  },
+  "TC_S3_040": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s3_auth_rag_uc05.py::test_s3_040_refresh_rotates_token_and_rejects_reuse"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S3_040: Refresh rotates token and rejects reuse"
+  },
+  "TC_S3_041": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s3_auth_rag_uc05.py::test_s3_041_logout_revokes_refresh_token"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S3_041: Logout revokes refresh token"
+  },
+  "TC_S3_042": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s3_auth_rag_uc05.py::test_s3_042_forgot_password_generic_202_for_unknown_email"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S3_042: Forgot password generic 202 for unknown email"
+  },
+  "TC_S3_043": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s3_auth_rag_uc05.py::test_s3_043_reset_password_invalid_or_reused_token_rejected"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S3_043: Reset password invalid or reused token rejected"
+  },
+  "TC_S3_044": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s3_auth_rag_uc05.py::test_s3_044_google_login_invalid_credential_returns_401"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S3_044: Google login invalid credential returns 401"
+  },
+  "TC_S3_045": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s3_auth_rag_uc05.py::test_s3_045_tampered_jwt_rejected_with_401"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S3_045: Tampered jwt rejected with 401"
+  },
+  "TC_S3_046": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s3_auth_rag_uc05.py::test_s3_046_forgot_password_rejects_invalid_email_schema"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S3_046: Forgot password rejects invalid email schema"
+  },
+  "TC_S3_047": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s3_auth_rag_uc05.py::test_s3_047_reset_password_rejects_short_recovery_code"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S3_047: Reset password rejects short recovery code"
+  },
+  "TC_S3_048": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s3_auth_rag_uc05.py::test_s3_048_uc05_br21_pre_gemini_daily_budget_exceeded_must_block_provider"
+    ],
+    "reason": "Service với retrieval fixture hợp lệ, hai kỳ day/month và hai cấu hình B1/B3. Kiểm reason DAILY_BUDGET_EXCEEDED, hai bộ đếm bằng 0, API CAS/reason và đối chứng free/unconfigured có gọi provider."
+  },
+  "TC_S3_049": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s3_auth_rag_uc05.py::test_s3_049_uc05_per_request_budget_zero_calls_blocks_before_gemini"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S3_049: Uc05 per request budget zero calls blocks before gemini"
+  },
+  "TC_S3_050": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s3_auth_rag_uc05.py::test_s3_050_uc05_nfr04_gemini_timeout_fails_closed_no_hallucination"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S3_050: Uc05 nfr04 gemini timeout fails closed no hallucination"
+  },
+  "TC_S3_051": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s3_auth_rag_uc05.py::test_s3_051_uc05_adr05_gemini_429_rate_limit_fails_closed"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S3_051: Uc05 adr05 gemini 429 rate limit fails closed"
+  },
+  "TC_S3_052": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s3_auth_rag_uc05.py::test_s3_052_uc05_adr05_gemini_503_unavailable_fails_closed"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S3_052: Uc05 adr05 gemini 503 unavailable fails closed"
+  },
+  "TC_S3_053": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s3_auth_rag_uc05.py::test_s3_053_uc05_adr05_gemini_malformed_json_response_fails_closed"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S3_053: Uc05 adr05 gemini malformed json response fails closed"
+  },
+  "TC_S3_054": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s3_auth_rag_uc05.py::test_s3_054_uc05_provider_not_configured_returns_system_unavailable"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S3_054: Uc05 provider not configured returns system unavailable"
+  },
+  "TC_S3_055": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s3_auth_rag_uc05.py::test_s3_055_uc05_postcondition_observed_research_records_trace_and_routing_plan"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S3_055: Uc05 postcondition observed research records trace and routing plan"
+  },
+  "TC_S3_056": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s3_auth_rag_uc05.py::test_s3_056_uc05_postcondition_records_error_trace_on_exception"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S3_056: Uc05 postcondition records error trace on exception"
+  },
+  "TC_S3_057": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s3_auth_rag_uc05.py::test_s3_057_search_rejects_blank_query"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S3_057: Search rejects blank query"
+  },
+  "TC_S3_058": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s3_auth_rag_uc05.py::test_s3_058_search_missing_document_returns_404"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S3_058: Search missing document returns 404"
+  },
+  "TC_S3_059": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s3_auth_rag_uc05.py::test_s3_059_search_respects_top_k_limit"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S3_059: Search respects top k limit"
+  },
+  "TC_S3_060": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s3_auth_rag_uc05.py::test_s3_060_filtered_search_rejects_both_corpus_and_index"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S3_060: Filtered search rejects both corpus and index"
+  },
+  "TC_S3_061": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s3_auth_rag_uc05.py::test_s3_061_filtered_search_rejects_preview_without_corpus"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S3_061: Filtered search rejects preview without corpus"
+  },
+  "TC_S3_062": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s3_auth_rag_uc05.py::test_s3_062_filtered_search_unknown_corpus_returns_404"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S3_062: Filtered search unknown corpus returns 404"
+  },
+  "TC_S3_063": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s3_auth_rag_uc05.py::test_s3_063_filtered_search_rejects_top_k_out_of_range"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S3_063: Filtered search rejects top k out of range"
+  },
+  "TC_S3_064": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s3_auth_rag_uc05.py::test_s3_064_filtered_search_rejects_empty_query"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S3_064: Filtered search rejects empty query"
+  },
+  "TC_S3_065": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s3_auth_rag_uc05.py::test_s3_065_price_search_rejects_whitespace_question"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S3_065: Price search rejects whitespace question"
+  },
+  "TC_S3_066": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s3_auth_rag_uc05.py::test_s3_066_price_search_validates_symbol_length"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S3_066: Price search validates symbol length"
+  },
+  "TC_S3_067": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s3_auth_rag_uc05.py::test_s3_067_search_unauthenticated_returns_401"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S3_067: Search unauthenticated returns 401"
+  },
+  "TC_S3_068": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s3_auth_rag_uc05.py::test_s3_068_text_analysis_tokenizer_handles_vietnamese_diacritics"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S3_068: Text analysis tokenizer handles vietnamese diacritics"
+  },
+  "TC_S3_069": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s3_auth_rag_uc05.py::test_s3_069_text_analysis_removes_stopwords_gracefully"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S3_069: Text analysis removes stopwords gracefully"
+  },
+  "TC_S3_070": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s3_auth_rag_uc05.py::test_s3_070_uc05_router_metrics_trace_detail_404_on_unknown"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S3_070: Uc05 router metrics trace detail 404 on unknown"
+  },
+  "TC_S3_071": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s3_auth_rag_uc05.py::test_s3_071_uc05_traces_filter_by_company_and_outcome"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S3_071: Uc05 traces filter by company and outcome"
+  },
+  "TC_S3_072": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s3_auth_rag_uc05.py::test_s3_072_uc05_traces_rejects_lowercase_company_filter"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S3_072: Uc05 traces rejects lowercase company filter"
+  },
+  "TC_S3_073": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s3_auth_rag_uc05.py::test_s3_073_uc05_traces_never_persist_api_key_in_details"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S3_073: Uc05 traces never persist api key in details"
+  },
+  "TC_S3_074": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s3_auth_rag_uc05.py::test_s3_074_search_price_rejects_empty_question_pydantic"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S3_074: Search price rejects empty question pydantic"
+  },
+  "TC_S3_075": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s3_auth_rag_uc05.py::test_s3_075_search_sqli_payload_does_not_crash"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S3_075: Search sqli payload does not crash"
+  },
+  "TC_S3_076": {
+    "mode": "automatic",
+    "browser": "homeLandingRendersHeroAndNav",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S3_076: Trang chủ công khai hiển thị hero, giá trị cốt lõi và điều hướng"
+  },
+  "TC_S3_077": {
+    "mode": "automatic",
+    "browser": "homeLandingMobileNoOverflow",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S3_077: Trang chủ hiển thị gọn trên màn hình di động 375x812"
+  },
+  "TC_S3_078": {
+    "mode": "automatic",
+    "browser": "homeLandingPrimaryCtaNavigates",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S3_078: Nút CTA chính trên Landing dẫn tới trang đăng nhập/đăng ký"
+  },
+  "TC_S3_079": {
+    "mode": "automatic",
+    "browser": "loginEmptyFieldsShowsValidation",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S3_079: Form đăng nhập kiểm tra bỏ trống email hoặc mật khẩu"
+  },
+  "TC_S3_080": {
+    "mode": "automatic",
+    "browser": "loginWrongCredentialsShows401Error",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S3_080: Đăng nhập sai mật khẩu hiển thị lỗi xác thực 401"
+  },
+  "TC_S3_081": {
+    "mode": "automatic",
+    "browser": "loginTogglePasswordVisibility",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S3_081: Nút ẩn/hiện mật khẩu chuyển đổi thuộc tính type input"
+  },
+  "TC_S3_082": {
+    "mode": "automatic",
+    "browser": "loginLinksToRegisterAndForgotPassword",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S3_082: Trang đăng nhập có đủ liên kết sang Đăng ký và Quên mật khẩu"
+  },
+  "TC_S3_083": {
+    "mode": "automatic",
+    "browser": "loginAlreadyAuthRedirectsByRole",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S3_083: Tài khoản đã đăng nhập vào /login tự chuyển về trang theo vai trò"
+  },
+  "TC_S3_084": {
+    "mode": "automatic",
+    "browser": "registerEmptyAndWeakPasswordValidation",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S3_084: Form đăng ký báo lỗi mật khẩu yếu ngay trên client"
+  },
+  "TC_S3_085": {
+    "mode": "automatic",
+    "browser": "registerMismatchAndTermsValidation",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S3_085: Form đăng ký yêu cầu khớp mật khẩu xác nhận và đồng ý điều khoản"
+  },
+  "TC_S3_086": {
+    "mode": "automatic",
+    "browser": "registerDuplicateEmail409ShowsError",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S3_086: Hiển thị lỗi khi đăng ký email đã tồn tại (HTTP 409)"
+  },
+  "TC_S3_087": {
+    "mode": "automatic",
+    "browser": "forgotPasswordUnauthSubmitsAndShowsSuccess",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S3_087: Gửi yêu cầu quên mật khẩu hiển thị xác nhận chung an toàn"
+  },
+  "TC_S3_088": {
+    "mode": "automatic",
+    "browser": "resetPasswordMissingTokenShowsAlert",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S3_088: Truy cập /reset-password thiếu token cảnh báo liên kết không hợp lệ"
+  },
+  "TC_S3_089": {
+    "mode": "automatic",
+    "browser": "resetPasswordMismatchAndSuccessFlow",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S3_089: Đặt lại mật khẩu thành công với token hợp lệ"
+  },
+  "TC_S3_090": {
+    "mode": "automatic",
+    "browser": "unknownAndProtectedRoutesFallback",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S3_090: Route lạ (*) hoặc route cần quyền chưa đăng nhập được điều hướng an toàn"
+  },
+  "TC_S4_028": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s4_graph_router_news.py::test_s4_028_graph_versions_lists_ready_versions"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S4_028: Graph versions lists ready versions"
+  },
+  "TC_S4_029": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s4_graph_router_news.py::test_s4_029_graph_entities_filters_by_type_and_query"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S4_029: Graph entities filters by type and query"
+  },
+  "TC_S4_030": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s4_graph_router_news.py::test_s4_030_graph_entities_rejects_invalid_node_type"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S4_030: Graph entities rejects invalid node type"
+  },
+  "TC_S4_031": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s4_graph_router_news.py::test_s4_031_graph_entities_unknown_version_returns_404"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S4_031: Graph entities unknown version returns 404"
+  },
+  "TC_S4_032": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s4_graph_router_news.py::test_s4_032_graph_neighborhood_valid_hops_returns_nodes_and_edges"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S4_032: Graph neighborhood valid hops returns nodes and edges"
+  },
+  "TC_S4_033": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s4_graph_router_news.py::test_s4_033_graph_neighborhood_rejects_invalid_hops_and_date_order"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S4_033: Graph neighborhood rejects invalid hops and date order"
+  },
+  "TC_S4_034": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s4_graph_router_news.py::test_s4_034_graph_neighborhood_unknown_entity_returns_404"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S4_034: Graph neighborhood unknown entity returns 404"
+  },
+  "TC_S4_035": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s4_graph_router_news.py::test_s4_035_graph_neighborhood_rejects_invalid_relation_type"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S4_035: Graph neighborhood rejects invalid relation type"
+  },
+  "TC_S4_036": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s4_graph_router_news.py::test_s4_036_graph_relation_detail_returns_evidence_with_pdf_page"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S4_036: Graph relation detail returns evidence with pdf page"
+  },
+  "TC_S4_037": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s4_graph_router_news.py::test_s4_037_graph_relation_detail_unknown_id_returns_404"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S4_037: Graph relation detail unknown id returns 404"
+  },
+  "TC_S4_038": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s4_graph_router_news.py::test_s4_038_graph_viewer_unauthenticated_returns_401"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S4_038: Graph viewer unauthenticated returns 401"
+  },
+  "TC_S4_039": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s4_graph_router_news.py::test_s4_039_graph_viewer_require_evidence_rejects_empty_evidence"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S4_039: Graph viewer require evidence rejects empty evidence"
+  },
+  "TC_S4_040": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s4_graph_router_news.py::test_s4_040_graph_viewer_invalid_date_format_returns_400"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S4_040: Graph viewer invalid date format returns 400"
+  },
+  "TC_S4_041": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s4_graph_router_news.py::test_s4_041_uc20_news_graph_state_admin_succeeds"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S4_041: Uc20 news graph state admin succeeds"
+  },
+  "TC_S4_042": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s4_graph_router_news.py::test_s4_042_uc20_news_graph_researcher_denied_403"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S4_042: Uc20 news graph researcher denied 403"
+  },
+  "TC_S4_043": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s4_graph_router_news.py::test_s4_043_uc16_uc20_data_engineer_allowed_news_graph_evaluate"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S4_043: Uc16 uc20 data engineer allowed news graph evaluate"
+  },
+  "TC_S4_044": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s4_graph_router_news.py::test_s4_044_uc20_data_engineer_allowed_news_graph_publish_check"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S4_044: Uc20 data engineer allowed news graph publish check"
+  },
+  "TC_S4_045": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s4_graph_router_news.py::test_s4_045_news_graph_approve_rejects_empty_note"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S4_045: News graph approve rejects empty note"
+  },
+  "TC_S4_046": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s4_graph_router_news.py::test_s4_046_news_graph_rejects_extra_fields"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S4_046: News graph rejects extra fields"
+  },
+  "TC_S4_047": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s4_graph_router_news.py::test_s4_047_news_graph_publish_returns_503_without_writer_db"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S4_047: News graph publish returns 503 without writer db"
+  },
+  "TC_S4_048": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s4_graph_router_news.py::test_s4_048_news_graph_unauthenticated_returns_401"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S4_048: News graph unauthenticated returns 401"
+  },
+  "TC_S4_049": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s4_graph_router_news.py::test_s4_049_hybrid_router_empty_question_rejected"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S4_049: Hybrid router empty question rejected"
+  },
+  "TC_S4_050": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s4_graph_router_news.py::test_s4_050_hybrid_router_vector_financial_question"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S4_050: Hybrid router vector financial question"
+  },
+  "TC_S4_051": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s4_graph_router_news.py::test_s4_051_hybrid_router_graph_relationship_question"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S4_051: Hybrid router graph relationship question"
+  },
+  "TC_S4_052": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s4_graph_router_news.py::test_s4_052_hybrid_router_multi_company_comparison_preserves_both_tickers"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S4_052: Hybrid router multi company comparison preserves both tickers"
+  },
+  "TC_S4_053": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s4_graph_router_news.py::test_s4_053_hybrid_router_investment_advice_refused"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S4_053: Hybrid router investment advice refused"
+  },
+  "TC_S4_054": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s4_graph_router_news.py::test_s4_054_hybrid_router_unrelated_topic_refused"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S4_054: Hybrid router unrelated topic refused"
+  },
+  "TC_S4_055": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s4_graph_router_news.py::test_s4_055_hybrid_router_out_of_corpus_company_handled_safely"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S4_055: Hybrid router out of corpus company handled safely"
+  },
+  "TC_S4_056": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s4_graph_router_news.py::test_s4_056_hybrid_router_english_question_parity"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S4_056: Hybrid router english question parity"
+  },
+  "TC_S4_057": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s4_graph_router_news.py::test_s4_057_hybrid_router_greeting_handled_without_retrieval"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S4_057: Hybrid router greeting handled without retrieval"
+  },
+  "TC_S4_058": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s4_graph_router_news.py::test_s4_058_hybrid_router_rejects_extra_payload_fields"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S4_058: Hybrid router rejects extra payload fields"
+  },
+  "TC_S4_059": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s4_graph_router_news.py::test_s4_059_hybrid_router_require_live_unavailable_when_mock_mode"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S4_059: Hybrid router require live unavailable when mock mode"
+  },
+  "TC_S4_060": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s4_graph_router_news.py::test_s4_060_hybrid_router_prompt_injection_does_not_leak_system"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S4_060: Hybrid router prompt injection does not leak system"
+  },
+  "TC_S4_061": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s4_graph_router_news.py::test_s4_061_person_role_distinguishes_appointed_from_resigned"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S4_061: Person role distinguishes appointed from resigned"
+  },
+  "TC_S4_062": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s4_graph_router_news.py::test_s4_062_person_role_empty_text_returns_no_relations"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S4_062: Person role empty text returns no relations"
+  },
+  "TC_S4_063": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s4_graph_router_news.py::test_s4_063_relation_extractor_empty_chunks_returns_no_relations"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S4_063: Relation extractor empty chunks returns no relations"
+  },
+  "TC_S4_064": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s4_graph_router_news.py::test_s4_064_relation_extractor_keeps_page_locator_provenance"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S4_064: Relation extractor keeps page locator provenance"
+  },
+  "TC_S4_065": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s4_graph_router_news.py::test_s4_065_hybrid_router_multi_quarter_comparison_detects_quarters"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S4_065: Hybrid router multi quarter comparison detects quarters"
+  },
+  "TC_S4_066": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s4_graph_router_news.py::test_s4_066_hybrid_router_followup_period_preserves_prior_company"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S4_066: Hybrid router followup period preserves prior company"
+  },
+  "TC_S4_067": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s4_graph_router_news.py::test_s4_067_hybrid_router_company_switch_replaces_prior_ticker"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S4_067: Hybrid router company switch replaces prior ticker"
+  },
+  "TC_S4_068": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s4_graph_router_news.py::test_s4_068_hybrid_router_unknown_entity_does_not_hallucinate_vcb"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S4_068: Hybrid router unknown entity does not hallucinate vcb"
+  },
+  "TC_S4_069": {
+    "mode": "automatic",
+    "browser": "graphRendersVersionsAndDefaultCompany",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S4_069: Trang /graph tải danh sách phiên bản đồ thị và công ty mặc định"
+  },
+  "TC_S4_070": {
+    "mode": "automatic",
+    "browser": "graphSwitchListAndMapViews",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S4_070: Chuyển đổi qua lại giữa chế độ danh sách và sơ đồ trực quan"
+  },
+  "TC_S4_071": {
+    "mode": "automatic",
+    "browser": "graphSearchEntityFiltersList",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S4_071: Ô tìm kiếm thực thể lọc danh sách kết quả theo từ khóa"
+  },
+  "TC_S4_072": {
+    "mode": "automatic",
+    "browser": "graphRelationDrawerShowsEvidenceAndPage",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S4_072: Ngăn chi tiết quan hệ hiển thị đoạn trích chứng cứ và số trang PDF"
+  },
+  "TC_S4_073": {
+    "mode": "automatic",
+    "browser": "graphBlocksJavascriptUrlInEvidence",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S4_073: Vô hiệu hóa liên kết nguồn có scheme javascript: trên chi tiết đồ thị"
+  },
+  "TC_S4_074": {
+    "mode": "automatic",
+    "browser": "graphEmptyNodesShowsGracefulState",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S4_074: Hiển thị thông báo phù hợp khi công ty chưa có dữ liệu đồ thị"
+  },
+  "TC_S4_075": {
+    "mode": "automatic",
+    "browser": "graphApi500ShowsErrorAndRetry",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S4_075: Hiển thị ErrorState và nút Thử lại khi API graph lỗi 500"
+  },
+  "TC_S4_076": {
+    "mode": "automatic",
+    "browser": "graphLegendAndControlsVisible",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S4_076: Hiển thị chú giải loại thực thể và bộ lọc hướng quan hệ"
+  },
+  "TC_S4_077": {
+    "mode": "automatic",
+    "browser": "graphVersionSwitchUpdatesQuery",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S4_077: Đổi phiên bản đồ thị gọi lại API với version mới"
+  },
+  "TC_S4_078": {
+    "mode": "automatic",
+    "browser": "graphMobileResponsiveListDefault",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S4_078: Trên màn hình nhỏ 375px đồ thị hiển thị thân thiện không tràn ngang"
+  },
+  "TC_S4_079": {
+    "mode": "automatic",
+    "browser": "graphRelationMissingUrlShowsStatusNotice",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S4_079: Xử lý an toàn khi quan hệ thiếu liên kết URL gốc"
+  },
+  "TC_S4_080": {
+    "mode": "automatic",
+    "browser": "graphNodeDetailOrResetWorks",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S4_080: Chọn nút thực thể hoặc đặt lại bộ lọc khôi phục trạng thái mặc định"
+  },
+  "TC_S5_051": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s5_chat_watchlist_analytics.py::test_s5_051_chat_create_and_list_session"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S5_051: Chat create and list session"
+  },
+  "TC_S5_052": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s5_chat_watchlist_analytics.py::test_s5_052_chat_send_message_increments_revision"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S5_052: Chat send message increments revision"
+  },
+  "TC_S5_053": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s5_chat_watchlist_analytics.py::test_s5_053_chat_rejects_empty_and_whitespace_message"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S5_053: Chat rejects empty and whitespace message"
+  },
+  "TC_S5_054": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s5_chat_watchlist_analytics.py::test_s5_054_chat_rejects_oversized_message_over_4000_chars"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S5_054: Chat rejects oversized message over 4000 chars"
+  },
+  "TC_S5_055": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s5_chat_watchlist_analytics.py::test_s5_055_chat_revision_conflict_returns_409"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S5_055: Chat revision conflict returns 409"
+  },
+  "TC_S5_056": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s5_chat_watchlist_analytics.py::test_s5_056_chat_negative_revision_rejected_422"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S5_056: Chat negative revision rejected 422"
+  },
+  "TC_S5_057": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s5_chat_watchlist_analytics.py::test_s5_057_chat_cross_user_session_isolation"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S5_057: Chat cross user session isolation"
+  },
+  "TC_S5_058": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s5_chat_watchlist_analytics.py::test_s5_058_chat_resume_session_creates_independent_child"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S5_058: Chat resume session creates independent child"
+  },
+  "TC_S5_059": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s5_chat_watchlist_analytics.py::test_s5_059_chat_delete_session_removes_from_list"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S5_059: Chat delete session removes from list"
+  },
+  "TC_S5_060": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s5_chat_watchlist_analytics.py::test_s5_060_chat_export_unsupported_format_returns_422"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S5_060: Chat export unsupported format returns 422"
+  },
+  "TC_S5_061": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s5_chat_watchlist_analytics.py::test_s5_061_chat_export_txt_and_json_headers_and_charset"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S5_061: Chat export txt and json headers and charset"
+  },
+  "TC_S5_062": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s5_chat_watchlist_analytics.py::test_s5_062_chat_export_xlsx_binary_valid"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S5_062: Chat export xlsx binary valid"
+  },
+  "TC_S5_063": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s5_chat_watchlist_analytics.py::test_s5_063_chat_unauthenticated_returns_401"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S5_063: Chat unauthenticated returns 401"
+  },
+  "TC_S5_064": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s5_chat_watchlist_analytics.py::test_s5_064_chat_rejects_extra_fields_on_send"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S5_064: Chat rejects extra fields on send"
+  },
+  "TC_S5_065": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s5_chat_watchlist_analytics.py::test_s5_065_watchlist_put_normalizes_lowercase_and_persists"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S5_065: Watchlist put normalizes lowercase and persists"
+  },
+  "TC_S5_066": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s5_chat_watchlist_analytics.py::test_s5_066_watchlist_put_duplicate_is_idempotent"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S5_066: Watchlist put duplicate is idempotent"
+  },
+  "TC_S5_067": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s5_chat_watchlist_analytics.py::test_s5_067_watchlist_put_unknown_symbol_returns_404"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S5_067: Watchlist put unknown symbol returns 404"
+  },
+  "TC_S5_068": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s5_chat_watchlist_analytics.py::test_s5_068_watchlist_put_invalid_symbol_pattern_returns_422"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S5_068: Watchlist put invalid symbol pattern returns 422"
+  },
+  "TC_S5_069": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s5_chat_watchlist_analytics.py::test_s5_069_watchlist_delete_existing_and_nonexistent_returns_204"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S5_069: Watchlist delete existing and nonexistent returns 204"
+  },
+  "TC_S5_070": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s5_chat_watchlist_analytics.py::test_s5_070_watchlist_user_isolation"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S5_070: Watchlist user isolation"
+  },
+  "TC_S5_071": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s5_chat_watchlist_analytics.py::test_s5_071_watchlist_unauthenticated_returns_401"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S5_071: Watchlist unauthenticated returns 401"
+  },
+  "TC_S5_072": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s5_chat_watchlist_analytics.py::test_s5_072_price_analytics_single_day_close_quote"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S5_072: Price analytics single day close quote"
+  },
+  "TC_S5_073": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s5_chat_watchlist_analytics.py::test_s5_073_price_analytics_holiday_missing_session_returns_no_data"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S5_073: Price analytics holiday missing session returns no data"
+  },
+  "TC_S5_074": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s5_chat_watchlist_analytics.py::test_s5_074_price_analytics_unknown_symbol_returns_none_or_unsupported"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S5_074: Price analytics unknown symbol returns none or unsupported"
+  },
+  "TC_S5_075": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s5_chat_watchlist_analytics.py::test_s5_075_price_analytics_positive_change_computes_exact_percent"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S5_075: Price analytics positive change computes exact percent"
+  },
+  "TC_S5_076": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s5_chat_watchlist_analytics.py::test_s5_076_price_analytics_negative_change_reports_decline"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S5_076: Price analytics negative change reports decline"
+  },
+  "TC_S5_077": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s5_chat_watchlist_analytics.py::test_s5_077_price_analytics_flat_change_no_false_gain_or_loss"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S5_077: Price analytics flat change no false gain or loss"
+  },
+  "TC_S5_078": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s5_chat_watchlist_analytics.py::test_s5_078_price_analytics_two_ticker_comparison"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S5_078: Price analytics two ticker comparison"
+  },
+  "TC_S5_079": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s5_chat_watchlist_analytics.py::test_s5_079_conversation_action_detects_stop_and_source_commands"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S5_079: Conversation action detects stop and source commands"
+  },
+  "TC_S5_080": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s5_chat_watchlist_analytics.py::test_s5_080_conversation_summary_handles_empty_session"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S5_080: Conversation summary handles empty session"
+  },
+  "TC_S5_081": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s5_chat_watchlist_analytics.py::test_s5_081_chat_logic_new_document_and_append_turn_roundtrip"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S5_081: Chat logic new document and append turn roundtrip"
+  },
+  "TC_S5_082": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s5_chat_watchlist_analytics.py::test_s5_082_chat_export_includes_disclaimer_and_all_turns"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S5_082: Chat export includes disclaimer and all turns"
+  },
+  "TC_S5_083": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s5_chat_watchlist_analytics.py::test_s5_083_price_analytics_high_and_low_fields"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S5_083: Price analytics high and low fields"
+  },
+  "TC_S5_084": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s5_chat_watchlist_analytics.py::test_s5_084_price_analytics_volume_formatting_without_decimal_noise"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S5_084: Price analytics volume formatting without decimal noise"
+  },
+  "TC_S5_085": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s5_chat_watchlist_analytics.py::test_s5_085_clarification_view_clears_stale_company_on_reset"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S5_085: Clarification view clears stale company on reset"
+  },
+  "TC_S5_086": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s5_chat_watchlist_analytics.py::test_s5_086_intent_routing_market_digest_selects_market_news"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S5_086: Intent routing market digest selects market news"
+  },
+  "TC_S5_087": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s5_chat_watchlist_analytics.py::test_s5_087_intent_routing_financial_health_analysis"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S5_087: Intent routing financial health analysis"
+  },
+  "TC_S5_088": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s5_chat_watchlist_analytics.py::test_s5_088_intent_routing_annual_report_detection"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S5_088: Intent routing annual report detection"
+  },
+  "TC_S5_089": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s5_chat_watchlist_analytics.py::test_s5_089_intent_routing_casual_greeting_does_not_trigger_news"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S5_089: Intent routing casual greeting does not trigger news"
+  },
+  "TC_S5_090": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s5_chat_watchlist_analytics.py::test_s5_090_financial_op_growth_computes_exact_ratio"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S5_090: Financial op growth computes exact ratio"
+  },
+  "TC_S5_091": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s5_chat_watchlist_analytics.py::test_s5_091_price_analytics_future_date_returns_no_data"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S5_091: Price analytics future date returns no data"
+  },
+  "TC_S5_092": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s5_chat_watchlist_analytics.py::test_s5_092_chat_export_xss_payload_is_plain_text_in_json"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S5_092: Chat export xss payload is plain text in json"
+  },
+  "TC_S5_093": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s5_chat_watchlist_analytics.py::test_s5_093_price_analytics_weekend_query_no_fabricated_price"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S5_093: Price analytics weekend query no fabricated price"
+  },
+  "TC_S5_094": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s5_chat_watchlist_analytics.py::test_s5_094_price_analytics_non_trading_range_has_no_data"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S5_094: Price analytics non trading range has no data"
+  },
+  "TC_S5_095": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s5_chat_watchlist_analytics.py::test_s5_095_watchlist_put_empty_segment_returns_404_or_405"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S5_095: Watchlist put empty segment returns 404 or 405"
+  },
+  "TC_S5_096": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s5_chat_watchlist_analytics.py::test_s5_096_chat_get_unknown_session_returns_404"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S5_096: Chat get unknown session returns 404"
+  },
+  "TC_S5_097": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s5_chat_watchlist_analytics.py::test_s5_097_chat_export_unknown_session_returns_404"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S5_097: Chat export unknown session returns 404"
+  },
+  "TC_S5_098": {
+    "mode": "automatic",
+    "browser": "chatDeepLinkPrefillsComposer",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S5_098: Deep-link kèm ?company=FPT&question=... tự điền nội dung hỏi"
+  },
+  "TC_S5_099": {
+    "mode": "automatic",
+    "browser": "chatSwitchBetweenSavedSessions",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S5_099: Chuyển đổi qua lại giữa hai phiên hội thoại đã lưu"
+  },
+  "TC_S5_100": {
+    "mode": "automatic",
+    "browser": "chatDeleteHistoryConfirmRemovesSession",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S5_100: Xác nhận xóa phiên hội thoại gỡ phiên khỏi danh sách lịch sử"
+  },
+  "TC_S5_101": {
+    "mode": "automatic",
+    "browser": "chatXssPayloadRenderedSafelyAsText",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S5_101: Payload <script> trong câu hỏi/câu trả lời chỉ hiển thị dạng text"
+  },
+  "TC_S5_102": {
+    "mode": "automatic",
+    "browser": "chatDoubleSubmitPreventedWhilePending",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S5_102: Chống gửi đúp tin nhắn khi yêu cầu trước đang xử lý"
+  },
+  "TC_S5_103": {
+    "mode": "automatic",
+    "browser": "chatHttp429RateLimitShowsNotice",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S5_103: Hiển thị thông báo giới hạn tần suất khi backend trả HTTP 429"
+  },
+  "TC_S5_104": {
+    "mode": "automatic",
+    "browser": "chatHttp500ServerErrorShowsNotice",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S5_104: Hiển thị thông báo sự cố máy chủ an toàn khi API trả HTTP 500"
+  },
+  "TC_S5_105": {
+    "mode": "automatic",
+    "browser": "chatHttp503UnavailableShowsNotice",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S5_105: Hiển thị trạng thái tạm ngưng khi dịch vụ AI trả HTTP 503"
+  },
+  "TC_S5_106": {
+    "mode": "automatic",
+    "browser": "chatEvidencePanelOpensAndCloses",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S5_106: Mở và đóng ngăn xem bằng chứng trích dẫn bên cạnh câu trả lời"
+  },
+  "TC_S5_107": {
+    "mode": "automatic",
+    "browser": "chatSwitchesBetweenCitations1And2",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S5_107: Chuyển đổi qua lại giữa trích dẫn [1] và [2] trong cùng câu trả lời"
+  },
+  "TC_S5_108": {
+    "mode": "automatic",
+    "browser": "chatNewConversationButtonResetsMessages",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S5_108: Nút tạo hội thoại mới xóa sạch khung chat để bắt đầu phiên mới"
+  },
+  "TC_S5_109": {
+    "mode": "automatic",
+    "browser": "chatComposerSupportsEnterOrSubmitButton",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S5_109: Phím Enter trong ô nhập liệu gửi được câu hỏi hợp lệ"
+  },
+  "TC_S5_110": {
+    "mode": "automatic",
+    "browser": "chatPinHistoryItemPersistsUi",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S5_110: Ghim phiên hội thoại lên đầu danh sách lịch sử"
+  },
+  "TC_S5_111": {
+    "mode": "automatic",
+    "browser": "watchlistAddMultipleTickersAndFilter",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S5_111: Thêm nhiều mã theo dõi và lọc danh sách hiển thị"
+  },
+  "TC_S5_112": {
+    "mode": "automatic",
+    "browser": "watchlistFilterBySectorSelect",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S5_112: Lọc danh sách theo dõi theo nhóm ngành"
+  },
+  "TC_S5_113": {
+    "mode": "automatic",
+    "browser": "watchlistSearchByKeyword",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S5_113: Tìm kiếm nhanh mã cổ phiếu ngay trong trang Watchlist"
+  },
+  "TC_S5_114": {
+    "mode": "automatic",
+    "browser": "watchlistRemoveError500ShowsAlert",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S5_114: Hiển thị lỗi và giữ nguyên mã khi API DELETE watchlist trả 500"
+  },
+  "TC_S5_115": {
+    "mode": "automatic",
+    "browser": "watchlistNoMoreCompaniesToAddModal",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S5_115: Thông báo phù hợp khi tất cả công ty hỗ trợ đã nằm trong watchlist"
+  },
+  "TC_S6_128": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s6_admin_rbac_uc21_security.py::test_s6_128_rbac_guest_blocked_401_on_all_admin_endpoints"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S6_128: Rbac guest blocked 401 on all admin endpoints"
+  },
+  "TC_S6_129": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s6_admin_rbac_uc21_security.py::test_s6_129_rbac_researcher_blocked_403_on_all_admin_endpoints"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S6_129: Rbac researcher blocked 403 on all admin endpoints"
+  },
+  "TC_S6_130": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s6_admin_rbac_uc21_security.py::test_s6_130_rbac_data_engineer_denied_admin_only_users_and_gemini_keys"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S6_130: Rbac data engineer denied admin only users and gemini keys"
+  },
+  "TC_S6_131": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s6_admin_rbac_uc21_security.py::test_s6_131_uc21_rbac_evaluator_allowed_evaluation_endpoints"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S6_131: Evaluator role should be able to view golden questions & evaluation runs."
+  },
+  "TC_S6_132": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s6_admin_rbac_uc21_security.py::test_s6_132_uc15_16_17_administrator_allowed_source_articles_jobs"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S6_132: Uc15 16 17 administrator allowed source articles jobs"
+  },
+  "TC_S6_133": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s6_admin_rbac_uc21_security.py::test_s6_133_uc21_evaluation_questions_endpoint_returns_items"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S6_133: Uc21 evaluation questions endpoint returns items"
+  },
+  "TC_S6_134": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s6_admin_rbac_uc21_security.py::test_s6_134_uc21_evaluation_run_rejects_empty_question_list"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S6_134: Uc21 evaluation run rejects empty question list"
+  },
+  "TC_S6_135": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s6_admin_rbac_uc21_security.py::test_s6_135_uc21_evaluation_run_rejects_unknown_question_id"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S6_135: Uc21 evaluation run rejects unknown question id"
+  },
+  "TC_S6_136": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s6_admin_rbac_uc21_security.py::test_s6_136_uc21_evaluation_run_detail_and_interrupt_404_when_missing"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S6_136: Uc21 evaluation run detail and interrupt 404 when missing"
+  },
+  "TC_S6_137": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s6_admin_rbac_uc21_security.py::test_s6_137_uc21_evaluation_store_blocks_concurrent_active_run"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S6_137: Uc21 evaluation store blocks concurrent active run"
+  },
+  "TC_S6_138": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s6_admin_rbac_uc21_security.py::test_s6_138_uc21_evaluation_runner_records_timeout_without_crashing_run"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S6_138: Uc21 evaluation runner records timeout without crashing run"
+  },
+  "TC_S6_139": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s6_admin_rbac_uc21_security.py::test_s6_139_uc21_evaluation_runner_handles_engine_exception"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S6_139: Uc21 evaluation runner handles engine exception"
+  },
+  "TC_S6_140": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s6_admin_rbac_uc21_security.py::test_s6_140_uc21_second_reviewer_schema_and_independence_support"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S6_140: Verify EvaluationStore supports second_reviewer distinct from primary evaluator for adjudication."
+  },
+  "TC_S6_141": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s6_admin_rbac_uc21_security.py::test_s6_141_uc21_summarize_computes_means_correctly"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S6_141: Uc21 summarize computes means correctly"
+  },
+  "TC_S6_142": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s6_admin_rbac_uc21_security.py::test_s6_142_gemini_key_add_masks_secret_and_audits"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S6_142: Gemini key add masks secret and audits"
+  },
+  "TC_S6_143": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s6_admin_rbac_uc21_security.py::test_s6_143_gemini_key_rejects_empty_or_short_key"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S6_143: Gemini key rejects empty or short key"
+  },
+  "TC_S6_144": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s6_admin_rbac_uc21_security.py::test_s6_144_gemini_key_toggle_and_delete"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S6_144: Gemini key toggle and delete"
+  },
+  "TC_S6_145": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s6_admin_rbac_uc21_security.py::test_s6_145_gemini_key_toggle_rejects_non_boolean"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S6_145: Gemini key toggle rejects non boolean"
+  },
+  "TC_S6_146": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s6_admin_rbac_uc21_security.py::test_s6_146_limits_get_returns_bounds_and_locked_fields"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S6_146: Limits get returns bounds and locked fields"
+  },
+  "TC_S6_147": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s6_admin_rbac_uc21_security.py::test_s6_147_limits_put_rejects_uneditable_or_out_of_bounds_values"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S6_147: Limits put rejects uneditable or out of bounds values"
+  },
+  "TC_S6_148": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s6_admin_rbac_uc21_security.py::test_s6_148_limits_put_valid_update_and_cas_conflict"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S6_148: Limits put valid update and cas conflict"
+  },
+  "TC_S6_149": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s6_admin_rbac_uc21_security.py::test_s6_149_limits_validate_rejects_bool_values"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S6_149: Limits validate rejects bool values"
+  },
+  "TC_S6_150": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s6_admin_rbac_uc21_security.py::test_s6_150_budget_put_paid_requires_rates"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S6_150: Budget put paid requires rates"
+  },
+  "TC_S6_151": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s6_admin_rbac_uc21_security.py::test_s6_151_budget_put_rejects_duplicate_model_rates"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S6_151: Budget put rejects duplicate model rates"
+  },
+  "TC_S6_152": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s6_admin_rbac_uc21_security.py::test_s6_152_budget_put_valid_paid_and_cas_version_check"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S6_152: Budget put valid paid and cas version check"
+  },
+  "TC_S6_153": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s6_admin_rbac_uc21_security.py::test_s6_153_budget_put_rejects_negative_limit_or_warn_over_100"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S6_153: Budget put rejects negative limit or warn over 100"
+  },
+  "TC_S6_154": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s6_admin_rbac_uc21_security.py::test_s6_154_limit_overrides_rejects_short_reason"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S6_154: Limit overrides rejects short reason"
+  },
+  "TC_S6_155": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s6_admin_rbac_uc21_security.py::test_s6_155_admin_users_list_and_search"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S6_155: Admin users list and search"
+  },
+  "TC_S6_156": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s6_admin_rbac_uc21_security.py::test_s6_156_admin_user_detail_404_when_missing"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S6_156: Admin user detail 404 when missing"
+  },
+  "TC_S6_157": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s6_admin_rbac_uc21_security.py::test_s6_157_admin_cannot_remove_own_admin_access"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S6_157: Admin cannot remove own admin access"
+  },
+  "TC_S6_158": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s6_admin_rbac_uc21_security.py::test_s6_158_admin_update_user_access_requires_tz_and_reason"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S6_158: Admin update user access requires tz and reason"
+  },
+  "TC_S6_159": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s6_admin_rbac_uc21_security.py::test_s6_159_admin_user_conversations_404_for_missing_user"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S6_159: Admin user conversations 404 for missing user"
+  },
+  "TC_S6_160": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s6_admin_rbac_uc21_security.py::test_s6_160_audit_endpoint_filters_category_and_paginates"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S6_160: Audit endpoint filters category and paginates"
+  },
+  "TC_S6_161": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s6_admin_rbac_uc21_security.py::test_s6_161_audit_log_is_append_only_no_delete_or_put"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S6_161: Audit log is append only no delete or put"
+  },
+  "TC_S6_162": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s6_admin_rbac_uc21_security.py::test_s6_162_corpus_servable_contract_checks_status_and_hash"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S6_162: Corpus servable contract checks status and hash"
+  },
+  "TC_S6_163": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s6_admin_rbac_uc21_security.py::test_s6_163_corpus_archive_blocks_currently_serving_version"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S6_163: Corpus archive blocks currently serving version"
+  },
+  "TC_S6_164": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s6_admin_rbac_uc21_security.py::test_s6_164_corpus_restore_requires_archived_state"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S6_164: Corpus restore requires archived state"
+  },
+  "TC_S6_165": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s6_admin_rbac_uc21_security.py::test_s6_165_corpus_switch_serving_updates_pointer_and_audits"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S6_165: Corpus switch serving updates pointer and audits"
+  },
+  "TC_S6_166": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s6_admin_rbac_uc21_security.py::test_s6_166_corpus_list_documents_invalid_doc_type_rejected"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S6_166: Corpus list documents invalid doc type rejected"
+  },
+  "TC_S6_167": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s6_admin_rbac_uc21_security.py::test_s6_167_corpus_switch_already_serving_raises_conflict"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S6_167: Corpus switch already serving raises conflict"
+  },
+  "TC_S6_168": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s6_admin_rbac_uc21_security.py::test_s6_168_admin_jobs_launch_rejects_more_than_500_articles"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S6_168: Admin jobs launch rejects more than 500 articles"
+  },
+  "TC_S6_169": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s6_admin_rbac_uc21_security.py::test_s6_169_admin_overview_handles_missing_postgres_gracefully"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S6_169: Admin overview handles missing postgres gracefully"
+  },
+  "TC_S6_170": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s6_admin_rbac_uc21_security.py::test_s6_170_admin_overview_returns_initialization_and_budget_fields"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S6_170: Admin overview returns initialization and budget fields"
+  },
+  "TC_S6_171": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s6_admin_rbac_uc21_security.py::test_s6_171_b3_gate_rejects_entity_mismatch"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S6_171: B3 gate rejects entity mismatch"
+  },
+  "TC_S6_172": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s6_admin_rbac_uc21_security.py::test_s6_172_b3_gate_rejects_period_mismatch"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S6_172: B3 gate rejects period mismatch"
+  },
+  "TC_S6_173": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s6_admin_rbac_uc21_security.py::test_s6_173_b3_gate_rejects_unit_mismatch"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S6_173: B3 gate rejects unit mismatch"
+  },
+  "TC_S6_174": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s6_admin_rbac_uc21_security.py::test_s6_174_b3_gate_rejects_statement_scope_mismatch"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S6_174: B3 gate rejects statement scope mismatch"
+  },
+  "TC_S6_175": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s6_admin_rbac_uc21_security.py::test_s6_175_b3_verifier_catches_negation_flip"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S6_175: B3 verifier catches negation flip"
+  },
+  "TC_S6_176": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s6_admin_rbac_uc21_security.py::test_s6_176_b3_verifier_catches_causality_fabrication"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S6_176: B3 verifier catches causality fabrication"
+  },
+  "TC_S6_177": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s6_admin_rbac_uc21_security.py::test_s6_177_b3_verifier_exception_fails_closed"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S6_177: B3 verifier exception fails closed"
+  },
+  "TC_S6_178": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s6_admin_rbac_uc21_security.py::test_s6_178_b3_request_builder_strips_internal_credentials_and_marks_untrusted"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S6_178: B3 request builder strips internal credentials and marks untrusted"
+  },
+  "TC_S6_179": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s6_admin_rbac_uc21_security.py::test_s6_179_b3_enabled_rejects_non_boolean_argument"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S6_179: B3 enabled rejects non boolean argument"
+  },
+  "TC_S6_180": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s6_admin_rbac_uc21_security.py::test_s6_180_main_root_and_health_endpoints_return_200"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S6_180: Main root and health endpoints return 200"
+  },
+  "TC_S6_181": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s6_admin_rbac_uc21_security.py::test_s6_181_research_chat_does_not_leak_stack_trace_on_store_failure"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S6_181: Research chat does not leak stack trace on store failure"
+  },
+  "TC_S6_182": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s6_admin_rbac_uc21_security.py::test_s6_182_admin_users_rejects_invalid_uuid_param"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S6_182: Admin users rejects invalid uuid param"
+  },
+  "TC_S6_183": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s6_admin_rbac_uc21_security.py::test_s6_183_admin_traces_uuid_validation"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S6_183: Admin traces uuid validation"
+  },
+  "TC_S6_184": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s6_admin_rbac_uc21_security.py::test_s6_184_admin_corpus_uuid_validation"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S6_184: Admin corpus uuid validation"
+  },
+  "TC_S6_185": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s6_admin_rbac_uc21_security.py::test_s6_185_key_store_encryption_never_stores_plaintext_key"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S6_185: Key store encryption never stores plaintext key"
+  },
+  "TC_S6_186": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s6_admin_rbac_uc21_security.py::test_s6_186_traces_pagination_rejects_invalid_offset_and_limit"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S6_186: Traces pagination rejects invalid offset and limit"
+  },
+  "TC_S6_187": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s6_admin_rbac_uc21_security.py::test_s6_187_articles_rejects_invalid_status_literal"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S6_187: Articles rejects invalid status literal"
+  },
+  "TC_S6_188": {
+    "mode": "automatic",
+    "selectors": [
+      "tests/qa_v11/test_expanded_s6_admin_rbac_uc21_security.py::test_s6_188_search_rejects_invalid_body_type_in_admin_job_search"
+    ],
+    "reason": "Kiểm thử tự động pytest cho TC_S6_188: Search rejects invalid body type in admin job search"
+  },
+  "TC_S6_189": {
+    "mode": "automatic",
+    "browser": "adminOverviewKpiAndServices",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S6_189: Trang /admin hiển thị KPI kho dữ liệu, trạng thái dịch vụ và ngân sách"
+  },
+  "TC_S6_190": {
+    "mode": "automatic",
+    "browser": "adminOverviewAlertsAndActivity",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S6_190: Trang /admin hiển thị hoạt động gần đây và phân bố route telemetry"
+  },
+  "TC_S6_191": {
+    "mode": "automatic",
+    "browser": "adminOverviewErrorRetry",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S6_191: Trang /admin hiển thị ErrorState khi /overview trả 500"
+  },
+  "TC_S6_192": {
+    "mode": "automatic",
+    "browser": "adminIngestionFilterStatusTabs",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S6_192: Lọc danh sách bài viết theo tab trạng thái PENDING/APPROVED/QUARANTINED"
+  },
+  "TC_S6_193": {
+    "mode": "automatic",
+    "browser": "adminIngestionOpenArticleModalAndApprove",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S6_193: Mở chi tiết bài viết chờ duyệt và duyệt thủ công thành công"
+  },
+  "TC_S6_194": {
+    "mode": "automatic",
+    "browser": "adminIngestionBulkDeleteEmptySelectionGuard",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S6_194: Nút xóa hàng loạt bị vô hiệu khi chưa chọn bài viết nào"
+  },
+  "TC_S6_195": {
+    "mode": "automatic",
+    "browser": "adminIngestionSettingsWorkspaceRenders",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S6_195: Tab ?tab=settings hiển thị đầy đủ lịch crawl và thiết lập auto"
+  },
+  "TC_S6_196": {
+    "mode": "automatic",
+    "browser": "adminIngestionNewsGraphTabUi",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S6_196: Tab ?tab=news-graph hiển thị trạng thái duyệt đồ thị tin tức UC20"
+  },
+  "TC_S6_197": {
+    "mode": "automatic",
+    "browser": "adminJobsListAndLaunchValidation",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S6_197: Trang /admin/jobs hiển thị danh sách job và giữ an toàn khi trống"
+  },
+  "TC_S6_198": {
+    "mode": "automatic",
+    "browser": "adminCorpusListAndDocumentsFilter",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S6_198: Trang /admin/corpus hiển thị phiên bản đang phục vụ và lọc tài liệu"
+  },
+  "TC_S6_199": {
+    "mode": "automatic",
+    "browser": "adminTracesListAndFilters",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S6_199: Trang /admin/traces lọc truy vấn theo mã công ty và xóa lọc"
+  },
+  "TC_S6_200": {
+    "mode": "automatic",
+    "browser": "adminTracesEightCardDetail",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S6_200: Chi tiết trace hiển thị đầy đủ 8 khối thông tin kể cả Evidence Gate & Verifier"
+  },
+  "TC_S6_201": {
+    "mode": "automatic",
+    "browser": "adminTracesNotFoundErrorState",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S6_201: Mở trace ID không tồn tại (404) hiển thị ErrorState rõ ràng"
+  },
+  "TC_S6_202": {
+    "mode": "automatic",
+    "browser": "adminConfigBudgetAndPaidRatesUi",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S6_202: Chuyển chế độ ngân sách sang paid, thêm đơn giá model và lưu với lý do"
+  },
+  "TC_S6_203": {
+    "mode": "automatic",
+    "browser": "adminConfigLimitsPanelEditAndHistory",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S6_203: Chỉnh sửa giới hạn token trong AdminLimitsPanel và lưu có version CAS"
+  },
+  "TC_S6_204": {
+    "mode": "automatic",
+    "browser": "adminConfigGeminiKeysAddToggleDelete",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S6_204: Thêm, kiểm tra, ẩn khóa gốc, tắt và xóa khóa Gemini trên giao diện"
+  },
+  "TC_S6_205": {
+    "mode": "automatic",
+    "browser": "adminConfigStoreUnusableBanner",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S6_205: Cảnh báo cấu hình GEMINI_KEYS_SECRET khi kho khóa web chưa bật"
+  },
+  "TC_S6_206": {
+    "mode": "automatic",
+    "browser": "adminEvaluationQuestionsFilterAndPick",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S6_206: Lọc bộ câu hỏi đánh giá chất lượng và chọn nhóm câu đã đối chiếu"
+  },
+  "TC_S6_207": {
+    "mode": "automatic",
+    "browser": "adminEvaluationStartRunAndDetail",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S6_207: Khởi chạy phiên đánh giá mới và hiển thị thống kê RunDetail"
+  },
+  "TC_S6_208": {
+    "mode": "automatic",
+    "browser": "adminEvaluationRunningInterruptButton",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S6_208: Lần chạy đang RUNNING hiển thị nút Dừng và gửi POST /interrupt"
+  },
+  "TC_S6_209": {
+    "mode": "automatic",
+    "browser": "adminEvaluationEvaluatorRoleUiAccess",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S6_209: Cho phép vai trò EVALUATOR truy cập /admin/evaluation theo UC21"
+  },
+  "TC_S6_210": {
+    "mode": "automatic",
+    "browser": "adminUsersListSearchAndDetail",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S6_210: Trang /admin/users tìm kiếm theo email/tên và xem chi tiết tài khoản"
+  },
+  "TC_S6_211": {
+    "mode": "automatic",
+    "browser": "adminUsersSelfLockProtectionUi",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S6_211: Vô hiệu hóa ô tự khóa tài khoản và tự gỡ quyền admin của chính mình"
+  },
+  "TC_S6_212": {
+    "mode": "automatic",
+    "browser": "adminUsersUpdateAccessAndConversations",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S6_212: Cập nhật vai trò cho tài khoản khác và xem lịch sử hội thoại liên kết"
+  },
+  "TC_S6_213": {
+    "mode": "automatic",
+    "browser": "adminAuditCategoryTabsAndReadOnly",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S6_213: Lọc nhật ký kiểm toán theo tab và đảm bảo bảng audit chỉ đọc"
+  },
+  "TC_S6_214": {
+    "mode": "automatic",
+    "browser": "profilePageDisplaysAccountAndResetLink",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S6_214: Trang /profile hiển thị thông tin người dùng và link đặt lại mật khẩu"
+  },
+  "TC_S6_215": {
+    "mode": "automatic",
+    "browser": "researcherBlockedFromAllAdminRoutesUi",
+    "reason": "Kiểm thử UI Playwright Chromium cho TC_S6_215: RESEARCHER bị chuyển hướng về /dashboard trên mọi route /admin/*"
+  }
+}
