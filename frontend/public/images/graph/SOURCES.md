@@ -190,3 +190,38 @@ Public images from official company websites. Labels and relationships use FinMi
 
 - Institutional shareholder badges (`nhnn.webp`, `scic.webp`, `mizuho.webp`, `hanabank.webp`, `mufg.webp`, `viettel.webp`, `samsung-sds.webp`, `masan.webp`, `vnpt.webp`): FinMind vector monogram badges for verified institutional shareholders.
 - Event thumbnails (`events/vcb-event-*.webp`, `events/bid-event-*.webp`, `events/ctg-event-*.webp`, `events/mbb-event-*.webp`, `events/tcb-event-*.webp`, `events/fpt-event-*.webp`, `events/cmg-event-*.webp`, `events/elc-*.webp`, `events/itd-*.webp`, `events/ict-*.webp`): Editorial thumbnails from linked CafeF (`cafef.vn`) and FireAnt (`fireant.vn`) shareholder event & dividend disclosure articles stored in `public.news_articles`.
+
+## Additional Executive Portraits & Subsidiary / Institutional Logos
+
+- [vcb-truong-thi-dieu-que](https://www.vietcombank.com.vn/vi-VN/Ve-Vietcombank/Con-nguoi-Vietcombank)
+- [vcb-tran-thanh-nam](https://www.vietcombank.com.vn/vi-VN/Ve-Vietcombank/Con-nguoi-Vietcombank)
+- [vcb-vu-quang-dong](https://www.vietcombank.com.vn/vi-VN/Ve-Vietcombank/Con-nguoi-Vietcombank)
+- [vcb-nghiem-xuan-thanh](https://cafef.vn/du-lieu/ceo/CEO_50530/nghiem-xuan-thanh.chn)
+- [vcb-nguyen-my-hao](https://cafef.vn/du-lieu/ceo/CEO_82154/nguyen-my-hao.chn)
+- [bid-le-quoc-nghi](https://nguoiquansat.vn/mot-thanh-vien-hdqt-bidv-sap-nghi-huu-tung-giu-vi-tri-quan-trong-tai-ngan-hang-nha-nuoc-310092.html)
+- [bid-hoang-huy-ha](https://cafef.vn/du-lieu/ceo/CEO_60379/hoang-huy-ha.chn)
+- [bid-tran-anh-tuan](https://cafef.vn/du-lieu/ceo/CEO_60383/tran-anh-tuan.chn)
+- [bid-tran-bac-ha](https://cafef.vn/du-lieu/ceo/CEO_60378/tran-bac-ha.chn)
+- [bid-tran-luc-lang](https://cafef.vn/du-lieu/ceo/CEO_60389/tran-luc-lang.chn)
+- [ctg-hoang-ngoc-phuong](https://thitruongtaichinhtiente.vn/ong-hoang-ngoc-phuong-thoi-chuc-pho-tong-giam-doc-vietinbank-57967.html)
+- [ctg-le-nhu-hoa](https://cafef.vn/du-lieu/ceo/CEO_99948/le-nhu-hoa.chn)
+- [ctg-nguyen-dinh-vinh](https://cafef.vn/du-lieu/ceo/ceo_81022/nguyen-dinh-vinh.chn)
+- [ctg-nguyen-van-thang](https://cafef.vn/du-lieu/ceo/CEO_30176/nguyen-van-thang.chn)
+- [ctg-pham-anh-tuan](https://cafef.vn/du-lieu/ceo/CEO_00484/pham-anh-tuan.chn)
+- [ctg-pham-thi-thom](https://cafef.vn/du-lieu/ceo/ceo_00526/pham-thi-thom.chn)
+- [ctg-tran-thi-le-nga](https://cafef.vn/du-lieu/ceo/CEO_00623/tran-thi-le-nga.chn)
+- [ctg-tran-thu-huyen](https://cafef.vn/du-lieu/ceo/CEO_80360/tran-thu-huyen.chn)
+- [tcb-nguyen-thi-van-hoai](https://cafef.vn/du-lieu/ceo/CEO_881700/nguyen-thi-van-hoai.chn)
+- [elc-do-minh-tien](https://www.elcom.com.vn/assets/web/images/leadership/Do-Minh-Tien.png)
+- [elc-dang-thi-thanh-minh](https://www.elcom.com.vn/assets/web/images/leadership/Dang-Thi-Thanh-Minh.png)
+- [elc-hoang-thi-phuong-thuy](https://cafef.vn/du-lieu/ceo/CEO_80772/hoang-thi-phuong-thuy.chn)
+- [elc-vu-thi-ngan-ha](https://cafef.vn/du-lieu/ceo/CEO_00388/vu-thi-ngan-ha.chn)
+- [itd-dinh-the-hien](https://cafef.vn/du-lieu/ceo/ceo_877802/dinh-the-hien.chn)
+- [itd-doan-thi-bich-ngoc](https://cafef.vn/du-lieu/ceo/CEO_03309/doan-thi-bich-ngoc.chn)
+- [itd-mai-hoai-an](https://cafef.vn/du-lieu/ceo/CEO_875893/mai-hoai-an.chn)
+- [itd-nguyen-huu-dung](https://cafef.vn/du-lieu/ceo/CEO_06356/nguyen-huu-dung.chn)
+- [itd-nguyen-ngoc-trung](https://cafef.vn/du-lieu/ceo/ceo_61321/nguyen-ngoc-trung.chn)
+- [itd-vo-xuan-vinh](https://cafef.vn/du-lieu/ceo/CEO_879796/vo-xuan-vinh.chn)
+- [ict-nguyen-the-thinh](https://ctin.vn/wp-content/uploads/2025/04/Bao-cao-thuong-nien-CTIN-2024.pdf#page=15)
+- [ict-nguyen-thanh-hieu](https://ctin.vn/wp-content/uploads/2025/04/Bao-cao-thuong-nien-CTIN-2024.pdf#page=16)
+- Subsidiary, institutional fund & strategic partner logos (`agtex28`, `bestarion`, `bic`, `bidc`, `bidv-metlife`, `bsc`, `cmc-global`, `cmc-ts`, `cts`, `dragon-capital`, `fpt-capital`, `fpt-online`, `fpt-retail`, `fwd`, `geleximco`, `gic`, `glt`, `hapro`, `ifc`, `indovina`, `kim-vietnam`, `laovietbank`, `larion`, `macquarie`, `manulife`, `mb-ageas`, `mb-capital`, `mbs`, `mcredit`, `mic`, `mobifone`, `netnam`, `nvidia`, `pyn-elite`, `rail-telecom`, `saigon-newport`, `synnex-fpt`, `tantien`, `tcbs`, `vaneck`, `vbi`, `vcbf`, `vcbneo`, `vcbs`, `vcli`, `vetc`, `vinaphone`, `vn-helicopter`, `vrbank`): Official brand icons from company websites (`frt.vn`, `synnexfpt.com`, `fptcapital.com.vn`, `vcbs.com.vn`, `vcbf.com`, `vcbneo.com.vn`, `cardif.com`, `bic.vn`, `bidvmetlife.com.vn`, `bidc.com.kh`, `laovietbank.com.la`, `vrbank.com.vn`, `cts.vn`, `myvbi.vn`, `indovinabank.com.vn`, `mbs.com.vn`, `mic.vn`, `mcredit.com.vn`, `mbageas.life`, `mbcapital.com.vn`, `tcbs.com.vn`, `cmcglobal.com.vn`, `cmcts.com.vn`, `netnam.vn`, `haprogroup.vn`, `larion.com`, `bestarion.com`, `tantien.com.vn`, `nvidia.com`, `fwd.com.vn`, `manulife.com.vn`, `mobifone.vn`, `vinaphone.com.vn`, `vetc.com.vn`, `gic.com.sg`, `ifc.org`, `dragoncapital.com`, `pyn.fi`, `macquarie.com`, `geleximco.vn`, `vnh.com.vn`, `koreainvestment.com.vn`, `agtex.com.vn`), Wikimedia Commons (`vaneck`), and Vietstock listed symbol disclosures (`FOC`, `GLT`, `BSI`, `RTS`, `TCW`).
