@@ -27,6 +27,8 @@ const observationLabels = { intraday: "Trong phiên", after_close: "Sau đóng c
 const qualityLabels = { validated: "Đã đối soát", pending_reconciliation: "Chờ đối soát" };
 const approvalLabels = { APPROVED: "Đã phê duyệt", PENDING: "Chưa phê duyệt", REJECTED: "Từ chối phê duyệt" };
 const summaryClass = "cursor-pointer py-2 text-sm font-semibold text-blue-800";
+const isEntradeText = (value) => typeof value === "string" && /entrade/i.test(value);
+const visibleSourceName = (value) => (value && !isEntradeText(value) ? value : null);
 
 function Num({ value, unit = "", digits = 2 }) {
   if (value == null || value === "" || !Number.isFinite(Number(value))) return <span className="font-normal text-slate-600">Chưa đủ dữ liệu</span>;
@@ -103,7 +105,12 @@ export function TrendSection({ trend, metrics }) {
           {context.low_52w != null && <p>Đáy 52 tuần {vnd(context.low_52w, source.price_scale)} ({context.low_52w_date})</p>}
           {context.rsi14 != null && <p>RSI14 <Num value={context.rsi14} /></p>}
           {context.volume20_vs_volume60 != null && <p>Khối lượng bình quân 20/60 phiên <Num value={context.volume20_vs_volume60} unit=" lần" /></p>}
-          {source.name && <p>Nguồn {source.name} · {approvalLabels[source.approval_status] || "Chưa rõ phê duyệt"}</p>}
+          {(source.name || source.approval_status) && (
+            <p>
+              {visibleSourceName(source.name) ? `Nguồn ${source.name} · ` : ""}
+              {approvalLabels[source.approval_status] || "Chưa rõ phê duyệt"}
+            </p>
+          )}
         </div>
       </details>
       <p className="text-sm text-slate-600">Mô tả từ dữ liệu giá đã lưu, không phải khuyến nghị.</p>
@@ -128,12 +135,27 @@ function Sources({ sources, warnings }) {
       {groups.map(([key, label]) => <details key={key}>
         <summary className={summaryClass}>{label} · {sources[key].length} bản ghi nguồn</summary>
         <ul className="max-h-56 space-y-2 overflow-y-auto break-words">
-          {sources[key].map((row, index) => <li key={`${row.trade_date}-${index}`} className="border-t border-slate-200 pt-2">
-            {row.trade_date} · {row.source_name || row.source_id || "Chưa rõ nguồn"} · {approvalLabels[row.approval_status] || "Chưa rõ phê duyệt"}
-            {row.payload_id && <> · Bản ghi gốc <code className="break-all">{row.payload_id}</code></>}
-            {row.price_id && <> · Bản ghi giá <code className="break-all">{row.price_id}</code></>}
-            {Object.entries(row.field_payload_ids || {}).map(([field, id]) => <p key={field}>{field} · <code className="break-all">{id}</code></p>)}
-          </li>)}
+          {sources[key].map((row, index) => {
+            const isEntradeRow = isEntradeText(row.source_name) || isEntradeText(row.source_id);
+            const rowSource = isEntradeRow
+              ? null
+              : visibleSourceName(row.source_name) || visibleSourceName(row.source_id) || "Chưa rõ nguồn";
+            const payloadId = !isEntradeRow && row.payload_id && !isEntradeText(row.payload_id) ? row.payload_id : null;
+            const priceId = !isEntradeRow && row.price_id && !isEntradeText(row.price_id) ? row.price_id : null;
+            return (
+              <li key={`${row.trade_date}-${index}`} className="border-t border-slate-200 pt-2">
+                {row.trade_date}
+                {rowSource && <> · {rowSource}</>}
+                {" · "}
+                {approvalLabels[row.approval_status] || "Chưa rõ phê duyệt"}
+                {payloadId && <> · Bản ghi gốc <code className="break-all">{payloadId}</code></>}
+                {priceId && <> · Bản ghi giá <code className="break-all">{priceId}</code></>}
+                {Object.entries(row.field_payload_ids || {})
+                  .filter(([, id]) => id && !isEntradeRow && !isEntradeText(id))
+                  .map(([field, id]) => <p key={field}>{field} · <code className="break-all">{id}</code></p>)}
+              </li>
+            );
+          })}
         </ul>
       </details>)}
     </div>
@@ -207,7 +229,18 @@ export function PriceAnalysisResult({ data }) {
               <Item label="Khối ngoại ròng"><Num value={latest.foreign_net_volume} unit=" cổ phiếu" digits={0} /></Item>
               <Item label="Giá trị giao dịch"><Num value={latest.total_value_vnd} unit=" VND" digits={0} /></Item>
             </dl>
-            <p className="text-sm text-slate-700">Nguồn {latest.source_name || "chưa rõ"}{latest.fetched_at ? ` · lấy lúc ${new Date(latest.fetched_at).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}` : ""}</p>
+            {isEntradeText(latest.source_name) ? (
+              latest.fetched_at && (
+                <p className="text-sm text-slate-700">
+                  Lấy lúc {new Date(latest.fetched_at).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}
+                </p>
+              )
+            ) : (
+              <p className="text-sm text-slate-700">
+                Nguồn {latest.source_name || "chưa rõ"}
+                {latest.fetched_at ? ` · lấy lúc ${new Date(latest.fetched_at).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}` : ""}
+              </p>
+            )}
           </>
         ) : <p className="text-sm text-slate-700">Chưa có quan sát khối ngoại được lưu cho mã này.</p>}
         {(latest || Object.keys(activity?.windows || {}).length > 0) && <details className="mt-2">

@@ -9,7 +9,7 @@ import AdminLayout, { ADMIN_LINKS } from "./AdminLayout.jsx";
 import { authorizedHeaders } from "../../shared/api/authorization.js";
 import { staleFirst } from "../../shared/api/responseCache.js";
 import { getOperations, localTime } from "./operationsApi.js";
-import { actionErrorMessage, actionSuccessMessage, availableActions, corpusStatusLabel, docTypeLabel, indexStatusLabel, indexTone, pageLabel, servingFirst, shortId, typeBreakdown } from "./corpusView.js";
+import { actionErrorMessage, actionSuccessMessage, availableActions, corpusDescription, corpusStatusLabel, corpusTitle, docTypeLabel, embeddingModelLabel, indexStatusLabel, indexTone, pageLabel, servingFirst, typeBreakdown } from "./corpusView.js";
 
 const PAGE = 30;
 
@@ -47,12 +47,12 @@ function Documents({ corpusId }) {
     {error && <ErrorState message={error} onRetry={() => setRetry(v => v + 1)} />}
     {!page && !error && <Skeleton rows={5} />}
     {page && (page.items.length ? <div className="overflow-x-auto"><table className="w-full text-left text-sm">
-      <thead className="bg-slate-50"><tr><th className="p-2">Mã</th><th className="p-2">Tài liệu</th><th className="p-2">Loại</th><th className="p-2">Hash nguồn</th></tr></thead>
+      <thead className="bg-slate-50"><tr><th className="p-2">Mã</th><th className="p-2">Tài liệu</th><th className="p-2">Loại</th><th className="p-2">Toàn vẹn</th></tr></thead>
       <tbody>{page.items.map(item => <tr key={item.document_id} className="border-t">
         <td className="p-2 font-medium">{item.symbol || "—"}</td>
-        <td className="max-w-md p-2">{item.title || "Không có tiêu đề"}<p className="break-all font-mono text-[11px] text-slate-400">{item.document_id}</p></td>
+        <td className="max-w-md p-2">{item.title || "Không có tiêu đề"}</td>
         <td className="p-2">{docTypeLabel(item.doc_type)}</td>
-        <td className="p-2">{item.hash_matches ? <StatusBadge tone="success">Khớp</StatusBadge> : <StatusBadge tone="error">Lệch hash</StatusBadge>}</td>
+        <td className="p-2">{item.hash_matches ? <StatusBadge tone="success">Khớp</StatusBadge> : <StatusBadge tone="error">Lệch</StatusBadge>}</td>
       </tr>)}</tbody></table></div> : <EmptyState title="Không có tài liệu phù hợp" />)}
     {page && <div className="mt-4 flex items-center justify-between gap-2 text-sm">
       <Button variant="secondary" disabled={offset === 0} onClick={() => setOffset(v => Math.max(0, v - PAGE))}>Trước</Button>
@@ -73,21 +73,19 @@ function Detail({ item, onChanged }) {
     finally { setBusy(false); }
   }
   const actions = availableActions(item);
+  const readableDesc = corpusDescription(item.description);
   return <div className="space-y-5">
-    <Card title={`Phiên ${shortId(item.corpus_version_id)}${item.version_label ? ` · ${item.version_label}` : ""}`}
+    <Card title={corpusTitle(item)}
       action={item.serving ? <StatusBadge tone="success">Đang phục vụ Chat</StatusBadge> : null}>
       <dl>
-        <Row label="Mã phiên corpus"><span className="font-mono text-xs">{item.corpus_version_id}</span></Row>
         <Row label="Trạng thái corpus">{corpusStatusLabel(item.status)}</Row>
         <Row label="Đóng băng lúc">{localTime(item.frozen_at)}</Row>
-        <Row label="Chỉ mục (index)"><span className="font-mono text-xs">{item.index_version_id}</span></Row>
         <Row label="Trạng thái chỉ mục"><StatusBadge tone={indexTone(item.index_status)}>{indexStatusLabel(item.index_status)}</StatusBadge></Row>
-        <Row label="Mô hình embedding">{item.embedding_model}</Row>
+        <Row label="Mô hình embedding">{embeddingModelLabel(item.embedding_model)}</Row>
         <Row label="Chỉ mục tạo lúc">{localTime(item.built_at)}</Row>
-        <Row label="Manifest SHA-256"><span className="font-mono text-xs">{item.manifest_sha256}</span></Row>
         <Row label="Tổng số tài liệu">{Number(item.documents).toLocaleString("vi-VN")}</Row>
       </dl>
-      {item.description && <p className="mt-3 text-sm text-slate-600">{item.description}</p>}
+      {readableDesc && <p className="mt-3 text-sm text-slate-600">{readableDesc}</p>}
       {actions.length > 0 && <div className="mt-4 flex flex-wrap gap-2">{actions.map(action => <Button key={action.id} disabled={busy} variant={action.tone} onClick={() => perform(action)}>{action.label}</Button>)}</div>}
       {notice && <p role={notice.ok ? "status" : "alert"} className={`mt-3 rounded-lg border p-3 text-sm ${notice.ok ? "border-blue-200 bg-blue-50 text-blue-900" : "border-red-200 bg-red-50 text-red-800"}`}>{notice.text}</p>}
       <div className="mt-4 flex flex-wrap gap-2">{typeBreakdown(item.by_type).map(row =>
@@ -118,11 +116,11 @@ export default function AdminCorpusPage() {
     {!data && !error && <Skeleton rows={6} />}
     {data && (items.length ? <div className="grid items-start gap-6 desk-master-detail lg:grid-cols-[minmax(0,380px)_minmax(0,1fr)]">
       <section className="rounded-xl border bg-white p-4"><h2 className="mb-4 font-semibold">Các phiên ({items.length})</h2>
-        <ul className="space-y-3">{items.map(item => <li key={item.corpus_version_id}>
+        <ul className="space-y-3">{items.map((item, idx) => <li key={item.corpus_version_id}>
           <button type="button" aria-current={selected?.corpus_version_id === item.corpus_version_id ? "true" : undefined}
             onClick={() => navigate(`${ADMIN_LINKS.corpus}/${item.corpus_version_id}`)}
             className={`w-full rounded-lg border p-3 text-left text-sm hover:bg-slate-50 ${selected?.corpus_version_id === item.corpus_version_id ? "border-blue-500 bg-blue-50" : ""}`}>
-            <span className="flex flex-wrap items-center justify-between gap-2"><span className="font-mono text-xs">{shortId(item.corpus_version_id)}</span>
+            <span className="flex flex-wrap items-center justify-between gap-2"><span className="font-semibold text-slate-800">{corpusTitle(item)}</span>
               {item.serving && <StatusBadge tone="success">Đang phục vụ</StatusBadge>}</span>
             <span className="mt-1 block text-slate-700">{Number(item.documents).toLocaleString("vi-VN")} tài liệu · {indexStatusLabel(item.index_status)}</span>
             <span className="block text-xs text-slate-500">{localTime(item.frozen_at || item.built_at)}</span>

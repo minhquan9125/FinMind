@@ -124,3 +124,26 @@ class ResetPasswordRequest(BaseModel):
         if self.new_password != self.confirm_password:
             raise ValueError("Mật khẩu xác nhận không khớp.")
         return self
+
+
+class VerifyResetOtpRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    email: str = Field(min_length=3, max_length=255)
+    otp_code: str = Field(min_length=6, max_length=12)
+
+    @field_validator("email")
+    @classmethod
+    def clean_email(cls, value: str) -> str:
+        value = value.strip().lower()
+        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", value):
+            raise ValueError("Email không hợp lệ.")
+        return value
+
+    @field_validator("otp_code")
+    @classmethod
+    def clean_otp(cls, value: str) -> str:
+        digits = "".join(ch for ch in value if ch.isdigit())
+        if len(digits) != 6:
+            raise ValueError("Mã xác nhận phải gồm đúng 6 chữ số.")
+        return digits

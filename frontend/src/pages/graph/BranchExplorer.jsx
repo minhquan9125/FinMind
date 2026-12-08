@@ -1,5 +1,5 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
-import KnowledgeNetwork from './KnowledgeNetwork.jsx';
+import GraphNetwork from './GraphNetwork.jsx';
 import {Button,Select} from '../../shared/ui/index.js';
 import EvidenceDrawer from './EvidenceDrawer.jsx';
 import GraphLegend, {GraphMarker} from './GraphLegend.jsx';
@@ -89,7 +89,7 @@ export default function BranchExplorer({api,company,initialGraph,initialQuery,Ev
    {BRANCHES.map(b=>{
     const Icon={people:Users,companies:Building2,owners:Landmark,events:CalendarDays}[b.id];
     const count=projection.groups.find(group=>group.id===b.id)?.total || 0;
-    return <Button variant="secondary" key={b.id} aria-pressed={opened.includes(b.id)} onClick={()=>toggle(b.id)}><Icon size={16} aria-hidden="true"/>{b.label}<span className="gg-count" title="Số đối tượng trong các nguồn đã tải">{count}</span></Button>;
+    return <Button variant="secondary" key={b.id} aria-pressed={opened.includes(b.id)} onClick={()=>toggle(b.id)}><Icon size={16} aria-hidden="true"/>{b.label}<span className="gg-count" title="Số đối tượng trong các nguồn đã tải">{loading && !count ? '…' : count}</span></Button>;
    })}
   <Button variant="secondary" onClick={toggleAll}>{opened.length?'Thu tất cả nhánh':'Mở tất cả nhánh'}</Button>
  </div>
@@ -103,14 +103,14 @@ export default function BranchExplorer({api,company,initialGraph,initialQuery,Ev
      overview={`Đang hiển thị ${shownEntities} đối tượng · ${shownFacts} quan hệ`}
     frameLabel="Căn toàn bộ" onFrame={()=>frameGraph()} onZoom={zoom} onRestore={clearFocus}
      restoreLabel="Bỏ chọn">
-    <KnowledgeNetwork ref={network} nodes={networkNodes} edges={networkEdges} rootId="ui:company"
+    <GraphNetwork ref={network} nodes={networkNodes} edges={networkEdges} rootId="ui:company"
      visibleNodeIds={focus.visibleNodeIds} visibleEdgeIds={focus.visibleEdgeIds}
      selectedNodeId={focusedNode?.id} viewKey={company.ticker || company.label}
      onNodeSelect={id=>setSelectedNode(old=>old===id?null:id)} onEdgeSelect={evidence} onClearSelection={clearFocus}/>
    </GraphViewport>
    <div className="gg-map-footer">
     <GraphLegend />
-    <p className="gg-map-instruction">{focusedNode ? 'Bấm lại đối tượng hoặc vùng trống để bỏ chọn.' : 'Kéo để sắp xếp · Chọn đối tượng để xem chi tiết · Chọn đường nối để mở bằng chứng'}</p>
+    <p className="gg-map-instruction">{focusedNode ? 'Bấm lại đối tượng hoặc vùng trống để bỏ chọn.' : 'Chọn đối tượng để đọc liên hệ · Bấm đường nối để mở bằng chứng · Kéo nền để di chuyển hoặc xoay ở chế độ 3D'}</p>
    </div>
   </div>
    <aside className={`gg-selected${focusedNode?'':' gg-selection-picker'}`}>

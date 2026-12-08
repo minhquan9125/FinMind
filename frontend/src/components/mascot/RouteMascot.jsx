@@ -3,5 +3,5 @@ import MascotWidget from "./MascotWidget.jsx";
 
 export default function RouteMascot() {
   const { pathname } = useLocation();
-  return /^\/admin(?:\/|$)/i.test(pathname) ? null : <MascotWidget />;
+  return /^\/(?:admin|research)(?:\/|$)/i.test(pathname) ? null : <MascotWidget />;
 }

@@ -1,4 +1,4 @@
-import { getOperations, localTime, STATE_LABELS } from "./operationsApi.js";
+import { actorLabel, getOperations, localTime, STATE_LABELS } from "./operationsApi.js";
 import { pipelineServices } from "./traceMetrics.js";
 
 export function overviewData(operations, journal = null) {
@@ -34,7 +34,19 @@ export function overviewData(operations, journal = null) {
       value: id === 5 && budget ? amount(budget.usage.used_usd) : telemetry && id < 5 ? [telemetry.total, telemetry.outcomes.SUCCESS || 0, telemetry.outcomes.INSUFFICIENT_EVIDENCE || 0, telemetry.outcomes.ERROR || 0, telemetry.total_tokens][id].toLocaleString("vi-VN") : "—",
       note: id === 5 ? budget ? `Trên ${amount(budget.usage.limit_usd)} / ${budget.usage.period === "month" ? "tháng" : "ngày"}${budget.usage.complete ? "" : " · Chưa đầy đủ"}` : "Chưa cấu hình giá API" : !telemetry ? "Chưa đọc được thống kê" : id === 4 && telemetry.unknown_calls ? `Tổng đã biết · ${telemetry.unknown_calls} lần gọi chưa xác định` : id === 0 && otherQueries ? `Gồm ${otherQueries} lượt khác` : "Hôm nay · giờ Việt Nam" })),
     activities: (journal?.items || []).map(e => ({ id: e.id, time: localTime(e.created_at),
-      text: `${e.actor} · ${STATE_LABELS[e.action] || ({ SOURCE_CONFIG: "Cập nhật cấu hình nguồn", RETRY_INDEX: "Thử nạp lại", INTERRUPT: "Ngắt lần chạy" })[e.action] || e.action}`,
+      text: `${actorLabel(e.actor, e.actor_name)} · ${STATE_LABELS[e.action] || ({
+        SOURCE_CONFIG: "Cập nhật cấu hình nguồn",
+        RETRY_INDEX: "Thử nạp lại",
+        INTERRUPT: "Ngắt lần chạy",
+        USER_ACCESS_UPDATE: "Cập nhật quyền người dùng",
+        ADMIN_HANDOVER: "Bàn giao quyền Quản trị viên",
+        BUDGET_CONFIG: "Cập nhật ngân sách API",
+        SWITCH_CORPUS: "Chuyển phiên kho dữ liệu phục vụ Chat",
+        ARCHIVE_CORPUS: "Lưu trữ phiên kho dữ liệu",
+        RESTORE_CORPUS: "Khôi phục phiên kho dữ liệu",
+        AUTO_PIPELINE: "Chạy chuỗi tự động thu thập & nạp dữ liệu",
+        DELETE_ARTICLE: "Xóa bài viết khỏi hàng đợi",
+      })[e.action] || e.action}`,
       resource: e.resource })),
     activityDate: "Giờ Việt Nam",
     services: [...measured, { id: "telemetry", name: "Telemetry", tone: telemetry ? "success" : "warning", label: telemetry ? "Đã kết nối" : "Chưa đọc được", desc: "Ghi nhận truy vấn Chat và token Gemini trên máy này." }, ...pipelineServices(telemetry?.pipeline)],

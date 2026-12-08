@@ -91,7 +91,8 @@ async def audit_events(offset: int = Query(0, ge=0), limit: int = Query(30, ge=1
 
 class SourceConfig(BaseModel):
     model_config = ConfigDict(extra='forbid')
-    provider: Literal['fireant'] = 'fireant'
+    provider: Literal['fireant', 'cafef'] = 'fireant'
+    fallback_provider: Literal['cafef', 'fireant', 'none'] = 'cafef'
     enabled: bool = False
     hour: int = Field(7, ge=0, le=23)
     limit: int = Field(100, ge=1, le=500)
@@ -101,6 +102,14 @@ class SourceConfig(BaseModel):
     auto_approve: bool = False
     auto_index: bool = False
     auto_activate: bool = False
+
+    @model_validator(mode='after')
+    def normalize_fallback(self):
+        if 'fallback_provider' not in self.model_fields_set and self.provider == 'cafef':
+            self.fallback_provider = 'fireant'
+        elif self.fallback_provider == self.provider:
+            self.fallback_provider = 'none'
+        return self
 
     @model_validator(mode='after')
     def activation_needs_index(self):
@@ -212,7 +221,7 @@ async def source():
 async def configure(payload: SourceConfig, principal=Depends(admin_only)):
     def save():
         q = queue(); value = q.config(payload.model_dump())
-        q.audit(str(principal.user_id), 'SOURCE_CONFIG', 'fireant')
+        q.audit(str(principal.user_id), 'SOURCE_CONFIG', payload.provider, note=f'fallback={payload.fallback_provider}')
         return value
     return await run_in_threadpool(save)
 
@@ -230,7 +239,7 @@ def create_crawl(q, actor, limit=None, symbol=None):
 async def crawl(tasks: BackgroundTasks, principal=Depends(data_ops),
                 limit: int | None=Query(None,ge=1,le=500),symbol: str | None=Query(None,pattern='^[A-Z]{3}$')):
     q = queue(); ident = create_crawl(q,principal.user_id,limit,symbol)
-    tasks.add_task(crawl_job, q, ident)
+    tasks.add_task(crawl_job, q, ident, notify=True)
     return {'job_id': ident, 'status': 'QUEUED'}
 
 
@@ -616,8 +625,11 @@ async def start_evaluation(payload: EvaluationRun, tasks: BackgroundTasks, princ
         raise HTTPException(503, detail='EVALUATION_ENGINE_UNAVAILABLE') from None
     if engine is None: raise HTTPException(503, detail='EVALUATION_ENGINE_UNAVAILABLE')
     store = EvaluationStore(get_settings().admin_ingestion_directory)
-    ident = operation(lambda: store.create(str(principal.user_id), len(chosen)))
-    queue().audit(str(principal.user_id), 'EVALUATION_RUN', ident)
+    def _create_and_audit():
+        run_id = store.create(str(principal.user_id), len(chosen))
+        queue().audit(str(principal.user_id), 'EVALUATION_RUN', run_id)
+        return run_id
+    ident = await run_in_threadpool(lambda: operation(_create_and_audit))
     tasks.add_task(run_evaluation, store, engine, ident, [golden[qid] for qid in chosen])
     return {'run_id': ident, 'status': 'RUNNING', 'total': len(chosen)}
 
@@ -671,8 +683,18 @@ async def pipeline(tasks: BackgroundTasks, principal=Depends(data_ops),
                    limit: int | None=Query(None,ge=1,le=500),symbol: str | None=Query(None,pattern='^[A-Z]{3}$')):
     """Crawl now, then run the stages enabled in the source config (review, DB index, corpus switch)."""
     from ...documents.admin_pipeline import run_full
+    from ...documents.crawl_notifications import notify_admins_index_failure
     settings = get_settings(); q = queue()
     if q.config()['auto_index'] and not settings.admin_ingest_database_url:
+        await run_in_threadpool(
+            lambda: notify_admins_index_failure(
+                q,
+                actor=str(principal.user_id),
+                reason_code='ADMIN_INGEST_DATABASE_URL_REQUIRED',
+                phase='PIPELINE_PRECHECK',
+                settings=settings,
+            )
+        )
         raise HTTPException(503, detail='ADMIN_INGEST_DATABASE_URL_REQUIRED')
     ident = create_crawl(q,principal.user_id,limit,symbol)
     tasks.add_task(run_full, q, ident, settings)
@@ -789,27 +811,71 @@ def _review(ident, payload, actor):
     return q.article(ident)
 
 
+def _index_with_notification(q, ident, settings):
+    from ...documents.crawl_notifications import notify_admins_index_outcome
+    index_job(q, ident, settings)
+    try:
+        notify_admins_index_outcome(q, ident, settings=settings)
+    except Exception:
+        pass
+
+
 @router.post('/index', status_code=202)
 async def index(payload: Selection, tasks: BackgroundTasks, principal=Depends(data_ops)):
+    from ...documents.crawl_notifications import notify_admins_index_failure
     settings = get_settings()
     if not settings.admin_ingest_database_url:
+        await run_in_threadpool(
+            lambda: notify_admins_index_failure(
+                queue(),
+                actor=str(principal.user_id),
+                reason_code='ADMIN_INGEST_DATABASE_URL_REQUIRED',
+                article_count=len(payload.article_ids),
+                phase='INDEX_PRECHECK',
+                settings=settings,
+            )
+        )
         raise HTTPException(503, detail='ADMIN_INGEST_DATABASE_URL_REQUIRED')
     q = queue()
     ident, _ = operation(lambda: q.create_job('INDEX', str(principal.user_id), article_ids=[str(i) for i in payload.article_ids]))
-    tasks.add_task(index_job, q, ident, settings)
+    tasks.add_task(_index_with_notification, q, ident, settings)
     return {'job_id': ident, 'status': 'QUEUED'}
 
 
 @router.post('/jobs/{job_id}/activate')
 async def publish(job_id: uuid.UUID, principal=Depends(data_ops)):
+    from ...documents.crawl_notifications import notify_admins_index_failure, notify_admins_index_outcome
     q = queue()
+    settings = get_settings()
     try:
-        await activate(q, str(job_id), get_settings())
+        await activate(q, str(job_id), settings)
         q.update_job(str(job_id), 'ACTIVE', activated_by=str(principal.user_id))
+        await run_in_threadpool(lambda: notify_admins_index_outcome(q, str(job_id), settings=settings))
         return q.get_job(str(job_id))
     except ValueError as exc:
+        await run_in_threadpool(
+            lambda code=str(exc): notify_admins_index_failure(
+                q,
+                str(job_id),
+                actor=str(principal.user_id),
+                reason_code=code,
+                phase='ACTIVATING',
+                settings=settings,
+            )
+        )
         raise HTTPException(409, detail=str(exc)) from None
-    except Exception:
+    except Exception as exc:
+        await run_in_threadpool(
+            lambda err=exc: notify_admins_index_failure(
+                q,
+                str(job_id),
+                actor=str(principal.user_id),
+                reason_code='INDEX_ACTIVATION_UNAVAILABLE',
+                error_detail=type(err).__name__,
+                phase='ACTIVATING',
+                settings=settings,
+            )
+        )
         raise HTTPException(503, detail='INDEX_ACTIVATION_UNAVAILABLE') from None
 
 
@@ -817,7 +883,7 @@ async def publish(job_id: uuid.UUID, principal=Depends(data_ops)):
 async def retry_index(job_id: uuid.UUID, tasks: BackgroundTasks, principal=Depends(data_ops)):
     q=queue()
     ident=operation(lambda: q.retry_index(str(job_id),str(principal.user_id)))
-    tasks.add_task(index_job,q,ident,get_settings())
+    tasks.add_task(_index_with_notification,q,ident,get_settings())
     return {'job_id':ident,'status':q.get_job(ident)['status']}
 
 
@@ -826,7 +892,7 @@ async def resume_job(job_id: uuid.UUID,tasks: BackgroundTasks,principal=Depends(
     from ...documents.admin_news_ocr import ocr_job,recheck_job
     q=queue();ident=operation(lambda:q.resume_job(str(job_id),str(principal.user_id)))
     kind=q.get_job(ident)['kind']
-    if kind=='INDEX':tasks.add_task(index_job,q,ident,get_settings())
+    if kind=='INDEX':tasks.add_task(_index_with_notification,q,ident,get_settings())
     elif kind=='CRAWL':
         from ...documents.admin_pipeline import run_full
         tasks.add_task(run_full,q,ident,get_settings())

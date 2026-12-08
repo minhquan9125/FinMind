@@ -10,6 +10,7 @@ import json
 import time
 import uuid
 from datetime import datetime, timezone
+from starlette.concurrency import run_in_threadpool
 
 from .evaluation_scoring import score_answer
 from .research_metrics import ResearchMetrics
@@ -18,6 +19,8 @@ STALE_SECONDS = 900          # a RUNNING run with no progress for this long is t
 QUESTION_TIMEOUT = 150.0
 MAX_QUESTIONS = 40
 REFUSAL_STATUSES = {'NO_DATA', 'INSUFFICIENT_EVIDENCE', 'UNSUPPORTED', 'ASK_CLARIFICATION', 'CLARIFICATION_STALLED'}
+_META_SECOND_REVIEWER = '_second_reviewer'
+_META_ADJUDICATION = '_adjudication'
 
 
 def _now():
@@ -26,6 +29,16 @@ def _now():
 
 def _age(iso):
     return (datetime.now(timezone.utc) - datetime.fromisoformat(iso)).total_seconds()
+
+
+def _parse_json_dict(raw) -> dict:
+    if isinstance(raw, dict):
+        return dict(raw)
+    if isinstance(raw, str) and raw:
+        parsed = json.loads(raw)
+        if isinstance(parsed, dict):
+            return parsed
+    return {}
 
 
 class EvaluationStore:
@@ -47,13 +60,33 @@ class EvaluationStore:
             if 'adjudication' not in cols:
                 conn.execute("ALTER TABLE eval_runs ADD COLUMN adjudication TEXT NOT NULL DEFAULT '{}'")
 
+    def _has_review_columns(self, conn) -> bool:
+        if not self.metrics.postgres:
+            return True
+        from .admin_state import _known, database_url
+        key = ('eval_review_cols', database_url())
+        if key not in _known:
+            rows = conn.execute(
+                "SELECT attname FROM pg_catalog.pg_attribute "
+                "WHERE attrelid = 'research_metrics.eval_runs'::regclass "
+                "AND attnum > 0 AND NOT attisdropped "
+                "AND attname IN ('second_reviewer', 'adjudication')"
+            ).fetchall()
+            _known[key] = {'second_reviewer', 'adjudication'} <= {r[0] for r in rows}
+        return _known[key]
+
     # -- runs ------------------------------------------------------------------------------
     def _effective(self, row):
         run = dict(row)
-        run['summary'] = json.loads(run['summary'])
+        summary_obj = _parse_json_dict(run.get('summary'))
+        meta_reviewer = summary_obj.pop(_META_SECOND_REVIEWER, None)
+        meta_adj = summary_obj.pop(_META_ADJUDICATION, None)
+        run['summary'] = summary_obj
+        col_reviewer = run.get('second_reviewer')
         raw_adj = run.get('adjudication')
-        run['adjudication'] = json.loads(raw_adj) if isinstance(raw_adj, str) and raw_adj else (raw_adj or {})
-        run['second_reviewer'] = run.get('second_reviewer')
+        col_adj = _parse_json_dict(raw_adj) if raw_adj is not None else None
+        run['second_reviewer'] = col_reviewer if col_reviewer is not None else meta_reviewer
+        run['adjudication'] = col_adj if col_adj else (_parse_json_dict(meta_adj) if meta_adj is not None else {})
         if run['status'] == 'RUNNING' and _age(run['updated_at']) > STALE_SECONDS:
             run['status'] = 'INTERRUPTED'
         return run
@@ -67,27 +100,67 @@ class EvaluationStore:
         if second_reviewer is not None and str(second_reviewer).strip() == str(actor).strip():
             raise ValueError('SECOND_REVIEWER_MUST_BE_INDEPENDENT')
         ident = str(uuid.uuid4())
+        now = _now()
         with self.metrics.connect() as conn:
             rows = conn.execute("SELECT * FROM eval_runs WHERE status='RUNNING'").fetchall()
             if any(self._effective(row)['status'] == 'RUNNING' for row in rows):
                 raise ValueError('EVALUATION_ALREADY_RUNNING')
-            conn.execute('INSERT INTO eval_runs(id,created_at,updated_at,actor,status,total,second_reviewer) VALUES(?,?,?,?,?,?,?)',
-                         (ident, _now(), _now(), actor, 'RUNNING', total, second_reviewer))
+            if self._has_review_columns(conn):
+                conn.execute(
+                    'INSERT INTO eval_runs(id,created_at,updated_at,actor,status,total,second_reviewer) VALUES(?,?,?,?,?,?,?)',
+                    (ident, now, now, actor, 'RUNNING', total, second_reviewer),
+                )
+            elif second_reviewer is not None:
+                conn.execute(
+                    'INSERT INTO eval_runs(id,created_at,updated_at,actor,status,total,summary) VALUES(?,?,?,?,?,?,?)',
+                    (ident, now, now, actor, 'RUNNING', total, json.dumps({_META_SECOND_REVIEWER: second_reviewer})),
+                )
+            else:
+                conn.execute(
+                    'INSERT INTO eval_runs(id,created_at,updated_at,actor,status,total) VALUES(?,?,?,?,?,?)',
+                    (ident, now, now, actor, 'RUNNING', total),
+                )
         return ident
 
     def update(self, ident, **fields):
         allowed = {'status', 'done', 'summary', 'second_reviewer', 'adjudication'}
         assert set(fields) <= allowed
+        if not fields:
+            return
         with self.metrics.connect() as conn:
+            has_cols = self._has_review_columns(conn)
+            need_row = (
+                ('second_reviewer' in fields and fields['second_reviewer'] is not None)
+                or (not has_cols and bool({'summary', 'second_reviewer', 'adjudication'} & set(fields)))
+            )
+            row = conn.execute('SELECT actor, summary FROM eval_runs WHERE id=?', (ident,)).fetchone() if need_row else None
+            if need_row and not row:
+                raise ValueError('EVALUATION_NOT_FOUND')
             if 'second_reviewer' in fields and fields['second_reviewer'] is not None:
-                row = conn.execute('SELECT actor FROM eval_runs WHERE id=?', (ident,)).fetchone()
-                if not row:
-                    raise ValueError('EVALUATION_NOT_FOUND')
                 if str(fields['second_reviewer']).strip() == str(row['actor']).strip():
                     raise ValueError('SECOND_REVIEWER_MUST_BE_INDEPENDENT')
-            values = {k: (json.dumps(v) if k in ('summary', 'adjudication') else v) for k, v in fields.items()}
-            conn.execute('UPDATE eval_runs SET updated_at=?,' + ','.join(f'{k}=?' for k in values) + ' WHERE id=?',
-                         (_now(), *values.values(), ident))
+            if has_cols:
+                values = {k: (json.dumps(v) if k in ('summary', 'adjudication') else v) for k, v in fields.items()}
+            else:
+                values = {k: v for k, v in fields.items() if k in ('status', 'done')}
+                if {'summary', 'second_reviewer', 'adjudication'} & set(fields):
+                    existing = _parse_json_dict(row['summary'])
+                    prev_reviewer = existing.pop(_META_SECOND_REVIEWER, None)
+                    prev_adj = existing.pop(_META_ADJUDICATION, None)
+                    merged = dict(fields['summary']) if 'summary' in fields else existing
+                    merged.pop(_META_SECOND_REVIEWER, None)
+                    merged.pop(_META_ADJUDICATION, None)
+                    reviewer = fields['second_reviewer'] if 'second_reviewer' in fields else prev_reviewer
+                    adj = fields['adjudication'] if 'adjudication' in fields else prev_adj
+                    if reviewer is not None:
+                        merged[_META_SECOND_REVIEWER] = reviewer
+                    if adj:
+                        merged[_META_ADJUDICATION] = adj
+                    values['summary'] = json.dumps(merged)
+            conn.execute(
+                'UPDATE eval_runs SET updated_at=?,' + ','.join(f'{k}=?' for k in values) + ' WHERE id=?',
+                (_now(), *values.values(), ident),
+            )
 
     def assign_second_reviewer(self, ident, reviewer, adjudication=None):
         if not reviewer or not str(reviewer).strip():
@@ -154,7 +227,7 @@ async def run_evaluation(store, engine, ident, items, *, timeout=QUESTION_TIMEOU
     final = 'COMPLETED'
     try:
         for position, item in enumerate(items, 1):
-            if store.status(ident) != 'RUNNING':
+            if await run_in_threadpool(store.status, ident) != 'RUNNING':
                 final = 'INTERRUPTED'
                 break
             started = time.perf_counter()
@@ -178,14 +251,16 @@ async def run_evaluation(store, engine, ident, items, *, timeout=QUESTION_TIMEOU
                            **{'score': 0.0, 'level': 'ERROR', 'matched': 0, 'total': 0, 'facts': []})
             row['latency_ms'] = round((time.perf_counter() - started) * 1000)
             collected.append(row)
-            store.add_result(ident, position, item['id'], row)
-            store.update(ident, done=position)
+            await run_in_threadpool(store.add_result, ident, position, item['id'], row)
+            await run_in_threadpool(lambda p=position: store.update(ident, done=p))
     except Exception:
         final = 'FAILED'
     finally:
         try:
-            current = store.status(ident)
-            store.update(ident, status=current if current == 'INTERRUPTED' else final, summary=summarize(collected))
+            current = await run_in_threadpool(store.status, ident)
+            await run_in_threadpool(
+                lambda: store.update(ident, status=current if current == 'INTERRUPTED' else final, summary=summarize(collected))
+            )
         except Exception:
             pass
     return collected

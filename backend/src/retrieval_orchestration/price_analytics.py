@@ -44,12 +44,12 @@ _LAST_DAYS = re.compile(r'\b(\d{1,3})\s*ngay\s*(?:qua|gan day|gan nhat|vua qua|t
 _LAST_BARS = re.compile(r'\b(\d{1,3})\s*phien\s*(?:gan nhat|gan day|qua|cuoi|vua qua)\b')
 
 _PRICE_WORD = re.compile(
-    r'\bgia\b(?!\s+(?:tri|von|ban|thanh|muc tieu))|\bthi gia\b|\bkhoi luong\b|\bvolume\b|\bdong cua\b|\bmo cua\b'
+    r'\bgia\b(?!\s+(?:tri|von|ban|thanh|muc tieu|binh))|\bthi gia\b|\bkhoi luong\b|\bvolume\b|\bdong cua\b|\bmo cua\b'
     r'|\bbien do\b|\bthanh khoan\b|\bphien giao dich\b|\bclose\b|\bhighest\b|\blowest\b|\bgia co phieu\b')
 _NOT_PRICE = re.compile(
     r'\b(?:nen mua|nen ban|gia muc tieu|tu van|tin tuc|ly do|vi sao|tai sao|nguyen nhan|du bao|du doan|'
     r'hom nay|hien tai|bay gio|luc nay|phien hop|lai suat|lai vay|tien gui|gia ban co phieu|giao dich noi bo|'
-    r'bctn|bctc|bao cao|nen tang|co dong|hop dong|trai phieu|menh gia)\b')
+    r'bctn|bctc|bao cao|nen tang|co dong|hop dong|trai phieu|menh gia|thu lao|luong thuong)\b')
 _MAX = re.compile(r'\b(?:cao nhat|lon nhat|nhieu nhat|ky luc|dinh|max|highest|peak)\b')
 _MIN = re.compile(r'\b(?:thap nhat|nho nhat|it nhat|min|lowest)\b')
 _AVG = re.compile(r'\b(?:trung binh|average|avg)\b')
@@ -62,7 +62,8 @@ _FIELDS = (('close', re.compile(r'\bdong cua\b|\bclose\b|\bchot phien\b')),
            ('range', re.compile(r'\bbien do\b|\bchenh lech cao thap\b')),
            ('high', re.compile(r'\bhigh\b|\bcao\b(?! nhat)')),
            ('low', re.compile(r'\blow\b|\bthap\b(?! nhat)')))
-_WHOLE = re.compile(r'\b(?:toan bo|toan ky|lich su|tat ca du lieu|toan thoi gian|tu truoc den nay|tu khi niem yet)\b')
+_WHOLE = re.compile(r'\b(?:toan bo|toan ky|ky du lieu|tap du lieu|lich su|tat ca du lieu|toan thoi gian|tu truoc den nay|tu khi niem yet)\b')
+_WHICH_SYMBOL = re.compile(r'\b(?:ma co phieu|co phieu|ma chung khoan|ma ck|ma cp|ma)\s+nao\b')
 
 
 class PriceQuestionError(ValueError):
@@ -176,10 +177,11 @@ def parse(question, symbols, today):
         if names[0] not in symbols and names[0] not in unknown and (
                 re.search(r'\b' + re.escape(alias) + r'\b', norm) if len(alias) > 3 else names[0] in re.findall(r'\b[A-Z]{3}\b', question)):
             unknown.append(names[0])
-    if not found and not unknown:
+    is_cross_symbol = not found and not unknown and bool(_WHICH_SYMBOL.search(norm))
+    if not found and not unknown and not is_cross_symbol:
         return None
     rest = without_metrics(norm)
-    moves = re.search(r'\b(?:tang|giam)\b', rest) and re.search(r'%|\bphan tram\b|\bbao nhieu\b', rest)
+    moves = re.search(r'\b(?:tang|giam)\b', rest) and re.search(r'%|\bphan tram\b|\bbao nhieu\b|\bmanh nhat\b|\bnhieu nhat\b', rest)
     # "VCB tăng bao nhiêu %" is about the share price, unless a financial item (doanh thu ...) is what rises.
     if not _PRICE_WORD.search(rest) and not (moves and not find_metrics(norm)):
         return None
@@ -207,6 +209,26 @@ def parse(question, symbols, today):
     stat_ops = [op for op in ops if op in ('max', 'min', 'avg', 'sum', 'count')]
     if not days and period is None and stat_ops:
         period = (*WHOLE, 'toàn bộ dữ liệu')
+    cross_rank = None
+    if is_cross_symbol:
+        if re.search(r'\bgiam\b.*\b(?:manh nhat|nhieu nhat|sau nhat)\b', text):
+            cross_rank = 'strongest_decline'
+        elif re.search(r'\btang\b.*\b(?:manh nhat|nhieu nhat|cao nhat)\b', text):
+            cross_rank = 'strongest_gain'
+        elif 'max' in ops:
+            cross_rank = 'max'
+        elif 'min' in ops:
+            cross_rank = 'min'
+        else:
+            return None
+        if len(days) == 1 and period is None:
+            period = (days[0], days[0] + timedelta(days=1), f'ngày {_day(days[0])}')
+            days = []
+        elif len(days) >= 2 and period is None:
+            period = (min(days), max(days) + timedelta(days=1), f'từ {_day(min(days))} đến {_day(max(days))}')
+            days = []
+        elif period is None:
+            period = (*WHOLE, 'toàn bộ dữ liệu')
     if not days and period is None:
         return None
     if len(found) > MAX_SYMBOLS:
@@ -214,7 +236,7 @@ def parse(question, symbols, today):
     return {'symbols': found, 'unknown': unknown, 'symbols_available': sorted(symbols),
             'days': sorted(dict.fromkeys(days)), 'period': period, 'ops': ops, 'fields': fields,
             'high_word': bool(re.search(r'\bcao nhat\b', text)), 'low_word': bool(re.search(r'\bthap nhat\b', text)),
-            'last_n': int(last_bars[1]) if last_bars else None}
+            'last_n': int(last_bars[1]) if last_bars else None, 'cross_rank': cross_rank}
 
 
 # -- formatting ----------------------------------------------------------------------------------------------
@@ -292,24 +314,68 @@ def _stat_field(fields, op):
 class PriceStore:
     """Reads the daily bars; a replaceable seam, so tests need no database."""
 
-    def __init__(self, pool, *, ttl=600.0, clock=time.monotonic):
+    def __init__(self, pool, *, ttl=600.0, clock=time.monotonic, supplement_recent: bool = False):
         self.pool, self.ttl, self.clock, self._symbols = pool, ttl, clock, None
+        self.supplement_recent = supplement_recent
 
     async def symbols(self):
         if self._symbols is None or self.clock() - self._symbols[0] > self.ttl:
-            async with self.pool.acquire() as conn:
-                rows = await conn.fetch('SELECT DISTINCT c.symbol FROM public.companies c '
-                                        'JOIN public.price_bars p USING(company_id)')
-            self._symbols = (self.clock(), {r['symbol'] for r in rows})
+            try:
+                async with self.pool.acquire() as conn:
+                    rows = await conn.fetch('SELECT DISTINCT c.symbol FROM public.companies c '
+                                            'JOIN public.price_bars p USING(company_id)')
+                self._symbols = (self.clock(), {r['symbol'] for r in rows})
+            except Exception:
+                if not self.supplement_recent:
+                    raise
+                from ..market_data.universe import BACKGROUND_SYMBOLS
+                self._symbols = (self.clock(), set(BACKGROUND_SYMBOLS))
         return self._symbols[1]
 
     async def bars(self, symbol, start, end):
-        async with self.pool.acquire() as conn:
-            rows = await conn.fetch(
-                'SELECT p.trade_date AS date, p.open, p.high, p.low, p.close, p.volume '
-                'FROM public.price_bars p JOIN public.companies c USING(company_id) '
-                'WHERE c.symbol=$1 AND p.trade_date>=$2 AND p.trade_date<$3 ORDER BY p.trade_date', symbol, start, end)
-        return [dict(r) for r in rows]
+        import asyncio
+        db_rows = None
+        max_db_date = None
+        try:
+            async with self.pool.acquire() as conn:
+                rows = await conn.fetch(
+                    'SELECT p.trade_date AS date, p.open, p.high, p.low, p.close, p.volume '
+                    'FROM public.price_bars p JOIN public.companies c USING(company_id) '
+                    'WHERE c.symbol=$1 AND p.trade_date>=$2 AND p.trade_date<$3 ORDER BY p.trade_date', symbol, start, end)
+                if self.supplement_recent:
+                    max_db_date = await conn.fetchval(
+                        'SELECT max(p.trade_date) FROM public.price_bars p '
+                        'JOIN public.companies c USING(company_id) WHERE c.symbol=$1', symbol)
+            db_rows = [dict(r) for r in rows]
+        except Exception:
+            if not self.supplement_recent:
+                raise
+
+        if not self.supplement_recent:
+            return db_rows
+
+        from ..market_data.entrade_daily import closed_through, fetch_entrade_daily_bars
+        cutoff = closed_through()
+        if db_rows is not None and max_db_date is not None and (end <= max_db_date + timedelta(days=1) or max_db_date >= cutoff):
+            return db_rows
+
+        daily = await asyncio.to_thread(fetch_entrade_daily_bars, symbol, days=420)
+        if not daily or not daily.get('bars'):
+            return db_rows or []
+
+        by_date = {r['date']: r for r in (db_rows or [])}
+        for bar in daily['bars']:
+            d = date.fromisoformat(bar['date'])
+            if start <= d < end and d <= cutoff and (max_db_date is None or d > max_db_date):
+                by_date[d] = {
+                    'date': d,
+                    'open': Decimal(bar['open']),
+                    'high': Decimal(bar['high']),
+                    'low': Decimal(bar['low']),
+                    'close': Decimal(bar['close']),
+                    'volume': int(bar['volume']),
+                }
+        return [by_date[d] for d in sorted(by_date)]
 
 
 class PriceAnalytics:
@@ -333,7 +399,7 @@ class PriceAnalytics:
         )
         detail = f'Tổng hợp trong phiên {_day(trading_day)}: ' + '; '.join(parts) + '.'
         source_note = (
-            'Nguồn: dữ liệu nến 1 phút trong phiên từ ENTRADE '
+            'Nguồn: dữ liệu giao dịch trực tuyến trong phiên '
             '(giá đang giao dịch trong ngày, chưa phải giá đóng cửa chính thức cuối phiên).'
         )
         draft = f'{lead}\n{detail}\n\n{source_note}'
@@ -374,7 +440,7 @@ class PriceAnalytics:
         }
         return result
 
-    async def answer(self, question, today=None):
+    async def answer(self, question, today=None, *, context=None):
         """A chat result for a price question, or None when the question is not one of these."""
         today = today or self._today or datetime.now(VIETNAM).date()
         symbols = await self.symbols()
@@ -382,8 +448,19 @@ class PriceAnalytics:
             spec = parse(question, symbols, today)
         except PriceQuestionError as exc:
             return self._plain_reply('PRICE_REQUEST_INVALID', str(exc), [])
+        if spec is None and context:
+            prior_companies = [c for c in (context.get('companies') or []) if c in symbols]
+            norm_q = fold(question)
+            if (len(prior_companies) == 1 and _PRICE_WORD.search(norm_q) and not _NOT_PRICE.search(norm_q)
+                    and not find_metrics(norm_q)):
+                try:
+                    spec = parse(f'{question} {prior_companies[0]}', symbols, today)
+                except PriceQuestionError as exc:
+                    return self._plain_reply('PRICE_REQUEST_INVALID', str(exc), [])
         if spec is None:
             return None
+        if spec.get('cross_rank'):
+            return await self._rank_symbols(spec)
         lines, empty = [], []
         for symbol in spec['symbols']:
             text = await self._one(symbol, spec)
@@ -395,6 +472,7 @@ class PriceAnalytics:
             return self._plain_reply('PRICE_NOT_AVAILABLE', ' '.join(empty), spec['symbols'])
         draft = '\n\n'.join(lines + empty) + '\n\n' + SOURCE_LINE
         result = self._plain_reply('SUCCESS', draft, spec['symbols'], ready=True)
+        result['scope']['source_type'] = 'PRICE'
         result['scope']['_price_request'] = {**spec, 'days':[d.isoformat() for d in spec['days']],
             'period':[spec['period'][0].isoformat(),spec['period'][1].isoformat(),spec['period'][2]] if spec['period'] else None}
         return result
@@ -413,6 +491,80 @@ class PriceAnalytics:
                              'components': {'gemini': False, 'citation_binding': False,
                                             'b3_evidence_gate': False, 'b3_answer_verification': False}},
                 'trace': [{'event': 'price_analytics'}]}
+        return result
+
+    async def _rank_symbols(self, spec):
+        import asyncio
+        avail = spec['symbols_available']
+        if not avail:
+            return self._plain_reply('PRICE_NOT_AVAILABLE', 'Chưa có dữ liệu giá giao dịch trong cơ sở dữ liệu.', [])
+        start, end, label = spec['period']
+        where = label if label.startswith(('từ', 'ngày')) else f'trong {label}'
+        fetched = await asyncio.gather(*(self.store.bars(sym, start, end) for sym in avail))
+        by_symbol = {
+            sym: (bars[-spec['last_n']:] if spec['last_n'] else bars)
+            for sym, bars in zip(avail, fetched)
+            if bars
+        }
+        if not by_symbol:
+            return self._plain_reply('PRICE_NOT_AVAILABLE', f'Không có phiên giao dịch nào {where}.', [])
+        mode = spec['cross_rank']
+        if mode in ('max', 'min'):
+            field = _stat_field(spec['fields'], mode)[0]
+            candidates = [
+                (sym, bar, val)
+                for sym, bars in by_symbol.items()
+                for bar in bars
+                if (val := _value(bar, field)) is not None
+            ]
+            if not candidates:
+                return self._plain_reply('PRICE_NOT_AVAILABLE', f'Chưa đủ dữ liệu {FIELD_NAME[field]} {where}.', [])
+            pick_fn = max if mode == 'max' else min
+            win_sym, win_bar, win_val = pick_fn(
+                candidates, key=lambda item: (item[2], -item[1]['date'].toordinal(), item[0])
+            )
+            word = ('lớn nhất' if mode == 'max' else 'nhỏ nhất') if field in ('volume', 'range') else ('cao nhất' if mode == 'max' else 'thấp nhất')
+            line = (
+                f'{win_sym} là mã có {FIELD_NAME[field]} {word} {where}: '
+                f'{_show(field, win_val)} vào ngày {_day(win_bar["date"])} '
+                f'(so sánh trên {len(by_symbol)} mã cổ phiếu).'
+            )
+        else:
+            field = _stat_field(spec['fields'], 'change')[0]
+            changes = []
+            for sym, bars in by_symbol.items():
+                if len(bars) < 2:
+                    continue
+                v_first, v_last = _value(bars[0], field), _value(bars[-1], field)
+                pct = _percent(v_first, v_last)
+                if pct is not None:
+                    changes.append((sym, bars[0], bars[-1], v_first, v_last, pct))
+            if not changes:
+                return self._plain_reply(
+                    'PRICE_NOT_AVAILABLE',
+                    f'Chưa đủ ít nhất 2 phiên giao dịch mỗi mã {where} để so sánh biến động.',
+                    [],
+                )
+            win_sym, b_first, b_last, v_first, v_last, pct = (
+                min(changes, key=lambda x: (x[5], x[0]))
+                if mode == 'strongest_decline'
+                else max(changes, key=lambda x: (x[5], x[0]))
+            )
+            kind_word = 'giảm mạnh nhất' if mode == 'strongest_decline' else 'tăng mạnh nhất'
+            line = (
+                f'{win_sym} là mã {kind_word} về {FIELD_NAME[field]} {where}: '
+                f'{_movement(v_first, v_last, field)}, từ {_show(field, v_first)} ({_day(b_first["date"])}) '
+                f'đến {_show(field, v_last)} ({_day(b_last["date"])}) '
+                f'(so sánh trên {len(changes)} mã cổ phiếu).'
+            )
+        draft = f'{line}\n\n{SOURCE_LINE}'
+        result = self._plain_reply('SUCCESS', draft, [win_sym], ready=True)
+        result['scope']['source_type'] = 'PRICE'
+        result['scope']['_price_request'] = {
+            **spec,
+            'days': [d.isoformat() for d in spec['days']],
+            'period': [start.isoformat(), end.isoformat(), label],
+        }
         return result
 
     # -- one symbol -------------------------------------------------------------------------------------

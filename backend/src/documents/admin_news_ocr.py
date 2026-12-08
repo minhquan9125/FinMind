@@ -11,7 +11,7 @@ from urllib.parse import urljoin, urlparse
 
 import requests
 
-from .admin_ingestion import source_attachments, auto_review_reasons
+from .admin_ingestion import source_attachments, auto_review_reasons, is_trusted_media_url
 from .job_recovery import job_worker
 
 
@@ -36,11 +36,7 @@ def executable(name, variable):
 
 
 def checked_url(url):
-    parsed = urlparse(url)
-    host = parsed.hostname or ''
-    if (parsed.scheme != 'https' or parsed.username or parsed.password
-            or parsed.port not in (None, 443)
-            or not (host == 'fireant.vn' or host.endswith('.fireant.vn'))):
+    if not is_trusted_media_url(url):
         raise ValueError('OCR_SOURCE_HOST_NOT_ALLOWED')
     return url
 

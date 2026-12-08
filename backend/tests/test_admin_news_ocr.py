@@ -59,9 +59,20 @@ def test_inline_image_requires_ocr_even_with_intro_text():
 
 
 @pytest.mark.parametrize('url', ['http://fireant.vn/a', 'https://127.0.0.1/a',
-                                  'https://fireant.vn.evil.test/a', 'https://fireant.vn:8443/a'])
+                                  'https://fireant.vn.evil.test/a', 'https://fireant.vn:8443/a',
+                                  'http://cafef.vn/a.pdf', 'https://cafef.vn.evil.test/a.pdf',
+                                  'https://other.mediacdn.vn/a.pdf'])
 def test_download_rejects_untrusted_urls(url):
     with pytest.raises(ValueError): ocr.checked_url(url)
+
+
+@pytest.mark.parametrize('url', [
+    'https://mobiv2.fireant.vn/News/NewsAttachedFile/123',
+    'https://cafefnew.mediacdn.vn/download/011226/vcb-nghi-quyet.pdf',
+    'https://s.cafef.vn/report/2026/bctc.pdf',
+])
+def test_download_accepts_approved_provider_hosts(url):
+    assert ocr.checked_url(url) == url
 
 
 def test_native_pdf_reuses_existing_extractor_without_tesseract(tmp_path, monkeypatch):
@@ -170,3 +181,34 @@ def test_existing_replacements_are_migrated_without_changing_human_rejections(tm
     assert migrated.article(aid)['reviews'][-1]['actor'] == 'system:ocr-status-correction'
     migrated.review(revision, 'REJECTED', 'Người duyệt từ chối nội dung', 'human')
     assert Queue(tmp_path).article(revision)['status'] == 'REJECTED'
+
+
+def test_recheck_approves_quarantined_ocr_revision_with_valid_extracted_text(tmp_path):
+    q = Queue(tmp_path)
+    crawl, _ = q.create_job('CRAWL', 'admin')
+    q.update_job(crawl, 'RUNNING')
+    extracted_text = 'Ngân hàng TMCP Kỹ thương Việt Nam thông báo quyết định sửa đổi nội dung vốn điều lệ. ' * 3
+    payload = {
+        'title': 'TCB: Thông báo quyết định của NHNN về việc sửa đổi vốn điều lệ',
+        'content': 'Xem tệp đính kèm\n\n[report.pdf — trang 1]\n' + extracted_text,
+        'source': 'fireant',
+        'url': 'https://fireant.vn/bai-viet/tcb-thong-bao/999',
+        'published_at': '2026-12-03T16:46:01+07:00',
+        'symbols': ['TCB'],
+        'raw': {'type': 1, 'postID': 999, 'files': [{'fileName': 'report.pdf', 'fileContentUrl': 'https://mobiv2.fireant.vn/file/999'}]},
+        'extraction': {
+            'parent_article_id': 'parent-999',
+            'requires_review': True,
+            'files': [{'name': 'report.pdf', 'pages': [{'page_number': 1, 'text': extracted_text, 'method': 'pdf_text'}]}],
+        },
+    }
+    aid, _ = q.save_article(crawl, payload)
+    q.update_job(crawl, 'COMPLETED')
+    q.review(aid, 'QUARANTINED', 'source-quality-v2: OCR_REVIEW_REQUIRED', 'auto:initial')
+
+    job, _ = q.create_job('RECHECK', 'admin')
+    ocr.recheck_job(q, job)
+    result = q.get_job(job)
+    assert result['status'] == 'COMPLETED'
+    assert result['details']['approved'] == 1
+    assert q.article(aid)['status'] == 'APPROVED'

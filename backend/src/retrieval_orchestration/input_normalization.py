@@ -24,6 +24,7 @@ def company_token_text(text):
         r'\b(?:TP[.\s]*|thành phố\s+|thanh pho\s+|tại\s+|tai\s+|ở\s+|o\s+|'
         r'khu vực\s+|khu vuc\s+|chi nhánh\s+|chi nhanh\s+|văn phòng\s+|van phong\s+|'
         r'(?:hà nội|ha noi|đà nẵng|da nang)\s*(?:,|/|và|va|-)\s*)HCM\b'
+        r'|\bHCM(?=\s*(?:,|/|và|va|-)\s*(?:hà nội|ha noi|đà nẵng|da nang)\b)'
     )
     return re.sub(pattern, lambda match: ' ' * len(match[0]), text, flags=re.IGNORECASE)
 

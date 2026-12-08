@@ -49,7 +49,8 @@ test('actions follow the real state of the corpus', async () => {
   assert.deepEqual(availableActions({ ...base, servable: false }).map(a => a.id), ['archive']);
   assert.deepEqual(availableActions({ ...base, status: 'ARCHIVED', servable: false }).map(a => a.id), ['restore']);
   assert.deepEqual(availableActions(null), []);
-  assert.match(availableActions(base)[0].confirm, /a530bc8a/);
+  assert.doesNotMatch(availableActions(base)[0].confirm, /a530bc8a/);
+  assert.match(availableActions(base)[0].confirm, /phiên dữ liệu đã chọn/);
 });
 
 test('error and success messages are readable', async () => {
@@ -59,6 +60,20 @@ test('error and success messages are readable', async () => {
   assert.equal(actionErrorMessage(undefined, 500), 'Thao tác không thành công.');
   assert.match(actionSuccessMessage('serve', { corpus_version_id: 'abcdefgh-1', warmed: false }), /chậm hơn/);
   assert.doesNotMatch(actionSuccessMessage('serve', { corpus_version_id: 'abcdefgh-1', warmed: true }), /chậm hơn/);
-  assert.match(actionSuccessMessage('archive', { corpus_version_id: 'abcdefgh-1' }), /Đã lưu trữ phiên abcdefgh/);
+  assert.doesNotMatch(actionSuccessMessage('archive', { corpus_version_id: 'abcdefgh-1' }), /abcdefgh/);
+  assert.match(actionSuccessMessage('archive', { corpus_version_id: 'abcdefgh-1' }), /Đã lưu trữ phiên dữ liệu/);
   assert.match(actionSuccessMessage('restore', { corpus_version_id: 'abcdefgh-1' }), /Đã khôi phục/);
+});
+
+test('corpus titles and descriptions replace technical UUID/WBS16 strings with clean Vietnamese', async () => {
+  const { corpusTitle, corpusDescription, embeddingModelLabel } = await import('./corpusView.js');
+  assert.equal(corpusTitle({ version_label: 'keepall-db095753-2bba-4b2f-9', serving: true }), 'Bản gộp kho dữ liệu định kỳ');
+  assert.equal(corpusTitle({ version_label: 'admin-4c0865c4-ed55-4585-9', serving: false }), 'Bản cập nhật tin tức quản trị');
+  assert.equal(corpusTitle({ version_label: 'corpus-v2' }), 'Kho dữ liệu nền tảng (v2)');
+  assert.equal(corpusTitle({ version_label: 'Test V2' }), 'Test V2');
+  assert.doesNotMatch(
+    corpusDescription('WBS16; chunk membership and locator snapshots in manifest JSON; sha256 covers canonical manifest payload.'),
+    /WBS16|sha256|manifest/i
+  );
+  assert.equal(embeddingModelLabel('/models/BAAI/bge-m3'), 'BAAI/bge-m3');
 });

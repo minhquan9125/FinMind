@@ -403,7 +403,7 @@ def analyze_live(text, context=None, *, today=None):
     # Normalized Telex/abbreviations contain the reliable date and action.
     # Raw intent is only a fallback; otherwise partial raw matches discard them.
     market_request = _market_intent(_fold(text), context, today) or raw_market_request
-    norm = _fold(_resolve_relative_periods(text, today))
+    norm = _fold(_resolve_relative_periods(text, today, prior_periods=(context or {}).get('periods')))
     norm = resolve_reply(norm, context)
     quarter_words = {'mot': '1', 'hai': '2', 'ba': '3', 'bon': '4', 'tu': '4'}
     norm = re.sub(r'\bquy\s+(mot|hai|ba|bon|tu)\b',
@@ -454,7 +454,12 @@ def analyze_live(text, context=None, *, today=None):
         scope.pop('_pending_quarter', None)
         scope.pop('_pending_ytd', None)
         return finish('ASK_CLARIFICATION', 'AMBIGUOUS_PERIOD', 'Bạn muốn xem quý nào? Vui lòng nêu một kỳ hợp lệ từ quý 1 đến quý 4.')
-    companies = [s for s in (*TICKERS, 'SSI', 'CTR', 'VNM', 'MSN', 'NLG') if re.search(r'\b'+s.lower()+r'\b', norm)]
+    from .input_normalization import company_token_text
+    company_norm = _fold(_resolve_relative_periods(company_token_text(text), today))
+    company_norm = resolve_reply(company_norm, context)
+    company_norm = re.sub(r'\bquy\s+(mot|hai|ba|bon|tu)\b',
+                          lambda match: 'quy ' + quarter_words[match[1]], company_norm)
+    companies = [s for s in (*TICKERS, 'SSI', 'CTR', 'VNM', 'MSN', 'NLG') if re.search(r'\b'+s.lower()+r'\b', company_norm)]
     reserved = {'BCTC', 'BCTN', 'YTD', 'VND', 'USD', 'EUR', 'UBND', 'CTCP', 'TNHH',
                 'NEWS', 'CASH', 'TOTAL', 'CAFEF', 'LNST', 'LNTT', 'HDQT', 'HDTV', 'BKS', 'BGD', 'BDH'}
     ticker_stop = STOP_WORDS | {'mot', 'cuoi', 'thuan', 'nhat', 'rieng', 'hop', 'ngan', 'dai',
@@ -471,7 +476,7 @@ def analyze_live(text, context=None, *, today=None):
     # or an abbreviation given in brackets after the phrase it abbreviates ("... trên cổ phiếu (EPS)").
     from .hybrid_router.decision_engine import DEFAULT_COMPANIES, NON_COMPANY_CODES
     explicit_tickers={token.upper()for token in re.findall(
-        r'\b(?:gia|co phieu|ma ck|ma|cong ty)\s+([a-z]{3,5})\b',norm)
+        r'\b(?:gia|co phieu|ma ck|ma|cong ty)\s+([a-z]{3,5})\b',company_norm)
         if token.upper()in registered}
     glosses, initialisms = set(), set()
     for before, token in re.findall(r'((?:\S+\s+){1,6})\(\s*([A-Z]{2,6})\s*\)', text):
@@ -480,13 +485,12 @@ def analyze_live(text, context=None, *, today=None):
         # abbreviation of that phrase even when the same letters happen to be a listed symbol.
         if ''.join(word[0] for word in _fold(before).split()[-len(token):]).upper() == token:
             initialisms.add(token)
-    from .input_normalization import company_token_text
     companies += [s for s in re.findall(r'\b[A-Z]{3,5}\b', company_token_text(text))
                   if s not in reserved and s not in companies and (s not in NON_COMPANY_CODES or s in explicit_tickers) and s not in initialisms
                   and (s in registered or not (s in glosses or s.lower() in ticker_stop))]
     # Companies are also named by name ("Vinamilk", "Hòa Phát"); the router's name table is the shared source.
     for alias, symbols in DEFAULT_COMPANIES.items():
-        if (len(alias) > 3 or alias in ('cmc', 'mb')) and re.search(r'\b' + re.escape(alias) + r'\b', norm):
+        if (len(alias) > 3 or alias in ('cmc', 'mb')) and re.search(r'\b' + re.escape(alias) + r'\b', company_norm):
             ticker_stop |= set(alias.split())        # the words of a name are not a second, made-up symbol
             if symbols[0] not in companies:
                 companies.append(symbols[0])
@@ -501,19 +505,19 @@ def analyze_live(text, context=None, *, today=None):
     if (market_request or {}).get('query'):
         company_patterns = (r'\b(?:co phieu|ma ck|ma)\s+([a-z]{3})\b',)
     for pattern in company_patterns:
-        companies += [token.upper() for token in re.findall(pattern, norm)
+        companies += [token.upper() for token in re.findall(pattern, company_norm)
                       if token not in ticker_stop and token.upper() not in reserved]
     if market_request:
         for pattern in (r'\b(?:gia|tin tuc|news)\s+([a-z]{3})\b',
                         r'\b([a-z]{3})\s+(?:gia|hom nay|hien tai|moi nhat)\b'):
-            companies += [token.upper() for token in re.findall(pattern, norm)
+            companies += [token.upper() for token in re.findall(pattern, company_norm)
                           if token not in ticker_stop and token.upper() not in reserved]
     # Some valid exchange tickers are also ordinary Vietnamese words.  In a
     # causal phrase, "sao" belongs to "vì sao", not ticker SAO.
     if re.search(r'\bvi sao\b', norm):
         companies = [company for company in companies if company != 'SAO']
-    if not companies and re.fullmatch(r'(?:con |khong,? la |la )?[a-z]{3}', norm):
-        token = norm.split()[-1]
+    if not companies and re.fullmatch(r'(?:con |khong,? la |la )?[a-z]{3}', company_norm):
+        token = company_norm.split()[-1]
         if token not in ticker_stop | {'sau', 'nam', 'nay', 'cho', 'xem', 'moi'}:
             companies = [token.upper()]
     # Canonicalize after every extraction pass, including lowercase slot replies.
@@ -570,7 +574,7 @@ def analyze_live(text, context=None, *, today=None):
         elif (context or {}).get('publisher'): scope['publisher'] = context['publisher']
         if market_request.get('market_wide'):
             return finish('MARKET_LOOKUP', 'CURRENT_MARKET_DIGEST',
-                          'Dang tra cuu ban tin tong hop va tin noi bat trong ngay.')
+                          'Đang tra cứu bản tin tổng hợp và tin nổi bật trong ngày.')
         if not scope.get('companies'):
             return finish('ASK_CLARIFICATION', 'MISSING_COMPANY', 'Mình tra cứu giá và tin tức của các công ty trong kho dữ liệu. Bạn muốn xem công ty nào?')
         if len(scope['companies']) > (10 if market_request.get('action') in ('DETAIL', 'SUMMARY') and market_request.get('query') else 1):
@@ -699,6 +703,12 @@ def analyze_live(text, context=None, *, today=None):
         scope.pop('_metric_candidates', None)
     elif re.search(r'\b(?:chi tieu|roe|roa|pe|pb)\b', norm) and not (scope.get('metric_code') and _keep_metric(norm)):
         scope.update(source_type='BCTC', metric_code=None, _pending_metric='GENERIC')
+    elif (not found and not profit_requested and scope.get('metric_code')
+          and _is_open_question(norm, scope) and not _keep_metric(norm)
+          and not re.search(r'\b(?:hop nhat|bao cao rieng|rieng le|giu nguyen|cung ky)\b', norm)):
+        scope.pop('metric_code', None)
+        scope.pop('source_type', None)
+        scope.pop('measure_basis', None)
     if scope.get('source_type') != 'NEWS':
         scope.pop('publisher', None)
         scope.pop('_pending_publisher', None)
@@ -1815,12 +1825,12 @@ class LiveResearchService:
         if assessment is not None:
             return await self._answer_conditional_assessment(assessment,today)
         if self.prices is not None:
-            priced=await self.prices.answer(interpreted,today)
+            priced=await self.prices.answer(interpreted,today,context=context)
             if priced is not None:
                 if priced.get('answering'):priced['answering']['budget']=self.budget.snapshot()
                 return priced
         # A supplied article URL identifies its own issuer, even without a ticker.
-        if self.admin_news is not None and re.search(r'https?://(?:www\.)?fireant\.vn/bai-viet/',interpreted):
+        if self.admin_news is not None and re.search(r'https?://(?:www\.)?(?:fireant\.vn/bai-viet/|cafef\.vn/[^\s<>"\']+\.chn)',interpreted):
             indexed = await self.admin_news.answer(interpreted,session_id,provider=self.provider,
                 limits=self.limits,budget=self.budget)
             if indexed is not None:return indexed
@@ -1862,7 +1872,7 @@ class LiveResearchService:
                         intent=dict(label=early['intent_label'], decision='REFUSE', source='RULES', applied=True))
         if self.prices is not None:
             # Historical price questions are arithmetic on stored bars, not reading: answer them exactly.
-            priced = await self.prices.answer(interpreted, today)
+            priced = await self.prices.answer(interpreted, today, context=context)
             if priced is not None:
                 if priced.get('answering'):
                     priced['answering']['budget'] = self.budget.snapshot()
@@ -2336,7 +2346,7 @@ class LiveResearchService:
             result['scope']=selected_article_scope(result['scope'],pack)
             return await complete_retrieval(question,result,provider=self.provider,limits=self.limits,budget=self.budget)
         citations=[{**{key:copy.deepcopy(item[key]) for key in ('evidence_id','source_id','chunk_id',
-            'source_sha256','content_sha256','source_verified','source_type','title','locator')},'citation_number':number}
+            'source_sha256','content_sha256','source_verified','source_type','title','locator','source_url') if key in item},'citation_number':number}
             for number,item in enumerate(pack['items'],1)]
         result['answering']=dict(status='DRAFT_READY',reason_code='STORED_NEWS_LIST',
             draft=render_stored_news(pack['items']),claims=[],citations=citations,

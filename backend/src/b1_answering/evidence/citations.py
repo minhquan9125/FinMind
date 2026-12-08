@@ -128,7 +128,7 @@ def validate_draft(payload: dict, evidence: dict[str, dict]) -> dict:
                     "chunk_id": ev["chunk_id"],
                     "source_sha256": ev["source_sha256"],
                     "locator": deepcopy(ev["locator"]),
-                    **{key: deepcopy(ev[key]) for key in ('content_sha256', 'source_verified', 'title', 'source_type') if key in ev},
+                    **{key: deepcopy(ev[key]) for key in ('content_sha256', 'source_verified', 'title', 'source_type', 'source_url') if key in ev},
                 })
         validated_claims.append({"text": txt, "evidence_ids": list(eids)})
         cit_tags = "".join(f"[{eid}]" for eid in eids)

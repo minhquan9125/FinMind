@@ -322,6 +322,95 @@ def test_forgot_and_reset_password_flow(monkeypatch, has_existing_password):
     assert replay.status_code == 400
 
 
+def test_forgot_password_returns_generic_202_for_unregistered_email(monkeypatch):
+    async def fake_find_none(pool, requested_email):
+        return None
+
+    monkeypatch.setattr("src.auth.repository.find_user_by_email", fake_find_none)
+    res = client.post("/api/v1/auth/password/forgot", json={"email": "notfound@finmind.vn"})
+    assert res.status_code == 202
+    assert res.json() == {
+        "success": True,
+        "message": "Nếu email đã đăng ký, bạn sẽ nhận được liên kết đặt lại mật khẩu.",
+    }
+
+
+def test_forgot_password_otp_code_and_html_button_flow(monkeypatch):
+    from src.auth import revocation
+    from src.auth.rate_limiter import auth_endpoint_limiter
+
+    revocation.reset()
+    auth_endpoint_limiter.reset()
+    user_id = uuid4()
+    email = "otp.user@finmind.vn"
+    account = {"password_hash": hash_password("OldPass!2026")}
+    captured = []
+
+    async def fake_find_by_email(pool, requested_email):
+        return {
+            "user_id": user_id,
+            "email": email,
+            "password_hash": account["password_hash"],
+            "is_active": True,
+        }
+
+    async def fake_find_by_id(pool, requested_id):
+        return {"user_id": user_id, "password_hash": account["password_hash"], "is_active": True}
+
+    async def fake_replace(pool, requested_id, current_hash, new_hash):
+        if account["password_hash"] != current_hash:
+            return False
+        account["password_hash"] = new_hash
+        return True
+
+    monkeypatch.setattr("src.auth.repository.find_user_by_email", fake_find_by_email)
+    monkeypatch.setattr("src.auth.repository.find_user_by_id", fake_find_by_id)
+    monkeypatch.setattr("src.auth.repository.replace_password_if_current", fake_replace)
+    monkeypatch.setattr(
+        "src.api.routers.auth.send_reset_email",
+        lambda to_email, reset_url, otp_code=None: captured.append((to_email, reset_url, otp_code)),
+    )
+
+    forgot = client.post(
+        "/api/v1/auth/password/forgot",
+        json={"email": email},
+        headers={"Origin": "http://160.250.181.10:5173", "Host": "160.250.181.10:5173"},
+    )
+    assert forgot.status_code == 202
+    to_addr, reset_url, otp_code = captured[0]
+    assert to_addr == email
+    assert reset_url.startswith("http://160.250.181.10:5173/reset-password")
+    assert otp_code is not None and len(otp_code) == 6 and otp_code.isdigit()
+
+    # Wrong OTP fails
+    bad = client.post(
+        "/api/v1/auth/password/verify-otp",
+        json={"email": email, "otp_code": "000000" if otp_code != "000000" else "999999"},
+    )
+    assert bad.status_code == 400
+
+    # Correct 6-digit OTP succeeds once and returns recovery_token
+    ok = client.post("/api/v1/auth/password/verify-otp", json={"email": email, "otp_code": otp_code})
+    assert ok.status_code == 200
+    recovery_token = ok.json()["data"]["recovery_token"]
+
+    # Replaying the same OTP fails
+    replay_otp = client.post("/api/v1/auth/password/verify-otp", json={"email": email, "otp_code": otp_code})
+    assert replay_otp.status_code == 400
+
+    # Resetting password with the verified recovery_token succeeds
+    reset = client.post(
+        "/api/v1/auth/password/reset",
+        json={
+            "recovery_code": recovery_token,
+            "new_password": "BrandNew!2026",
+            "confirm_password": "BrandNew!2026",
+        },
+    )
+    assert reset.status_code == 204
+    assert verify_password("BrandNew!2026", account["password_hash"])
+
+
 def test_reset_password_rejects_invalid_token():
     response = client.post(
         "/api/v1/auth/password/reset",

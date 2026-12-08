@@ -26,12 +26,17 @@ def published_admin_news(root, limit, symbol=None):
         payload=json.loads(row['payload']);url=payload.get('url') or ''
         try:parsed=urlsplit(url)
         except ValueError:continue
-        if (payload.get('source')!='fireant' or parsed.scheme!='https'
-                or parsed.hostname not in ('fireant.vn','www.fireant.vn')
+        src = str(payload.get('source') or '').strip().lower()
+        host = (parsed.hostname or '').lower()
+        valid_host = (
+            (src == 'fireant' and host in ('fireant.vn', 'www.fireant.vn'))
+            or (src == 'cafef' and host in ('cafef.vn', 'www.cafef.vn'))
+        )
+        if (not valid_host or parsed.scheme!='https'
                 or parsed.username or parsed.password or not payload.get('title') or url in seen):continue
         seen.add(url)
         articles.append({'id':row['id'],'title':payload['title'],'url':url,
-            'published_at':payload.get('published_at'),'source':'fireant',
+            'published_at':payload.get('published_at'),'source':src,
             'description':payload.get('description') or (payload.get('content') or '')[:240],
             'origin':'admin_indexed'})
         if len(articles)>=limit:break

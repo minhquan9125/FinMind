@@ -87,13 +87,14 @@ def get_store() -> PostgresSessionStore:
         budget_gate = CachedBudgetGate(settings.admin_ingestion_directory)
         fallback_source = CachedKeys([], KeyStore(settings.admin_ingestion_directory,
                                       settings.gemini_keys_secret.get_secret_value(), provider='openai'))
-        fallback = OpenAIProvider(limits, key_source=fallback_source, model=settings.openai_model)
-        provider = FailoverProvider(
-            provider,
-            fallback,
-            primary_timeout=settings.gemini_failover_timeout_seconds,
-            fallback_allowed=lambda: budget_gate.can_use_paid_model(settings.openai_model),
-        )
+        if provider is not None or fallback_source()[0]:
+            fallback = OpenAIProvider(limits, key_source=fallback_source, model=settings.openai_model)
+            provider = FailoverProvider(
+                provider,
+                fallback,
+                primary_timeout=settings.gemini_failover_timeout_seconds,
+                fallback_allowed=lambda: budget_gate.can_use_paid_model(settings.openai_model),
+            )
         retriever = DenseEvidenceRetriever(get_pool(), get_embedding_service(),
                                    corpus_version_id=settings.research_corpus_version_id,
                                    model_ref=settings.embedding_model_ref,
@@ -113,13 +114,14 @@ def get_store() -> PostgresSessionStore:
             daily_budget_gate=budget_gate,
             retrieval_timeout=settings.research_retrieval_timeout_seconds,
             market=MarketResearch(FileMarketDataRepository(), services=lambda: (_market_services[0], None),
-                                  trend_reader=lambda symbol: get_price_trend(get_pool(), symbol),
+                                  trend_reader=lambda symbol, as_of=None: get_price_trend(get_pool(), symbol, as_of, supplement=True),
                                   health_reader=lambda symbol: get_financial_health(get_pool(), symbol),
                                   screening_health_reader=lambda symbols: get_screening_health(get_pool(), symbols),
-                                  yoy_reader=lambda symbol, metrics: get_yoy_comparison(get_pool(), symbol, metrics)),
+                                  yoy_reader=lambda symbol, metrics: get_yoy_comparison(get_pool(), symbol, metrics),
+                                  supplement_entrade=True),
             admin_news=AdminNewsChat(get_pool(), get_embedding_service(), settings, retriever=retriever),
             hybrid_router=routed,
-            prices=PriceAnalytics(PriceStore(get_pool())),
+            prices=PriceAnalytics(PriceStore(get_pool(), supplement_recent=True)),
             intraday_reader=get_entrade_intraday_quote,
             intent_classifier=_intent_classifier(get_embedding_service()) if settings.intent_router_v2 else None,
             route_runner=run_routed_chat_answer,
@@ -285,22 +287,27 @@ async def export_session(session_id: str, format: Literal['pdf', 'xlsx', 'txt', 
     from ...retrieval_orchestration.chat_export import VIETNAM, build_export, render_txt
     try:
         doc = await store.export_doc(owner, session_id)
+        data = build_export(doc)
+        name = f"finmind-chat-{datetime.now(VIETNAM):%Y%m%d-%H%M}.{format}"
+        if format in ('pdf', 'xlsx'):
+            from ...retrieval_orchestration.chat_export_files import render_pdf, render_xlsx
+            renderer, media = ((render_pdf, 'application/pdf') if format == 'pdf' else
+                               (render_xlsx, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'))
+            try:
+                body = await run_in_threadpool(renderer, data)
+            except FileNotFoundError as exc:
+                raise HTTPException(status_code=503, detail='Máy chủ chưa sẵn sàng xuất file. Vui lòng thử lại.') from exc
+        elif format == 'json':
+            body, media = json.dumps(data, ensure_ascii=False, indent=2).encode('utf-8'), 'application/json; charset=utf-8'
+        else:
+            body, media = render_txt(data).encode('utf-8'), 'text/plain; charset=utf-8'
+    except HTTPException:
+        raise
     except ChatError as exc:
         raise HTTPException(status_code=exc.status, detail=exc.message)
-    data = build_export(doc)
-    name = f"finmind-chat-{datetime.now(VIETNAM):%Y%m%d-%H%M}.{format}"
-    if format in ('pdf', 'xlsx'):
-        from ...retrieval_orchestration.chat_export_files import render_pdf, render_xlsx
-        renderer, media = ((render_pdf, 'application/pdf') if format == 'pdf' else
-                           (render_xlsx, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'))
-        try:
-            body = await run_in_threadpool(renderer, data)
-        except FileNotFoundError as exc:
-            raise HTTPException(status_code=503, detail='Máy chủ chưa sẵn sàng xuất file. Vui lòng thử lại.') from exc
-    elif format == 'json':
-        body, media = json.dumps(data, ensure_ascii=False, indent=2).encode('utf-8'), 'application/json; charset=utf-8'
-    else:
-        body, media = render_txt(data).encode('utf-8'), 'text/plain; charset=utf-8'
+    except Exception as exc:
+        _log_failure('export', exc)
+        raise HTTPException(status_code=503, detail='Lỗi hệ thống khi xuất hội thoại. Vui lòng thử lại.') from None
     return Response(body, media_type=media, headers={
         'Content-Disposition': f'attachment; filename="{name}"', 'Cache-Control': 'private, no-store',
     })

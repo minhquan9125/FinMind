@@ -1,4 +1,5 @@
-import { compactLabel, relationLabel, relationNames } from './graphPresentation.js';
+import { compactLabel, isEventRelation, isPersonnelRelation, relationLabel, relationNames, relationTag, showsEntitySubtitle } from './graphPresentation.js';
+import { graphImages } from './graphImages.js';
 
 export const nodeKey = id => `node:${id}`;
 export const edgeKey = id => `edge:${id}`;
@@ -18,48 +19,72 @@ function badge(node, root) {
 // Renderer IDs are namespaced: some API datasets use the same ID for a node and an edge.
 // originalId always points back to the unchanged API entity or source-bound relation.
 export function graphElements(nodes, edges, rootId) {
-  const ids = new Set(nodes.map(node => node.id));
+  const entities = new Map(nodes.map(node => [node.id,node]));
+  const images = graphImages(nodes, edges);
+  const attached = new Map();
+  const inlineEdges = new Set();
+  for (const edge of edges) {
+    if (edge.ui || edge.contextOnly || !entities.has(edge.source) || !entities.has(edge.target)) continue;
+    const leaf = edge.source === rootId ? edge.target : edge.target === rootId ? edge.source : null;
+    if (!leaf || attached.has(leaf) || !showsEntitySubtitle(entities.get(leaf),edge)) continue;
+    attached.set(leaf, relationTag(edge));
+    inlineEdges.add(edge.id);
+  }
   return [
     ...nodes.map(node => ({ group:'nodes', data:{
       id:nodeKey(node.id), originalId:node.id, kind:node.type,
-      label:compactLabel(node.label || node.ticker || node.id, 23, 2),
-      fullLabel:node.label || node.id, badge:badge(node, node.id === rootId),
-    }, classes:node.id === rootId ? 'root' : '' })),
-    ...edges.filter(edge => ids.has(edge.source) && ids.has(edge.target)).map(edge => ({ group:'edges', data:{
+      label:[compactLabel(node.label || node.ticker || node.id, 23, 2), attached.get(node.id)].filter(Boolean).join('\n'),
+      fullLabel:node.label || node.id, badge:images.get(node.id) || badge(node, node.id === rootId),
+    }, classes:[node.id === rootId ? 'root' : '', images.has(node.id) ? 'verified-image' : ''].join(' ') })),
+    ...edges.filter(edge => entities.has(edge.source) && entities.has(edge.target)).map(edge => ({ group:'edges', data:{
       id:edgeKey(edge.id), originalId:edge.id, source:nodeKey(edge.source), target:nodeKey(edge.target),
-      caption:relationLabel(edge), shortCaption:relationNames[edge.type] || (edge.ui ? 'Mở nguồn' : edge.type),
-    }, classes:[edge.type === 'COOPERATES_WITH' ? 'collaboration' : '', edge.ui || edge.contextOnly ? 'context' : ''].join(' ') })),
+      caption:relationLabel(edge), shortCaption:edge.ui ? 'Mở nguồn' : relationNames[edge.type] || edge.type,
+    }, classes:[
+      edge.type === 'COOPERATES_WITH' ? 'collaboration' : '',
+      edge.ui || edge.contextOnly ? 'context' : '',
+      isEventRelation(edge) ? 'event-relation' : isPersonnelRelation(edge) ? 'personnel' : '',
+      !edge.ui && !edge.contextOnly && !inlineEdges.has(edge.id) ? 'edge-label' : '',
+    ].join(' ') })),
   ];
 }
 
 export const graphStyles = [
   { selector:'node', style:{
-    width:58, height:58, shape:'ellipse', 'background-color':'#f1f6fc',
-    'border-width':1.5, 'border-color':'#afc4dd',
+    width:60, height:60, shape:'ellipse', 'background-color':'#e8f7f6',
+    'border-width':1.8, 'border-color':'#7fb8b7',
     'background-image':'data(badge)', 'background-width':'100%', 'background-height':'100%',
     label:'data(label)', color:'#29435f', 'font-family':'Inter, Segoe UI, sans-serif',
-    'font-size':14, 'font-weight':500, 'text-wrap':'wrap', 'text-max-width':165,
-    'text-valign':'bottom', 'text-margin-y':11, 'text-background-color':'#ffffff',
-    'text-background-opacity':.94, 'text-background-padding':3, 'text-background-shape':'roundrectangle',
+    'font-size':15, 'font-weight':600, 'text-wrap':'wrap', 'text-max-width':173,
+    'text-valign':'bottom', 'text-margin-y':9, 'text-background-color':'#ffffff',
+    'text-background-opacity':1, 'text-background-padding':5, 'text-background-shape':'roundrectangle',
+    'text-border-color':'#dde7f1', 'text-border-width':1, 'text-border-opacity':1,
     'overlay-opacity':0,
   }},
   { selector:'node[kind = "Company"]', style:{shape:'roundrectangle', 'background-color':'#edf4ff', 'border-color':'#a2c1ec'} },
   { selector:'node[kind = "Event"]', style:{shape:'diamond', 'background-color':'#f5f0fb', 'border-color':'#c4b2dc'} },
   { selector:'node.root', style:{width:82, height:82, shape:'roundrectangle', 'background-color':'#2166d8', 'border-color':'#2166d8', 'border-width':0, 'font-size':16, 'font-weight':700, color:'#194b86'} },
+  { selector:'node.verified-image[kind = "Company"]', style:{
+    'background-color':'#ffffff', 'background-width':'86%', 'background-height':'77%', 'background-fit':'contain',
+  } },
+  { selector:'node.root.verified-image', style:{'border-width':2.6,'border-color':'#3a7cce'} },
   { selector:'edge', style:{
-    width:1.5, 'line-color':'#bbcce0', 'target-arrow-color':'#a3bad4', 'target-arrow-shape':'triangle',
-    'arrow-scale':.75, 'curve-style':'bezier', 'control-point-step-size':48,
+    width:1.9, 'line-color':'#729bc9', 'target-arrow-color':'#547eb0', 'target-arrow-shape':'triangle',
+    'arrow-scale':.95, 'curve-style':'bezier', 'control-point-step-size':48,
     'line-opacity':.85, 'overlay-opacity':0, 'font-family':'Inter, Segoe UI, sans-serif',
     'font-size':11, color:'#47698e', 'text-wrap':'wrap', 'text-max-width':190,
     'text-background-color':'#ffffff', 'text-background-opacity':1, 'text-background-padding':5,
     'text-background-shape':'roundrectangle', 'text-rotation':'none', 'text-margin-y':-12,
   }},
-  { selector:'edge.collaboration', style:{'target-arrow-shape':'none'} },
+  { selector:'edge.event-relation', style:{'line-color':'#9877b6','target-arrow-color':'#76549a',color:'#633988'} },
+  { selector:'edge.personnel', style:{'line-color':'#68a49f', 'target-arrow-color':'#377f7a'} },
+  { selector:'edge.collaboration', style:{'line-color':'#429c95', 'target-arrow-shape':'none'} },
   { selector:'edge.context', style:{'line-style':'dashed', 'line-color':'#c4d0df', 'target-arrow-shape':'none'} },
   { selector:'.muted', style:{opacity:.18} },
   { selector:'node.active, node.hovered', style:{'border-width':3, 'border-color':'#2166d8', 'background-color':'#e6efff', 'z-index':10} },
   { selector:'node.root.active, node.root.hovered', style:{'background-color':'#174fae', 'border-color':'#97b9ee'} },
   { selector:'edge.active, edge.hovered', style:{width:2.5, 'line-color':'#367bd6', 'target-arrow-color':'#367bd6', 'z-index':9} },
-  { selector:'edge.active', style:{label:'data(shortCaption)'} },
+  { selector:'edge.edge-label', style:{label:'data(shortCaption)'} },
+  { selector:'edge.active', style:{label:'data(caption)'} },
+  { selector:'node.root.verified-image.active, node.root.verified-image.hovered', style:{'background-color':'#ffffff','border-color':'#1565ca'} },
   { selector:'edge.hovered', style:{label:''} },
 ];

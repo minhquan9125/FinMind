@@ -130,6 +130,10 @@ def merge_compound(parts_results: list[tuple[str, dict]], render, budget_snapsho
     rendered_sections: list[str] = []
     citations: list[dict] = []
     compound_parts: list[dict] = []
+    evidence_packs: list[dict] = []
+    merged_items: list[dict] = []
+    seen_evidence_ids: set[str] = set()
+    merged_claims: list[dict] = []
     any_gemini = False
 
     for index, (sub_q, res) in enumerate(parts_results, 1):
@@ -137,6 +141,18 @@ def merge_compound(parts_results: list[tuple[str, dict]], render, budget_snapsho
         answering = res.get('answering') or {}
         if ((answering.get('manifest') or {}).get('components') or {}).get('gemini'):
             any_gemini = True
+        for pack in (res.get('evidence_packs') or ([res['evidence_pack']] if isinstance(res.get('evidence_pack'), dict) else [])):
+            if isinstance(pack, dict) and pack.get('items'):
+                pack_copy = copy.deepcopy(pack)
+                evidence_packs.append(pack_copy)
+                for item in pack_copy.get('items') or []:
+                    eid = item.get('evidence_id')
+                    if eid and eid not in seen_evidence_ids:
+                        seen_evidence_ids.add(eid)
+                        merged_items.append(item)
+        for claim in answering.get('claims') or []:
+            if isinstance(claim, dict):
+                merged_claims.append(copy.deepcopy(claim))
         part_cites = copy.deepcopy(answering.get('citations') or [])
         offset = len(citations)
         num_cites = len(part_cites)
@@ -167,7 +183,7 @@ def merge_compound(parts_results: list[tuple[str, dict]], render, budget_snapsho
         reason_code='COMPOUND_ANSWER',
         message=draft,
         scope=last_scope,
-        evidence_pack=None,
+        evidence_pack={'schema_version': '1.3', 'items': merged_items, 'evidence_packs': evidence_packs} if merged_items else None,
         errors=[],
         presentation={'sources': 'USED_LINKS' if citations else 'HIDDEN'},
         compound_parts=compound_parts,
@@ -176,7 +192,7 @@ def merge_compound(parts_results: list[tuple[str, dict]], render, budget_snapsho
             'reason_code': 'COMPOUND_ANSWER',
             'message': 'Trả lời lần lượt từng ý trong câu hỏi.',
             'draft': draft,
-            'claims': [],
+            'claims': merged_claims,
             'citations': citations,
             'cautions': [],
             'presentation': None,

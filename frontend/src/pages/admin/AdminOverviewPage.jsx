@@ -18,13 +18,19 @@ function Verdict({ value }) {
   return <span className={`font-semibold ${TEXT_TONE[value.tone] || "text-slate-600"}`}>{value.label}</span>;
 }
 
+const isTechnicalId = (v) => typeof v === "string" && (
+  /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?:->[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})?$/i.test(v.trim())
+  || /^[0-9a-f]{16,64}$/i.test(v.trim())
+  || /^(?:keepall|admin)-[0-9a-f-]+$/i.test(v.trim())
+);
+
 const traceColumns = [
   { key: "time", label: "Thời gian", render: (r) => <span className="tabular-nums text-slate-500">{r.time}</span> },
   {
     key: "id",
-    label: "Trace ID",
+    label: "Chi tiết",
     render: (r) => (
-      <Link to={`${ADMIN_LINKS.traces}/${r.id}`} title={r.id} className="block w-24 truncate text-xs font-medium text-blue-600 hover:underline">{r.id}</Link>
+      <Link to={`${ADMIN_LINKS.traces}/${r.id}`} className="whitespace-nowrap text-xs font-medium text-blue-600 hover:underline">Xem chi tiết →</Link>
     ),
   },
   { key: "company", label: "Doanh nghiệp", render: (r) => <span className="rounded border border-slate-200 bg-slate-100 px-2 py-0.5 font-semibold text-slate-800">{r.company}</span> },
@@ -75,7 +81,7 @@ function ActivityCard({ items, date, available }) {
             <Link to={ADMIN_LINKS.audit} className="-mx-2 block rounded px-2 py-2.5 hover:bg-slate-50">
               <span className="block text-xs tabular-nums text-slate-400">{a.time}</span>
               <span className="mt-1 block break-words text-sm text-slate-700">{a.text}</span>
-              <span className="mt-1 block break-all text-xs text-slate-400">{a.resource}</span>
+              {a.resource && !isTechnicalId(a.resource) && <span className="mt-1 block break-all text-xs text-slate-400">{a.resource}</span>}
             </Link>
           </li>
         ))}
@@ -164,18 +170,17 @@ function DataOperations({ data }) {
         <Link to={ADMIN_LINKS.ingestion} className="mt-4 inline-block text-sm text-blue-600">Mở thu thập & duyệt →</Link>
       </Card>
       <Card title="Kho dữ liệu AI đang dùng">
-        <p className="break-all text-sm">Phiên: {data.corpus_id || "Chưa cấu hình"}</p>
-        {data.storage.status === "available" ? <p className="mt-3 text-sm">{data.storage.documents.toLocaleString("vi-VN")} tài liệu · {data.storage.chunks.toLocaleString("vi-VN")} chunk · {data.storage.index_status}</p>
+        <p className="text-sm font-medium text-emerald-700">{data.corpus_id ? "Đang phục vụ Chat" : "Chưa cấu hình"}</p>
+        {data.storage.status === "available" ? <p className="mt-3 text-sm">{data.storage.documents.toLocaleString("vi-VN")} tài liệu · {data.storage.chunks.toLocaleString("vi-VN")} chunk · {STATE_LABELS[data.storage.index_status] || data.storage.index_status}</p>
           : <p className="mt-3 text-sm text-amber-700">Chưa đọc được phiên dữ liệu. Kiểm tra kết nối DB và cấu hình.</p>}
         <p className="mt-3 text-xs text-slate-500">Số liệu kho chung từ PostgreSQL; số bài và lịch sử duyệt từ hàng đợi trong hệ thống.</p>
       </Card>
     </section>
     <Card title="Các lần xử lý gần đây">
-      <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="border-b"><th className="p-3">Thời gian</th><th>Loại</th><th>Trạng thái</th><th>Mã lần chạy</th></tr></thead>
+      <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="border-b"><th className="p-3">Thời gian</th><th>Loại</th><th className="p-3">Trạng thái</th></tr></thead>
         <tbody>{data.recent_jobs.map(job => <tr key={job.id} className="border-b"><td className="p-3 whitespace-nowrap">{localTime(job.created_at)}</td>
           <td>{({ CRAWL: "Cào dữ liệu", INDEX: "Tạo chunk & lưu", SHARED: "Nạp vào kho chung", OCR: "Đọc PDF/OCR", RECHECK: "Kiểm tra lại & OCR" })[job.kind] || job.kind}</td>
-          <td><StatusBadge tone={job.status === "FAILED" ? "error" : job.status === "ACTIVE" ? "success" : "neutral"}>{STATE_LABELS[job.status] || job.status}</StatusBadge></td>
-          <td className="break-all text-xs">{job.id}</td></tr>)}</tbody></table></div>
+          <td className="p-3"><StatusBadge tone={job.status === "FAILED" ? "error" : job.status === "ACTIVE" ? "success" : "neutral"}>{STATE_LABELS[job.status] || job.status}</StatusBadge></td></tr>)}</tbody></table></div>
       {!data.recent_jobs.length && <p className="py-4 text-sm text-slate-500">Chưa có lần xử lý nào.</p>}
       <Link to={ADMIN_LINKS.ingestion} className="mt-4 inline-block text-sm text-blue-600">Xem tiến độ và xử lý lỗi →</Link>
     </Card>

@@ -14,6 +14,7 @@ import { canExpand, evidenceLink, getVisibleGraph, expandForRelation, toggleExpa
 import { graphNodeType, nodeTypes } from "./graphTypes.js";
 import { defaultVersion, displayDate, entityNames, relationNames, relationLabel } from './graphPresentation.js';
 import { TOPICS, sourceShortcuts, projectCompanies, discoverCompanies, matchingCompanies, preferredCandidate, sourceLabel, matchingEdges, topicGraph, relationSentence } from './graphDiscovery.js';
+import { graphCompanyLogo } from './graphImages.js';
 import './graphUsability.css';
 
 const unknown = "Chưa có thông tin";
@@ -195,6 +196,7 @@ export default function GraphPage() {
   const filteredCompanies = catalogQuery && companyInput.trim()===catalogQuery ? companies : matchingCompanies(companies,companyInput);
   const pendingCompany = companies.find(c=>c.key===pendingCompanyKey);
   const root = graph?.nodes.find(n=>n.id===rootId);
+  const rootLogo = root?.type === 'Company' ? graphCompanyLogo(root) : null;
   const selectedCompany = companies.find(c=>c.candidates.some(x=>x.node.id===rootId && x.version.graph_version_id===version)) || companies.find(c=>c.ticker===companySearch);
   const showBranches = selectedCompany && root?.type === "Company" && topic === "all" && !relationId;
   const selectedRelations = listedEdges.filter(edge => edge.source === activeNodeId || edge.target === activeNodeId);
@@ -237,8 +239,9 @@ export default function GraphPage() {
         {versions.loading || catalog.loading ? <p role="status">Đang tìm các doanh nghiệp có quan hệ đã công bố…</p> : versions.error || catalog.error ? <ErrorState message={(versions.error || catalog.error).message} onRetry={refresh}/> : <>
           <p className="gg-scope-note">Chọn doanh nghiệp để khám phá các quan hệ và nguồn bằng chứng.</p><div className="gg-company-grid gg-entity-grid">{filteredCompanies.map(company=>{
             const name = companyDisplayName(company), selected = selectedCompany?.key===company.key;
+            const logo = graphCompanyLogo(company);
             return <button key={company.key} type="button" aria-label={`${company.ticker || company.label} · ${name}`} aria-pressed={selected} onClick={()=>chooseCompany(company)}>
-              <span className="gg-company-icon" aria-hidden="true"><Building2 size={20}/></span>
+              <span className="gg-company-icon" aria-hidden="true">{logo ? <img className="gg-company-logo" src={logo} alt="" /> : <Building2 size={20}/>}</span>
               <span className="gg-company-copy"><strong>{company.ticker || company.label}</strong><span className="gg-company-name" title={name}>{name}</span></span>
               {selected && <Check className="gg-company-check" size={15} aria-hidden="true"/>}
             </button>;
@@ -262,7 +265,7 @@ export default function GraphPage() {
       {graphRequest.error && graph && <p role="alert" className="gg-warning">Chưa cập nhật được dữ liệu: {graphRequest.error.message} Sơ đồ đã tải vẫn được giữ nguyên. <button type="button" onClick={()=>setRetry(n=>n+1)}>Thử cập nhật lại</button></p>}
       {notice && <p role="alert" className="gg-warning">{notice}</p>}
       {!validQuery ? <ErrorState message="Bộ lọc trong liên kết không hợp lệ. Hãy chỉnh trong phần nâng cao: 1–2 cấp kết nối, giới hạn 1–100 và khoảng ngày hợp lệ."/> : graphRequest.loading ? <Skeleton rows={5}/> : graphRequest.error && !graph ? <ErrorState message={graphRequest.error.message} onRetry={()=>setRetry(n=>n+1)}/> : !graph ? <section className="fm-card gg-start"><h2>Chọn một doanh nghiệp để xem liên hệ</h2><p>Khám phá các quan hệ được ghi nhận trong tài liệu và mở nguồn để đối chiếu.</p></section> : <section className="fm-card gg-results" aria-labelledby="gg-result-title">
-        <header className="gg-result-header"><div className="gg-company-heading"><span className="gg-company-symbol">{selectedCompany?.ticker || <Building2 size={25} aria-hidden="true"/>}</span><div><h2 id="gg-result-title">{selectedCompany?.ticker || root?.label}</h2><p>{root?.label && root.label!==selectedCompany?.ticker ? root.label : 'Mạng lưới quan hệ doanh nghiệp'}</p></div></div><div className="gg-view-switch" role="group" aria-label="Cách xem kết quả"><Button variant="secondary" aria-pressed={view==='map'} onClick={()=>selectView('map')}><Network size={15} aria-hidden="true"/>Sơ đồ</Button><Button variant="secondary" aria-pressed={view==='list'} onClick={()=>selectView('list')}><List size={15} aria-hidden="true"/>Danh sách</Button></div></header>
+        <header className="gg-result-header"><div className="gg-company-heading"><span className="gg-company-symbol">{rootLogo ? <img className="gg-company-logo" src={rootLogo} alt="" /> : selectedCompany?.ticker || <Building2 size={25} aria-hidden="true"/>}</span><div><h2 id="gg-result-title">{selectedCompany?.ticker || root?.label}</h2><p>{root?.label && root.label!==selectedCompany?.ticker ? root.label : 'Mạng lưới quan hệ doanh nghiệp'}</p></div></div><div className="gg-view-switch" role="group" aria-label="Cách xem kết quả"><Button variant="secondary" aria-pressed={view==='map'} onClick={()=>selectView('map')}><Network size={15} aria-hidden="true"/>Sơ đồ</Button><Button variant="secondary" aria-pressed={view==='list'} onClick={()=>selectView('list')}><List size={15} aria-hidden="true"/>Danh sách</Button></div></header>
         {!selectedCompany && <p role="status" className="gg-warning">Bạn đang xem một đối tượng liên quan qua liên kết cũ, không phải một trong 10 doanh nghiệp chính. Chọn mã doanh nghiệp ở phía trên để xem dữ liệu của công ty mẹ.</p>}
         {(view==='list' || !showBranches) && <details className="gg-topic-options"><summary>Lọc theo nhóm nội dung (tùy chọn)</summary><nav className="gg-topics" aria-label="Nhóm nội dung">{TOPICS.map(t=><button type="button" key={t.id} aria-pressed={topic===t.id} onClick={()=>chooseTopic(t.id)}>{t.label}<span>{matchingEdges(graph,t.id).length}</span></button>)}</nav>
         <p className="gg-scope-note">Các số trên là số quan hệ trong phạm vi đã tải; một quan hệ có thể thuộc nhiều nhóm. Không khẳng định đây là danh sách đầy đủ hoặc tình trạng hiện tại.</p></details>}
@@ -282,7 +285,7 @@ export default function GraphPage() {
               frameVersion={frameVersion} onClearSelection={()=>setSelectedNodeId(null)}/>
             <div className="gg-map-footer">
               <GraphLegend />
-              <p className="gg-map-instruction">{focusedNodeId ? "Bấm lại trong khung để hiện đủ." : "Bấm thực thể để xem liên hệ. Bấm đường nối để đọc bằng chứng."}</p>
+              <p className="gg-map-instruction">{focusedNodeId ? "Bấm lại trong khung để hiện đủ." : "Bấm tên để xem liên hệ. Bấm đường nối để mở bằng chứng."}</p>
             </div>
             {!focusedNodeId && <Button variant="ghost" onClick={()=>{setSelectedNodeId(null);setExpandedNodes([rootId]);setViewReset(n=>n+1);}}>Đặt lại bố cục</Button>}
           </div>

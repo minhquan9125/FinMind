@@ -261,10 +261,26 @@ def test_tc_s6_091_096_097_and_tc_s3_011_preserved():
     assert advice["reason_code"] == "UNSUPPORTED_ADVICE"
     assert advice.get("evidence_pack") is None
 
-    # TC_S6_096: "tại HCM" does not inject bogus HCM ticker alongside VCB
-    loc = analyze_live("Vietcombank có bao nhiêu máy ATM tại HCM?", today=date(2026, 11, 20))
-    assert loc["scope"]["companies"] == ["VCB"]
-    assert ScopeResolver().resolve("Vietcombank có bao nhiêu máy ATM tại HCM?").scope.companies == ["VCB"]
+    # TC_S6_096: "tại HCM", "ATM", "SME", "lên", "như" never inject bogus tickers alongside VCB
+    class EmptyContentRetriever:
+        async def retrieve(self, _q, scope):
+            assert scope["companies"] == ["VCB"]
+            return {"query_id": "q-vcb", "items": []}
+
+    vcb_service = LiveResearchService(EmptyContentRetriever())
+    for vcb_q in (
+        "Chi nhánh Vietcombank tại HCM năm 2024",
+        "Vietcombank có bao nhiêu máy ATM tại HCM?",
+        "Vietcombank có bao nhiêu máy ATM?",
+        "Dư nợ SME của Vietcombank năm 2024",
+        "Lợi nhuận Vietcombank tăng lên như thế nào năm 2024?",
+    ):
+        loc = analyze_live(vcb_q, today=date(2026, 11, 20))
+        assert loc["scope"]["companies"] == ["VCB"], vcb_q
+        assert ScopeResolver().resolve(vcb_q).scope.companies == ["VCB"], vcb_q
+        ans = asyncio.run(vcb_service.answer(vcb_q, "sess-vcb", today=date(2026, 11, 20)))
+        assert ans["scope"]["companies"] == ["VCB"], vcb_q
+        assert ans.get("reason_code") != "AMBIGUOUS_CONTENT_COMPANY", vcb_q
 
     # TC_S6_097: VI, unaccented VI, and EN keep FPT / 2024 / REVENUE
     for q in ("Doanh thu FPT năm 2024", "doanh thu fpt nam 2024", "FPT revenue 2024"):

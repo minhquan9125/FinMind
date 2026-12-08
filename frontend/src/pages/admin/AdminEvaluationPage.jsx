@@ -12,7 +12,8 @@ import { getOperations, localTime } from "./operationsApi.js";
 import { canStart, categories, estimateNote, evaluationErrorMessage, filterQuestions, levelView, passRate, percent, progress, runStatusLabel, runSummaryText } from "./evaluationView.js";
 
 async function send(path, method, body) {
-  const response = await fetch(`/api/v1/admin/ingestion/evaluation${path}`, {
+  const base = (import.meta.env?.VITE_API_BASE_URL || "").replace(/\/$/, "");
+  const response = await fetch(`${base}/api/v1/admin/ingestion/evaluation${path}`, {
     method, headers: authorizedHeaders(body === undefined ? {} : { "Content-Type": "application/json" }),
     body: body === undefined ? undefined : JSON.stringify(body), cache: "no-store",
   });
@@ -107,7 +108,7 @@ export default function AdminEvaluationPage() {
       <h1 className="text-xl font-semibold">Đánh giá chất lượng Chat</h1>
       <p className="text-sm text-slate-500">Chạy bộ câu hỏi chuẩn qua Chat thật và chấm tự động theo số liệu, ngày và mã trong đáp án chuẩn. Điểm chỉ để xem nhanh, không thay cho việc đọc câu trả lời; câu không có số liệu để so được đánh dấu "Cần người xem".</p>
     </header>
-    {error && <ErrorState message={error} onRetry={() => setRetry(v => v + 1)} />}
+    {error && <ErrorState title={questions ? "Không thể thực hiện thao tác" : "Không thể tải dữ liệu"} message={error} onRetry={() => setRetry(v => v + 1)} />}
     {message && <p role="status" className="rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900">{message}</p>}
     {!questions && !error && <Skeleton rows={6} />}
     {questions && !questions.available && <EmptyState title="Chưa có bộ câu hỏi chuẩn" description="Không tìm thấy file bộ câu hỏi chuẩn ở thư mục gốc dự án." />}

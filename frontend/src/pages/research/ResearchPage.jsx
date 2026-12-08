@@ -22,11 +22,10 @@ export default function ResearchPage() {
     setParams(previous => { const next = new URLSearchParams(previous); next.delete("history"); return next; }, { replace: true });
   }
   function newResearch() {
-    if (busy) return;
     setHistoryOpen(false);
     setParams(previous => {
       const next = new URLSearchParams(previous);
-      for (const key of ["question", "autosubmit", "history", "mode"]) next.delete(key);
+      for (const key of ["question", "company", "period", "autosubmit", "history", "mode"]) next.delete(key);
       return next;
     }, { replace: true });
     setResetKey(value => value + 1);
@@ -44,8 +43,8 @@ export default function ResearchPage() {
               <span className="research-header-caption">Tra cứu doanh nghiệp có nguồn</span>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <Button variant="secondary" size="sm" disabled={busy} onClick={() => setHistoryOpen(true)} className="gap-1.5 text-xs"><ResearchIcon name="history" />Lịch sử ({historyCount})</Button>
-              <Button size="sm" disabled={busy} aria-label="Nghiên cứu mới" onClick={newResearch} className="gap-1 text-xs"><ResearchIcon name="plus" /><span>Nghiên cứu mới</span></Button>
+              <Button variant="secondary" size="sm" onClick={() => setHistoryOpen(true)} className="gap-1.5 text-xs"><ResearchIcon name="history" />Lịch sử ({historyCount})</Button>
+              <Button size="sm" aria-label="Nghiên cứu mới" onClick={newResearch} className="gap-1 text-xs"><ResearchIcon name="plus" /><span>Nghiên cứu mới</span></Button>
             </div>
           </div>
         </header>

@@ -188,3 +188,22 @@ def test_short_field_names_cao_and_thap_mean_the_days_high_and_low():
     out = text(ask('VCB ngày 20/05/2026 mở cửa, cao, thấp, đóng cửa bao nhiêu'))
     assert all(fact in out for fact in ('63,17', '64,17', '61,29', '64,07'))
     assert 'khối lượng' not in out
+
+
+def test_cross_symbol_max_volume_and_strongest_decline_and_remuneration_guard():
+    out_vol = text(ask('Trong toàn bộ dữ liệu giá, mã cổ phiếu nào có phiên giao dịch với khối lượng (volume) lớn nhất, và khối lượng đó là bao nhiêu, vào ngày nào?'))
+    assert 'MBB' in out_vol and '17.320.700 cổ phiếu' in out_vol and '06/10/2026' in out_vol
+
+    out_drop = text(ask('Mã cổ phiếu nào giảm giá mạnh nhất tính theo phần trăm biến động close (ngày đầu tiên so với ngày cuối cùng) trong kỳ dữ liệu?'))
+    assert 'VCB' in out_drop and '−5,57%' in out_drop
+
+    # Personal name "Trương Gia Bình" / board remuneration must never be hijacked by PriceAnalytics
+    assert ask('Mức thù lao thực nhận của Chủ tịch HĐQT Trương Gia Bình của FPT trong năm 2024 là bao nhiêu?') is None
+    # Advice questions without ticker must still return None so advice guardrails refuse them
+    assert ask('Nên mua mã cổ phiếu nào tăng mạnh nhất?') is None
+
+    from src.retrieval_orchestration.system_help import classify_system_question
+    assert classify_system_question('CTR đã niêm yết bổ sung bao nhiêu cổ phiếu trên HoSE?') is None
+    assert classify_system_question('Khối lượng giao dịch trung bình của CTR trong toàn kỳ dữ liệu là bao nhiêu cổ phiếu?') is None
+    assert classify_system_question('FinMind hiện hỗ trợ bao nhiêu mã cổ phiếu?') == {'kind': 'COMPANIES', 'sector': None}
+

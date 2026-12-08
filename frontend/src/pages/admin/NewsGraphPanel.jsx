@@ -105,7 +105,6 @@ export default function NewsGraphPanel() {
         })}>Nạp các quan hệ đã duyệt</Button>
       </div>
       {saved && <p className="text-sm text-green-700">Quan hệ này đã lưu quyết định duyệt.</p>}
-      <p className="break-all text-xs text-slate-500">Phiên graph: {batch.graph_version_id}</p>
     </>}
     {message && <p role="status" className="rounded bg-slate-50 p-3 text-sm">{message}</p>}
   </section>;

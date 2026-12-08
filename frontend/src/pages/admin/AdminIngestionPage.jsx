@@ -10,6 +10,8 @@ import { staleFirst } from "../../shared/api/responseCache.js";
 import { retainApprovedSelection, toggleArticleSelection } from "./ingestionSelection.js";
 import { qualityLabel, reviewNote, replacementArticleId } from "./sourceQuality.js";
 import { withPipelineFlag, pipelineSummary, canActivate, canResume, KIND_LABELS, pipelineResult, deleteResultMessage } from "./ingestionPipeline.js";
+import { providerLabel, runFailoverNote } from "./sourceView.js";
+import { actorLabel, localTime } from "./operationsApi.js";
 
 async function api(path, method = "GET", body) {
   const response = await fetch(`/api/v1/admin/ingestion${path}`, {
@@ -45,7 +47,10 @@ const PHASE = { OCR: "Đọc PDF / OCR ảnh", COLLECTING: "Đang lấy nguồn"
   PREPARING_SEARCH: "Chuẩn bị tìm kiếm dữ liệu vừa nạp",
   READY_TO_ACTIVATE: "Lần nạp cũ chưa hoàn tất", PUBLISHED_NEW_VERSION: "Đã lưu và có thể hỏi trong Chat", INDEXING: "Lập chỉ mục" };
 function sourceLink(value) {
-  try { const u = new URL(value); return u.protocol === "https:" && u.hostname === "fireant.vn" ? u.href : null; }
+  try {
+    const u = new URL(value);
+    return u.protocol === "https:" && (u.hostname === "fireant.vn" || u.hostname === "cafef.vn" || u.hostname.endsWith(".cafef.vn")) ? u.href : null;
+  }
   catch { return null; }
 }
 
@@ -149,15 +154,30 @@ export default function AdminIngestionPage() {
     <nav className="desk-task-tabs" aria-label="Công việc thu thập dữ liệu">{[['queue','Hàng đợi nội dung','document'],['settings','Nguồn & lịch chạy','settings'],['runs','Tiến trình xử lý','history'],['relations','Quan hệ tin tức','graph']].map(([id,label,icon]) => <button type="button" key={id} aria-current={workspaceTab === id ? 'page' : undefined} onClick={() => switchWorkspace(id)}><AppIcon name={icon} />{label}</button>)}</nav>
     <div className="desk-ingestion-counters">{[['PENDING','Chờ duyệt'],['APPROVED','Đã duyệt, chờ lưu'],['QUARANTINED','Cần kiểm tra'],['INDEXED','Đã xử lý']].map(([status,label]) => <button type="button" key={status} onClick={() => selectQueueStatus(status)}><span>{label}</span><strong>{selectionLoaded ? (selectionInfo.counts[status] || 0) : '—'}</strong><AppIcon name="arrow" /></button>)}</div>
     <div hidden={workspaceTab !== 'settings'} className="desk-source-settings-pane">
-    {source && <section className="fm-ingestion-source space-y-4 rounded-xl border bg-white p-5"><h2 className="text-lg font-semibold">Nguồn FireAnt</h2>
+    {source && <section className="fm-ingestion-source space-y-4 rounded-xl border bg-white p-5"><h2 className="text-lg font-semibold">Nguồn thu thập tin tức ({providerLabel(source.provider || "fireant")}{(source.fallback_provider || "cafef") !== "none" ? ` · dự phòng ${providerLabel(source.fallback_provider || "cafef")}` : ""})</h2>
       <div className="fm-ingestion-settings">
+        <label className="text-sm">Nguồn cào chính<select className="mt-1 block w-full rounded border bg-white p-2" value={source.provider || "fireant"} onChange={e => {
+          const nextProvider = e.target.value;
+          const currentFallback = source.fallback_provider ?? "cafef";
+          const nextFallback = currentFallback === "none" ? "none" : (nextProvider === "fireant" ? "cafef" : "fireant");
+          setSource({ ...source, provider: nextProvider, fallback_provider: nextFallback });
+        }}>
+          <option value="fireant">FireAnt (fireant.vn)</option>
+          <option value="cafef">CafeF (cafef.vn)</option>
+        </select></label>
+        <label className="text-sm">Nguồn dự phòng khi lỗi<select className="mt-1 block w-full rounded border bg-white p-2" value={source.fallback_provider ?? (source.provider === "cafef" ? "fireant" : "cafef")} onChange={e => setSource({ ...source, fallback_provider: e.target.value })}>
+          {(source.provider || "fireant") === "fireant"
+            ? <option value="cafef">CafeF (tự động chuyển khi FireAnt lỗi)</option>
+            : <option value="fireant">FireAnt (tự động chuyển khi CafeF lỗi)</option>}
+          <option value="none">Tắt nguồn dự phòng</option>
+        </select></label>
         <label className="text-sm">Giờ chạy mỗi ngày (Việt Nam)<input className="mt-1 block rounded border p-2" type="number" min="0" max="23" value={source.hour} onChange={e => setSource({ ...source, hour: Number(e.target.value) })} /></label>
         <label className="text-sm">Số bài tối đa/lượt<input className="mt-1 block rounded border p-2" type="number" min="1" max="500" value={source.limit} onChange={e => setSource({ ...source, limit: Number(e.target.value) })} /></label>
         <label className="text-sm">Số trang tối đa/mã<input className="mt-1 block rounded border p-2" type="number" min="1" max="20" value={source.max_pages} onChange={e => setSource({ ...source, max_pages: Number(e.target.value) })} /></label>
         <label className="flex gap-2 text-sm"><input type="checkbox" checked={source.enabled} onChange={e => setSource({ ...source, enabled: e.target.checked })} />Bật lịch hằng ngày</label>
       </div>
       <div className="fm-ingestion-actions">
-        <Button disabled={busy} onClick={() => action(() => api("/source", "PUT", source), "Đã lưu lịch. Scheduler phải đang chạy để thực thi.")}>Lưu cấu hình</Button>
+        <Button disabled={busy} onClick={() => action(() => api("/source", "PUT", source), "Đã lưu cấu hình nguồn và lịch chạy. Scheduler phải đang chạy để thực thi tự động.")}>Lưu cấu hình</Button>
         <Button disabled={busy || running} onClick={() => action(() => api("/crawl", "POST"), "Đã bắt đầu cào và tự đọc PDF/OCR. Bài đọc xong mới vào hàng đợi duyệt; bài đọc lỗi vào Cần kiểm tra.")}>Cào ngay</Button>
         <Button disabled={busy || running} variant="secondary" onClick={() => action(() => api("/pipeline", "POST"), "Đã bắt đầu chạy: " + pipelineSummary(source) + ". Theo dõi ở Các lần chạy gần nhất.")}>Chạy toàn bộ ngay</Button>
       </div>
@@ -169,7 +189,7 @@ export default function AdminIngestionPage() {
       </div>
       <label className="block text-sm">Mã cổ phiếu (cách nhau bằng dấu phẩy)<input className="mt-1 block w-full rounded border p-2" value={(source.symbols || []).join(",")} onChange={e => setSource({ ...source, symbols: e.target.value.toUpperCase().split(",") })} onBlur={() => setSource({ ...source, symbols: [...new Set(source.symbols.map(s => s.trim()).filter(Boolean))] })} /></label>
       <p className="rounded-lg bg-slate-50 p-3 text-sm text-slate-700">Chuỗi tự động mỗi lần chạy: <strong>{pipelineSummary(source)}</strong>.{!source.auto_activate && source.auto_index ? " Lần lưu xong sẽ chờ bạn bấm Chuyển corpus." : ""} Hai ô tự động lưu database và chuyển corpus đang tắt thì không có gì tự đổi dữ liệu của Chat.</p>
-      <p className="text-sm text-slate-500">Nguồn: FireAnt → tin theo các mã trên{source.include_market ? " và thị trường chung" : ""}. Đọc luân phiên từng mã, chống trùng URL. Giới hạn số bài là toàn lượt, không phải mỗi mã; không bảo đảm đủ toàn bộ lịch sử.</p>
+      <p className="text-sm text-slate-500">Nguồn chính: {providerLabel(source.provider || "fireant")}{(source.fallback_provider || "cafef") !== "none" ? ` (nếu nguồn chính sập/lỗi kết nối sẽ tự động chuyển sang ${providerLabel(source.fallback_provider || "cafef")})` : ""} → tin theo các mã trên{source.include_market ? " và thị trường chung" : ""}. Đọc luân phiên từng mã, chống trùng URL. Giới hạn số bài là toàn lượt, không phải mỗi mã.</p>
       <p className="text-sm text-slate-500">Khi cào, hệ thống tự đọc PDF hoặc OCR ảnh nếu nội dung chính nằm trong tệp/hình. Chỉ bài có văn bản mới tới bước duyệt; đọc lỗi sẽ vào Cần kiểm tra. Bản OCR cần kiểm tra chữ và số liệu trước khi duyệt. Duyệt không tự tạo vector; bài Đã duyệt chỉ còn bước Tạo chunk & lưu dữ liệu.</p>
     </section>}
     </div>
@@ -221,18 +241,18 @@ export default function AdminIngestionPage() {
       }, "Đã bắt đầu đọc PDF / OCR. Khi hoàn tất, mở bản mới trong Chờ duyệt để kiểm tra.")}>Đọc PDF / OCR ảnh</Button>}
       {detail.payload.extraction && <section className="rounded border border-blue-200 bg-blue-50 p-3 text-sm"><p>Đã trích xuất bằng OCR sẵn có của dự án. Kiểm tra nội dung, đặc biệt số liệu, trước khi duyệt.</p>{detail.payload.extraction.files.map((file,i) => <p key={i}>{file.name} · {file.pages.length} trang · {file.pages.some(p => p.method === "tesseract") ? "Có OCR ảnh" : "Đọc lớp chữ PDF"}</p>)}</section>}
       {sourceLink(detail.payload.url) && <a className="text-sm text-blue-700 underline" href={sourceLink(detail.payload.url)} target="_blank" rel="noreferrer">Mở bài gốc</a>}
-      <p className="break-all text-xs text-slate-500">SHA256: {detail.digest}</p><pre className="max-h-96 overflow-auto whitespace-pre-wrap rounded bg-slate-50 p-4 font-sans text-sm">{detail.payload.content || "Thiếu nội dung"}</pre>
+      <pre className="max-h-96 overflow-auto whitespace-pre-wrap rounded bg-slate-50 p-4 font-sans text-sm">{detail.payload.content || "Thiếu nội dung"}</pre>
       <details><summary className="cursor-pointer text-sm">Payload gốc và metadata đã lưu</summary><pre className="max-h-64 overflow-auto whitespace-pre-wrap text-xs">{JSON.stringify(detail.payload, null, 2)}</pre></details>
       {["PENDING", "QUARANTINED"].includes(detail.status) && <><label className="block text-sm">Lý do quyết định<textarea className="mt-1 block w-full rounded border p-3" maxLength="2000" value={note} onChange={e => setNote(e.target.value)} /></label>
         {detail.quality_reasons?.some(code => ["OCR_REQUIRED", "ATTACHMENT_TEXT_REQUIRED"].includes(code)) && <p className="text-sm text-amber-800">Chưa thể duyệt: cần bấm Đọc PDF / OCR ảnh và kiểm tra nội dung trích xuất trước.</p>}
         <div className="flex flex-wrap gap-3">{[["APPROVED", "Duyệt bài"], ["REJECTED", "Từ chối"], ["QUARANTINED", "Cần kiểm tra"]].map(([decision, label]) => <Button key={decision} disabled={busy || note.trim().length < 3 || (decision === "APPROVED" && detail.quality_reasons?.some(code => ["OCR_REQUIRED", "ATTACHMENT_TEXT_REQUIRED"].includes(code)))} variant={decision === "REJECTED" ? "danger" : "secondary"}
           onClick={() => action(async () => { setDetail(await api(`/articles/${detail.id}/review`, "POST", { decision, note })); setNote(""); }, "Đã lưu quyết định và lịch sử.")}>{label}</Button>)}</div></>}
-      <h3 className="font-medium">Lịch sử duyệt</h3>{detail.reviews.length ? detail.reviews.map(r => <p className="break-all text-sm" key={r.id}>{r.created_at} · {r.decision === "REJECTED" && r.note.startsWith("Đã thay bằng bản trích xuất cần duyệt: ") ? STATUS.SUPERSEDED : STATUS[r.decision]} · {reviewNote(r.note)} · {r.actor}</p>) : <p className="text-sm text-slate-500">Chưa có quyết định.</p>}
+      <h3 className="font-medium">Lịch sử duyệt</h3>{detail.reviews.length ? detail.reviews.map(r => <p className="break-words text-sm" key={r.id}>{localTime(r.created_at)} · {r.decision === "REJECTED" && r.note.startsWith("Đã thay bằng bản trích xuất cần duyệt: ") ? STATUS.SUPERSEDED : STATUS[r.decision]} · {reviewNote(r.note)} · {actorLabel(r.actor, r.actor_name)}</p>) : <p className="text-sm text-slate-500">Chưa có quyết định.</p>}
       {detail.status === "INDEXED" && <section className="space-y-3 border-t pt-4"><h3 className="font-semibold">Chunk đã lưu và phiên index</h3>
         <Button disabled={chunksLoading} onClick={() => loadChunks(0)}>{chunksLoading ? "Đang tải chunk…" : "Xem chunk đã lưu trong DB"}</Button>
         {chunksError && <p role="alert" className="text-red-700">{chunksError}</p>}
-        {chunks && <><p className="text-sm">Tổng {chunks.total} chunk</p>{chunks.versions.map(v => <p key={v.index_version_id} className="break-all font-mono text-xs">Index: {v.index_version_id} · {v.status === "ACTIVE" ? "Đã kích hoạt" : "Chờ kích hoạt"} · Corpus: {v.corpus_version_id || "—"}</p>)}
-          {chunks.items.map(c => <article key={c.chunk_id} className="space-y-2 rounded border p-3"><h4 className="font-medium">Chunk {c.position+1} · {c.token_count} từ</h4><p className="break-all font-mono text-xs">{c.chunk_id}</p><pre className="whitespace-pre-wrap font-sans text-sm">{c.text}</pre><p className="break-all font-mono text-xs text-slate-500">SHA256: {c.content_hash}</p></article>)}
+        {chunks && <><p className="text-sm">Tổng {chunks.total} chunk</p>{chunks.versions.map(v => <p key={v.index_version_id} className="text-xs text-slate-600">Trạng thái chỉ mục: {v.status === "ACTIVE" ? "Đã kích hoạt phục vụ Chat" : "Chờ kích hoạt"}</p>)}
+          {chunks.items.map(c => <article key={c.chunk_id} className="space-y-2 rounded border p-3"><h4 className="font-medium">Chunk {c.position+1} · {c.token_count} từ</h4><pre className="whitespace-pre-wrap font-sans text-sm">{c.text}</pre></article>)}
           <div className="flex gap-2"><Button disabled={chunksLoading || !chunkOffset} onClick={() => loadChunks(Math.max(0,chunkOffset-30))}>Chunk trước</Button><Button disabled={chunksLoading || chunkOffset+30>=chunks.total} onClick={() => loadChunks(chunkOffset+30)}>Chunk sau</Button></div>
         </>}
       </section>}
@@ -242,8 +262,9 @@ export default function AdminIngestionPage() {
       {jobs.map(j => <details key={j.id} className="desk-run-record"><summary><span className="desk-run-kind">{KIND_LABELS[j.kind] || 'Tạo chỉ mục'}</span><span>{j.created_at ? new Date(j.created_at).toLocaleString('vi-VN') : 'Chưa rõ thời gian'}</span><StatusBadge tone={j.status === 'FAILED' ? 'error' : j.status === 'ACTIVE' ? 'success' : 'neutral'}>{STATUS[j.status] || j.status}</StatusBadge></summary><div className="space-y-3"><div className="flex flex-wrap items-center justify-between gap-3"><div><StatusBadge tone={j.status === "FAILED" ? "error" : "neutral"}>{STATUS[j.status] || j.status}</StatusBadge><span className="ml-3 text-sm">{j.kind === "CRAWL" ? "Thu thập nguồn" : j.kind === "RECHECK" ? "Kiểm tra lại & OCR" : j.kind === "OCR" ? "Đọc PDF / OCR ảnh" : "Chunk và vector"} · {PHASE[j.details.phase] || "Đang đợi"}</span></div>
         {canResume(j) && <Button disabled={busy || running} onClick={() => action(() => api(`/jobs/${j.id}/resume`, "POST"), "Đã nhận yêu cầu tiếp tục. Nếu đã lưu manifest, hệ thống tiếp tục bước hoàn tất; lần ghi dở dùng mã mới để tránh xung đột.")}>Tiếp tục / chạy lại</Button>}
         {canActivate(j) && <Button disabled={busy || running} onClick={() => action(() => api(`/jobs/${j.id}/activate`, "POST"), "Đã chuyển corpus. Chat dùng dữ liệu mới.")}>Chuyển corpus</Button>}</div>
-        {j.details.recovery_job_id && <p className="break-all text-xs text-slate-500">Đã chuyển sang lần chạy: {j.details.recovery_job_id}</p>}
-        <p className="break-all font-mono text-xs text-slate-500">{j.id}</p><p className="text-sm">Bài mới: {j.details.new_articles ?? "—"} · Trùng: {j.details.duplicates ?? "—"} · Chunk: {j.details.chunks ?? "—"}</p>
+        {j.details.recovery_job_id && <p className="text-xs text-slate-500">Đã chuyển sang lần chạy tiếp theo.</p>}
+        {runFailoverNote(j) && <p className="rounded bg-amber-50 p-2 text-xs text-amber-800">{runFailoverNote(j)}</p>}
+        <p className="text-sm">Bài mới: {j.details.new_articles ?? "—"} · Trùng: {j.details.duplicates ?? "—"} · Chunk: {j.details.chunks ?? "—"}</p>
         {j.details.shared_chunk_count > 0 && <p className="text-sm text-blue-700">Dữ liệu tìm kiếm chung: {j.details.shared_chunk_count.toLocaleString("vi-VN")} chunk</p>}
         {j.kind === "OCR" && j.details.total > 0 && <p className="text-sm">Đã đọc {j.details.completed || 0}/{j.details.total} tệp</p>}
         {j.kind === "OCR" && j.details.article_id && <Button variant="secondary" onClick={() => openSource(j.details.article_id)}>Xem bản đã đọc để duyệt</Button>}
@@ -259,18 +280,18 @@ export default function AdminIngestionPage() {
         }}>Ngắt / giải phóng job bị treo</Button>}
         {j.kind !== "RECHECK" && j.details.errors?.length > 0 && <details><summary className="cursor-pointer text-sm text-red-700">{j.details.errors.length} lỗi thu thập / xử lý — xem chi tiết</summary>
           <ul className="space-y-2">{j.details.errors.map((error, index) => <li key={`${error.provider_id || error.article_id || 'listing'}-${index}`}>
-            {(error.provider_id || error.article_id) && <p className="break-all text-xs">Bài nguồn: {error.provider_id || error.article_id}</p>}
+            {error.provider_id && !/^[0-9a-f]{8}-/i.test(String(error.provider_id)) && <p className="break-all text-xs">Bài nguồn: {error.provider_id}</p>}
             <JobError details={error}/></li>)}</ul></details>}
         {pipelineResult(j) && <p className="text-sm text-slate-700">{pipelineResult(j).text}</p>}
-        {j.details.corpus_version_id && <p className="break-all text-xs">Corpus mới: {j.details.corpus_version_id}</p>}
+        {j.details.corpus_version_id && <p className="text-xs text-emerald-700">Đã tạo phiên Corpus mới sẵn sàng phục vụ.</p>}
         {j.status === "ACTIVE" && <div className="flex flex-wrap gap-3"><input aria-label="Câu hỏi tìm thử phiên mới" className="min-w-64 flex-1 rounded border p-2 text-sm" placeholder="Nhập câu hỏi để tìm thử trên phiên mới…" value={question} onChange={e => setQuestion(e.target.value)} />
           <Button disabled={busy || question.trim().length < 3} onClick={() => action(async () => setSearchResult(await api(`/jobs/${j.id}/search`, "POST", { question })), "Đã tìm trên corpus mới.")}>Tìm thử phiên mới</Button></div>}
       </div></details>)}
       {!jobs.length && <EmptyState title="Chưa có lần chạy" />}
     </section>
-    {searchResult && <section hidden={workspaceTab !== "runs"} className="space-y-3 rounded-xl border bg-white p-5"><h2 className="font-semibold">Bằng chứng từ phiên mới</h2><p className="break-all text-xs text-slate-500">Corpus: {searchResult.corpus_version_id}</p>
+    {searchResult && <section hidden={workspaceTab !== "runs"} className="space-y-3 rounded-xl border bg-white p-5"><h2 className="font-semibold">Bằng chứng từ phiên mới</h2>
       {searchResult.items.length ? searchResult.items.map(hit => <article key={hit.chunk_id} className="space-y-2 border-t pt-3"><h3 className="font-medium">{hit.title}</h3><pre className="whitespace-pre-wrap font-sans text-sm">{hit.text}</pre>
-        {sourceLink(hit.source_url) && <a href={sourceLink(hit.source_url)} target="_blank" rel="noreferrer" className="text-sm text-blue-700 underline">Bài gốc</a>}<p className="break-all font-mono text-xs">{hit.content_hash}</p></article>) : <p>Không có kết quả phù hợp.</p>}
+        {sourceLink(hit.source_url) && <a href={sourceLink(hit.source_url)} target="_blank" rel="noreferrer" className="text-sm text-blue-700 underline">Bài gốc</a>}</article>) : <p>Không có kết quả phù hợp.</p>}
     </section>}
     <div hidden={workspaceTab !== "relations"} className="desk-relations-pane"><NewsGraphPanel /></div>
   </AdminLayout>;

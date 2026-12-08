@@ -40,11 +40,18 @@ MARKET_ANALYSIS_TERMS = (
     "bua gio", "bua h", "hom roi", "hom roai", "hom gio", "hom giuo", "hom h",
 )
 GRAPH_TERMS = (
-    "hdqt", "hoi dong quan tri", "ban kiem soat", "thanh vien cong ty",
-    "nhan su", "bo nhiem", "mien nhiem", "bai nhiem", "tu nhiem", "tu chuc",
-    "cong ty con", "cong ty lien ket", "cong ty me", "don vi thanh vien",
-    "he sinh thai", "so huu", "co dong", "ban lanh dao", "chu tich", "ceo",
-    "tong giam doc", "giam doc", "sep lon", "nam quyen", "giu ghe",
+    "hdqt", "hoi dong quan tri", "ban kiem soat", "truong ban kiem soat",
+    "pho truong ban kiem soat", "uy vien hdqt", "uy vien hoi dong quan tri",
+    "thanh vien cong ty", "nhan su", "bo nhiem", "mien nhiem", "bai nhiem",
+    "tu nhiem", "tu chuc", "cong ty con", "cong ty lien ket", "cong ty me",
+    "don vi thanh vien", "he sinh thai", "so huu", "co dong", "ban lanh dao",
+    "doi ngu lanh dao", "ban dieu hanh", "ban giam doc", "chu tich", "ceo",
+    "cfo", "cto", "coo", "chro", "tong giam doc", "pho tong giam doc",
+    "giam doc dieu hanh", "giam doc tai chinh", "giam doc cong nghe",
+    "giam doc nhan su", "giam doc van hanh", "giam doc", "ke toan truong",
+    "thu ky cong ty", "thu ky hdqt", "phu trach quan tri",
+    "nguoi cong bo thong tin", "nguoi dai dien theo phap luat",
+    "sep lon", "nam quyen", "giu ghe", "giu chuc vu", "lam chuc vu",
     "cam nhieu co phieu", "doi thu", "cung nganh", "chung mam", "doi tac",
     "chuoi cung ung", "kiem soat", "dieu hanh", "lanh dao", "hop tac", "bat tay",
 )

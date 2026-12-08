@@ -126,12 +126,12 @@ body.fm-approved .research-chat-log{padding:24px 28px}
 body.fm-approved .research-message-user{width:fit-content;max-width:min(72%,620px);border-radius:14px 14px 3px 14px;background:#126ee9;padding:13px 18px}
 body.fm-approved .research-message-user p:last-child{font-size:13px;line-height:1.85}
 body.fm-approved .research-message-answer{background:transparent;border:0;max-width:min(92%,780px);padding:6px 0 14px}
-body.fm-approved .research-message-answer p{font-size:13px;line-height:1.95}
-body.fm-approved .research-message-label{font-size:9px!important;letter-spacing:.04em}
+body.fm-approved .research-message-answer p,body.fm-approved .research-message-answer .research-md{font-size:13.5px;line-height:1.85}
+body.fm-approved .research-message-label{font-size:11px!important;letter-spacing:.03em}
 body.fm-approved .research-chat-composer{padding:16px 22px 12px;background:white;border-top:1px solid #edf1f7}
 body.fm-approved .research-chat-composer>label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 body.fm-approved .research-chat-composer>div{border:1px solid #dce8fb;border-radius:12px;padding:7px;align-items:flex-end}
-body.fm-approved .research-chat-composer textarea{border:0;border-radius:7px;box-shadow:none;padding:10px 11px;min-height:44px;max-height:144px;font-size:12px}
+body.fm-approved .research-chat-composer textarea{border:0;border-radius:7px;box-shadow:none;padding:10px 11px;min-height:44px;max-height:144px;font-size:14px}
 body.fm-approved .fm-workspace.fm-research .research-chat-composer textarea{min-height:44px;height:44px}
 .approved-news-source{display:inline-flex;margin-left:6px;vertical-align:middle}.approved-news-source svg{width:11px;height:11px}
 body.fm-approved .approved-compact-price-chart>p:first-child{font-size:10px;color:#8a97aa}
@@ -180,8 +180,8 @@ body.fm-approved .fm-laptop-touch-toggle[aria-pressed=true]{background:#e6f0ff;c
 .approved-dashboard-main>.approved-news-card .approved-article{padding:20px 0}
 @media(max-width:900px){.approved-dashboard-grid>.approved-dashboard-rail{grid-column:1;grid-row:4}}
 @media(max-width:600px){.approved-dashboard-main>.approved-news-card .approved-news-list{grid-template-columns:1fr}}
-body.fm-approved .research-chat-composer>p{font-size:9px;color:#8391a4;text-align:center;line-height:1.8}
-body.fm-approved .research-chat-composer>p[role=note]{font-size:9px;color:#8a96a8;margin-top:4px}
+body.fm-approved .research-chat-composer>p{font-size:11px;color:#64748b;text-align:center;line-height:1.6}
+body.fm-approved .research-chat-composer>p[role=note]{font-size:11px;color:#64748b;margin-top:4px}
 body.fm-approved .research-empty{padding:38px 20px}.research-empty h2{font-size:25px!important}
 body.fm-approved .desk-evidence-panel{background:#fff;border:1px solid #e4eaf3;border-radius:12px;overflow-y:auto}
 /* Admin: neutral, compact operational views using the same approved tokens. */
@@ -198,7 +198,7 @@ body.fm-approved .fm-admin-content [class*="bg-slate-50"]{background:#f8faff}
 @media(max-width:600px){.approved-workspace-bar{height:60px;padding:0 14px;gap:12px}.approved-global-search{width:auto;flex:1;padding:9px}.approved-global-search kbd,.approved-quick-research span{display:none}.approved-workspace-actions{gap:10px}.approved-account{width:27px;height:27px}.approved-global-search input{font-size:10px}.approved-quick-research svg{width:18px}body.fm-approved .fm-user-shell>div.min-w-0,body.fm-approved .fm-workspace>main{padding-top:60px}body.fm-approved .fm-workspace .desk-pagebar{padding:24px 17px 19px}.desk-pagebar-row{align-items:flex-start;gap:14px;flex-wrap:wrap}body.fm-approved .desk-pagebar-row h1{font-size:22px}body.fm-approved .desk-dashboard-content{padding:0 14px 24px}.approved-index-grid{grid-template-columns:1fr 1fr;gap:4px}.approved-index-tile{padding:13px 12px}.approved-index-value{font-size:24px}.approved-index-date{font-size:8px}.approved-dashboard-rail{display:flex}.approved-chart-summary strong{font-size:29px}body.fm-approved .fm-card .fm-card-heading,body.fm-approved .fm-card>.fm-card-body{padding:16px}body.fm-approved .desk-explorer,body.fm-approved .desk-watchlist-layout{margin:0 14px 24px}body.fm-approved .fm-research .research-page-header{padding:22px 17px 16px}body.fm-approved .research-page-header h1{font-size:21px}body.fm-approved .research-canvas{padding:0 12px 14px}body.fm-approved .research-chat-log{padding:18px 14px}body.fm-approved .research-chat-composer{padding:12px}.research-message-user{max-width:85%!important}body.fm-approved .fm-admin-content{padding:24px 16px}body.fm-approved .desk-company-sections>aside{display:flex;flex-direction:column}body.fm-approved .desk-company-sections{gap:16px}.approved-financial-trends{grid-template-columns:1fr}.approved-financial-kpi{padding:14px 12px}.approved-financial-kpi strong{font-size:18px}.approved-company-monogram{width:44px;height:44px;font-size:12px}body.fm-approved .v4-laptop-product{padding:0 4px;margin-top:30px}body.fm-approved .v4-laptop-product .fm-laptop-stage{aspect-ratio:1.25}body.fm-approved .v4-laptop-product .fm-laptop-canvas{inset:-30px -30px -14px}body.fm-approved .v4-laptop-product .fm-laptop-caption{margin:0}.approved-footer{flex-direction:column;gap:6px}body.fm-approved .approved-auth-frame .fm-auth>div>div.bg-white{padding:26px 22px}.approved-auth-frame{padding-left:18px!important;padding-right:18px!important}}
 @media(prefers-reduced-motion:reduce){body.fm-approved .landing-v4 *{animation:none!important;transition:none!important;scroll-behavior:auto!important}body.fm-approved .landing-v4 .reveal,body.fm-approved .landing-v4 .hero-enter{opacity:1;transform:none}}
 @media(max-width:900px){body.fm-approved .fm-workspace .fm-sidebar.fm-sidebar{width:64px;min-width:64px;padding:20px 7px 12px}}
-@media(max-width:600px){body.fm-approved .fm-workspace.fm-research .research-canvas-chat{padding:0 10px 12px}body.fm-approved .fm-company-detail .desk-company-workspace>[role=tablist]{gap:18px}body.fm-approved .v4-nav-actions>a:not(.btn){display:none}body.fm-approved .v4-nav-actions .btn{font-size:10px;padding:8px 10px}body.fm-approved .approved-auth-frame iframe{max-width:100%}body.fm-approved .approved-auth-frame .fm-auth>div>div.bg-white{overflow:hidden}}
+@media(max-width:600px){body.fm-approved .fm-workspace.fm-research .research-canvas-chat{padding:0 10px 12px}body.fm-approved .fm-company-detail .desk-company-workspace>[role=tablist]{gap:18px}body.fm-approved .v4-nav-actions>a:not(.btn){display:none}body.fm-approved .v4-nav-actions .btn{font-size:10px;padding:8px 10px}body.fm-approved .approved-auth-frame iframe{max-width:none}body.fm-approved .approved-auth-frame .fm-auth>div>div.bg-white{overflow:hidden}}
 
 .finmind-asset-credit { max-width: 460px; font-size: 11px; color: #64748b; }
 .finmind-asset-credit summary { cursor: pointer; padding: 12px 0; }

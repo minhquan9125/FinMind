@@ -62,11 +62,19 @@ def get_ohlcv(
 ) -> Any:
     try:
         normalized = normalize_symbol(symbol)
-        if stored:
-            repository = _StoredBars(stored)
+        base_repo = _StoredBars(stored) if stored else repository
         service = getattr(request.app.state, "live", None)
-        result = (service.read(normalized, limit, repository=repository) if service is not None
-                  else repository.get_ohlcv(normalized, limit))
+        result = (service.read(normalized, limit, repository=base_repo) if service is not None
+                  else base_repo.get_ohlcv(normalized, limit))
+        if getattr(request.app.state, "entrade_supplement", False):
+            from ...market_data.entrade_daily import supplement_ohlcv
+            result = supplement_ohlcv(
+                normalized,
+                result,
+                limit=limit,
+                has_db_bars=bool(stored),
+                root=getattr(repository, "root", None),
+            )
         # Both live quotes and requested limit participate in the HTTP validator.
         version = '"' + hashlib.sha256(json.dumps(result, sort_keys=True, ensure_ascii=False).encode()).hexdigest() + '"'
         if if_none_match == version:
@@ -78,27 +86,51 @@ def get_ohlcv(
         raise HTTPException(status_code=503, detail="Không đọc được dữ liệu OHLCV đã lưu.") from exc
 
 
-def get_price_analysis_pool():
+def get_price_analysis_pool(request: Request):
     try:
         return get_pool()
     except RuntimeError:
+        if getattr(request.app.state, "entrade_supplement", False):
+            return None
         raise HTTPException(status_code=503, detail="Chưa kết nối được cơ sở dữ liệu giá.") from None
 
 
 @router.get("/stocks/{symbol}/analysis")
-async def price_analysis(symbol: str, as_of: date | None = Query(None),
+async def price_analysis(request: Request, symbol: str, as_of: date | None = Query(None),
                          pool=Depends(get_price_analysis_pool)) -> dict:
-    """Stored-price analysis only; never fetches from a provider."""
+    """Stored-price analysis, supplemented with verified closed Entrade 1D bars when enabled."""
+    import asyncio
+    use_supplement = bool(getattr(request.app.state, "entrade_supplement", False))
+    extra = {"supplement": True} if use_supplement else {}
+    if pool is None and use_supplement:
+        from ...market_data.entrade_daily import fallback_price_analysis
+        try:
+            fallback = await asyncio.to_thread(fallback_price_analysis, symbol.upper(), as_of=as_of)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from None
+        if fallback is not None:
+            return fallback
+        raise HTTPException(status_code=503, detail="Chưa kết nối được cơ sở dữ liệu giá.")
     try:
-        result = await get_price_analysis(pool, symbol.upper(), as_of)
+        result = await get_price_analysis(pool, symbol.upper(), as_of, **extra)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
     except LookupError:
+        if use_supplement:
+            from ...market_data.entrade_daily import fallback_price_analysis
+            fallback = await asyncio.to_thread(fallback_price_analysis, symbol.upper(), as_of=as_of)
+            if fallback is not None:
+                return fallback
         raise HTTPException(status_code=404, detail="Chưa có dữ liệu giá đã lưu cho mã này.") from None
     except (RuntimeError, OSError, TimeoutError, asyncpg.PostgresError, asyncpg.InterfaceError):
+        if use_supplement:
+            from ...market_data.entrade_daily import fallback_price_analysis
+            fallback = await asyncio.to_thread(fallback_price_analysis, symbol.upper(), as_of=as_of)
+            if fallback is not None:
+                return fallback
         raise HTTPException(status_code=503, detail="Chưa đọc được dữ liệu phân tích giá; vui lòng thử lại sau.") from None
     try:
-        result["trend"] = await get_price_trend(pool, symbol.upper(), as_of)
+        result["trend"] = await get_price_trend(pool, symbol.upper(), as_of, **extra)
     except Exception:  # the trend is additive; the analysis above stands without it
         result["trend"] = None
         result["warnings"].append("trend_unavailable")
@@ -205,7 +237,15 @@ def get_index_history(symbol: str, request: Request, cached: bool=False,
             if service is not None:return service.saved_index_history(symbol.upper())
             return {**repository.read_index_history(symbol.upper()),'refresh':{'needed':True,'stale':True}}
         if service is None:raise HTTPException(503,detail='Tự cập nhật giá đang tắt; vẫn có thể xem bản đã lưu.')
-        return service.index_history(symbol.upper())
+        try:
+            return service.index_history(symbol.upper())
+        except (RuntimeError, OSError):
+            if getattr(request.app.state, "entrade_supplement", False):
+                from ...market_data.entrade_daily import fetch_index_daily_bars
+                fallback_idx = fetch_index_daily_bars(symbol.upper(), root=getattr(repository, "root", None))
+                if fallback_idx is not None:
+                    return fallback_idx
+            raise
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
     except BusyError as exc:

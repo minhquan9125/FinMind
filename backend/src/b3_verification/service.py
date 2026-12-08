@@ -155,7 +155,10 @@ async def call_verifier(provider, req, limits, budget):
             if not isinstance(response, dict):
                 raise VerificationError('B3_INVALID_VERDICT')
             settled = True
-            budget.settle(ticket, response.get('usage'))
+            try:
+                budget.settle(ticket, response.get('usage'))
+            except PolicyError:
+                pass
             return response.get('payload'), response.get('model_version')
     except BaseException:
         if ticket is not None and not settled:

@@ -37,9 +37,10 @@ def unavailable(reason='MARKET_UNAVAILABLE'):
 
 class MarketResearch:
     def __init__(self, repository, *, services, now=None, trend_reader=None, health_reader=None,
-                 screening_health_reader=None, yoy_reader=None):
+                 screening_health_reader=None, yoy_reader=None, supplement_entrade: bool = False):
         self.repository, self.services = repository, services
         self.now = now or (lambda: datetime.now(VN))
+        self.supplement_entrade = supplement_entrade
         # async (symbol) -> compact verified-BCTC health dict or None (backend.src.financial.health_db).
         self.health_reader = health_reader
         self.screening_health_reader = screening_health_reader
@@ -148,13 +149,13 @@ class MarketResearch:
         if not snapshots:
             return dict(
                 status='NO_DATA', reason_code='NO_DAILY_MARKET_NEWS',
-                message='Chua co ban tin thi truong tong hop hoac tin noi bat dung ngay tu nguon hien co.',
+                message='Chưa có bản tin thị trường tổng hợp hoặc tin nổi bật đúng ngày từ nguồn hiện có.',
             )
         return dict(
             status='EVIDENCE_READY', reason_code='MARKET_DAILY_DIGEST_READY',
             evidence_pack=feed_pack(snapshots[:8]),
             freshness={'stale': False, 'provider': 'fireant'},
-            message='Da lay ban tin tong hop va uu tien cac tin noi bat trong ngay.',
+            message='Đã lấy bản tin tổng hợp và ưu tiên các tin nổi bật trong ngày.',
         )
 
     def _analysis(self, symbol, scope, live, news, trend=None, health=None):
@@ -227,6 +228,13 @@ class MarketResearch:
             if not bars and hasattr(self.repository, 'runtime_read'):
                 runtime = self.repository.runtime_read(symbol, 'history') or {}
                 bars = [bar for bar in runtime.get('bars', []) if bar.get('date') == requested]
+            if not bars and self.supplement_entrade:
+                from ..market_data.entrade_daily import fetch_entrade_daily_bars
+                daily = fetch_entrade_daily_bars(symbol, now=self.now())
+                if daily:
+                    bars = [bar for bar in daily.get('bars', []) if bar.get('date') == requested]
+                    if bars:
+                        payload = {**daily, 'bars': bars}
             if not bars:
                 return dict(status='NO_DATA', reason_code='NO_TRADING_DAY',
                             message=f'Chưa có dữ liệu phiên giao dịch của {symbol} ngày {date.fromisoformat(requested):%d/%m/%Y}.')
@@ -243,8 +251,25 @@ class MarketResearch:
             except Exception:
                 failed = True
                 payload = live.read(symbol, 1)
+            if self.supplement_entrade:
+                from ..market_data.entrade_daily import closed_through, fetch_entrade_daily_bars
+                cur_bars = payload.get('bars') or []
+                latest_d = max((b.get('date', '') for b in cur_bars), default='')
+                if not cur_bars or latest_d < closed_through(self.now()).isoformat():
+                    daily = fetch_entrade_daily_bars(symbol, now=self.now())
+                    if daily and daily.get('bars'):
+                        payload = {**daily, 'bars': [daily['bars'][-1]]}
+                        failed = False
         else:
             payload = self.repository.get_ohlcv(symbol, 1)
+            if self.supplement_entrade:
+                from ..market_data.entrade_daily import closed_through, fetch_entrade_daily_bars
+                cur_bars = payload.get('bars') or []
+                latest_d = max((b.get('date', '') for b in cur_bars), default='')
+                if not cur_bars or latest_d < closed_through(self.now()).isoformat():
+                    daily = fetch_entrade_daily_bars(symbol, now=self.now())
+                    if daily and daily.get('bars'):
+                        payload = {**daily, 'bars': [daily['bars'][-1]]}
         bars = payload.get('bars') or []
         if not bars:
             return unavailable('PRICE_UNAVAILABLE')

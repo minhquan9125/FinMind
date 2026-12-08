@@ -122,3 +122,35 @@ test('stored locator source_url is retained without inventing a link for compute
   assert.equal(sources[1].url, null);
   assert.match(sources[1].sourceNote, /FinMind/);
 });
+
+test('filters raw UUID/chunker row keys, translates CONSOLIDATED, and extracts CafeF publisher', () => {
+  const bctc = {
+    evidence_id: 'bctc-1',
+    source_type: 'BCTC',
+    source_verified: true,
+    title: 'BCTC FPT 2025 (CONSOLIDATED)',
+    passage: 'Doanh thu thuần: 75.120 tỷ đồng',
+    locator: {
+      section: 'Kết quả kinh doanh CONSOLIDATED',
+      source_page: 12,
+      row_keys: ['3fa85f64-5717-4562-b3fc-2c963f66afa6', 'FPT:symbol', 'p1', 'Chỉ tiêu 10'],
+    },
+  };
+  const cafef = {
+    evidence_id: 'cafef-1',
+    source_type: 'NEWS',
+    source_verified: true,
+    title: 'FPT tăng tốc mảng AI',
+    passage: 'Tin cafef | 2026-12-04 | FPT tăng tốc mảng AI\nNội dung bài báo&nbsp;chi tiết.',
+    source_url: 'https://cafef.vn/co-phieu-fpt-188261204151710124.chn',
+    locator: { section: 'Nội dung', published_at: '2026-12-04', row_keys: ['p1', 'p2'] },
+  };
+  const sources = citationView({ execution_mode: 'LIVE', evidence_pack: { items: [bctc, cafef] } });
+  assert.equal(sources[0].title, 'BCTC FPT 2025 (Hợp nhất)');
+  assert.equal(sources[0].location, 'Kết quả kinh doanh Hợp nhất · Trang 12');
+  assert.deepEqual(sources[0].rows, ['Chỉ tiêu 10']);
+  assert.equal(sources[1].publisher, 'CafeF');
+  assert.equal(sources[1].location, 'Ngày đăng: 04/12/2026');
+  assert.equal(sources[1].passage, 'Nội dung bài báo chi tiết.');
+  assert.deepEqual(sources[1].rows, []);
+});

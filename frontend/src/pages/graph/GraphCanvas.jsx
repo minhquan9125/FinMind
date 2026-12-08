@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react';
 import GraphViewport from './GraphViewport.jsx';
-import KnowledgeNetwork from './KnowledgeNetwork.jsx';
+import GraphNetwork from './GraphNetwork.jsx';
 import { bundleGraphEdges, connectedNodeIds } from './graphPresentation.js';
 
 export default function GraphCanvas({ nodes, edges, rootId, visibleNodeIds, visibleEdgeCount,
@@ -34,7 +34,7 @@ export default function GraphCanvas({ nodes, edges, rootId, visibleNodeIds, visi
     overview={fixture ? 'Dữ liệu minh họa' : `${visibleNodeIds?.length ?? nodes.length} đối tượng · ${visibleEdgeCount ?? edges.length} quan hệ đang hiển thị`}
     frameLabel="Căn toàn bộ" onFrame={() => network.current?.frame()}
     onZoom={factor => network.current?.zoom(factor)} onRestore={onClearSelection}>
-    <KnowledgeNetwork ref={network} nodes={networkNodes} edges={networkEdges} rootId={rootId}
+    <GraphNetwork ref={network} nodes={networkNodes} edges={networkEdges} rootId={rootId}
       visibleNodeIds={shown} visibleEdgeIds={shownEdges} selectedNodeId={focusedNodeId || selectedNodeId} selectedEdgeId={canonicalEdge}
       viewKey={viewKey} onNodeSelect={selectNode} onEdgeSelect={selectEdge} onClearSelection={onClearSelection}/>
   </GraphViewport>;

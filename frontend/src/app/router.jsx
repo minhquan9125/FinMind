@@ -88,7 +88,7 @@ function ProtectedRoute({ routeConfig, children }) {
         ? "/admin/ingestion"
         : "/dashboard";
   if (requiresAuth && isAuthenticated && !hasAllowedRole) {
-    return <Navigate to={defaultWorkspace} replace />;
+    return <Navigate to={role === "admin" ? "/admin" : "/dashboard"} replace />;
   }
 
   // Existing sessions continue directly into the appropriate workspace on /login and /register,

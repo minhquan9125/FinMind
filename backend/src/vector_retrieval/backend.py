@@ -143,7 +143,7 @@ def _derive_publisher(row):
         host = (urlparse(url).hostname or '').casefold()
     except Exception:
         host = ''
-    if 'cafef.vn' in host:
+    if 'cafef.vn' in host or 'cafefcdn.com' in host or (host.endswith('.mediacdn.vn') and 'cafef' in host):
         return 'cafef'
     if 'fireant.vn' in host:
         return 'fireant'

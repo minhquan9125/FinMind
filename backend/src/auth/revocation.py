@@ -7,6 +7,8 @@ Never stores raw JWT strings; only SHA-256 token digests and session/user IDs ar
 from __future__ import annotations
 
 import hashlib
+import hmac
+import secrets
 import threading
 import time
 from uuid import UUID
@@ -26,6 +28,7 @@ class _RevocationStore:
         self._sessions: dict[str, float] = {}     # str(session_id) -> expires_at (unix ts)
         self._user_cutoff: dict[str, tuple[float, float]] = {}  # str(user_id) -> (cutoff_iat, expires_at)
         self._refresh_to_sid: dict[str, tuple[str, float]] = {} # sha256(refresh) -> (str(sid), expires_at)
+        self._reset_otps: dict[str, tuple[str, float, int]] = {} # email -> (sha256(otp), expires_at, attempts)
 
     def _prune(self, now: float) -> None:
         for bucket in (self._tokens, self._sessions):
@@ -45,6 +48,10 @@ class _RevocationStore:
             expired_ref = [k for k, (_, exp) in self._refresh_to_sid.items() if exp <= now]
             for k in expired_ref:
                 self._refresh_to_sid.pop(k, None)
+        if len(self._reset_otps) > _MAX_ENTRIES // 2:
+            expired_otp = [k for k, (_, exp, _) in self._reset_otps.items() if exp <= now]
+            for k in expired_otp:
+                self._reset_otps.pop(k, None)
 
     def revoke_token(self, token: str, *, ttl_seconds: float = _DEFAULT_TTL_SECONDS, session_id: UUID | str | None = None) -> None:
         if not token:
@@ -148,12 +155,48 @@ class _RevocationStore:
             sid, exp = entry
             return sid if exp > now else None
 
+    def issue_reset_otp(self, email: str, *, ttl_seconds: float = 900.0) -> str:
+        key = email.strip().lower()
+        code = f"{secrets.randbelow(1_000_000):06d}"
+        now = time.time()
+        exp = now + max(float(ttl_seconds), 60.0)
+        with self._lock:
+            self._prune(now)
+            self._reset_otps[key] = (_digest(code), exp, 0)
+        return code
+
+    def verify_reset_otp(self, email: str, code: str) -> bool:
+        key = email.strip().lower()
+        digits = "".join(ch for ch in (code or "") if ch.isdigit())
+        if len(digits) != 6:
+            return False
+        now = time.time()
+        candidate_digest = _digest(digits)
+        with self._lock:
+            entry = self._reset_otps.get(key)
+            if entry is None:
+                return False
+            expected_digest, exp, attempts = entry
+            if exp <= now:
+                self._reset_otps.pop(key, None)
+                return False
+            if not hmac.compare_digest(candidate_digest, expected_digest):
+                attempts += 1
+                if attempts >= 5:
+                    self._reset_otps.pop(key, None)
+                else:
+                    self._reset_otps[key] = (expected_digest, exp, attempts)
+                return False
+            self._reset_otps.pop(key, None)
+            return True
+
     def reset(self) -> None:
         with self._lock:
             self._tokens.clear()
             self._sessions.clear()
             self._user_cutoff.clear()
             self._refresh_to_sid.clear()
+            self._reset_otps.clear()
 
 
 _store = _RevocationStore()
@@ -195,3 +238,11 @@ def bind_refresh_session(refresh_hash: str, session_id: UUID | str, *, ttl_secon
 
 def pop_refresh_session(refresh_hash: str) -> str | None:
     return _store.pop_refresh_session(refresh_hash)
+
+
+def issue_reset_otp(email: str, *, ttl_seconds: float = 900.0) -> str:
+    return _store.issue_reset_otp(email, ttl_seconds=ttl_seconds)
+
+
+def verify_reset_otp(email: str, code: str) -> bool:
+    return _store.verify_reset_otp(email, code)

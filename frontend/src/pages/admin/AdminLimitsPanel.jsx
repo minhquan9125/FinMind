@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { Button, Card, ErrorState, Skeleton, StatusBadge } from "../../shared/ui";
 import { authorizedHeaders } from "../../shared/api/authorization.js";
 import { getOperations, localTime } from "./operationsApi.js";
-import { LIMIT_FIELDS, addResultNote, draftFrom, envKeyView, isUnchanged, keyErrorMessage, keyStatusView, limitsErrorMessage, managedKeyView, overridesFrom, testResultLabel, validateDraft, validateKeyForm } from "./limitsForm.js";
+import { LIMIT_FIELDS, addResultNote, draftFrom, isUnchanged, keyErrorMessage, keyStatusView, limitsErrorMessage, managedKeyView, overridesFrom, testResultLabel, validateDraft, validateKeyForm } from "./limitsForm.js";
 
 async function saveLimits(body) {
   const response = await fetch("/api/v1/admin/ingestion/limits", {
@@ -22,7 +22,7 @@ async function keyRequest(method, path, body, provider = "gemini") {
   });
   let data = null;
   try { data = await response.json(); } catch { /* errors may have no body */ }
-  if (!response.ok) throw new Error(keyErrorMessage(data?.detail, response.status));
+  if (!response.ok) throw new Error(keyErrorMessage(data?.detail, response.status).replace(/trong (?:backend\/)?\.env/g, "trong cấu hình hệ thống"));
   return data;
 }
 
@@ -67,7 +67,7 @@ function LimitsEditor() {
     </div>
     <div className="space-y-2">{view.history.map((item, index) => <details key={item.id} className="rounded-lg border p-3">
       <summary className="cursor-pointer text-sm">{localTime(item.created_at)} · {index === 0 ? "Đang áp dụng" : "Đã thay thế"} · {Object.keys(item.values).length ? `${Object.keys(item.values).length} giá trị ghi đè` : "Về mặc định"}</summary>
-      <p className="mt-2 break-all text-xs text-slate-500">{item.id} · {item.actor}</p><p className="mt-2 text-sm">{item.reason}</p>
+      <p className="mt-2 break-all text-xs text-slate-500">Người lưu: {item.actor}</p><p className="mt-2 text-sm">{item.reason}</p>
       <pre className="mt-2 overflow-auto whitespace-pre-wrap text-xs">{JSON.stringify(item.values, null, 2)}</pre></details>)}
       {!view.history.length && <p className="text-sm text-slate-500">Chưa có phiên bản ghi đè nào, đang dùng giá trị mặc định.</p>}</div>
   </form>;
@@ -98,7 +98,7 @@ function ManagedKeys({ data, onChanged, provider = "gemini" }) {
       setNote({ ok: true, text: isOpenAI ? `Đã lưu mã hóa. ${resultLabel(result.result)} Áp dụng sau tối đa 5 giây.` : addResultNote(result) });
     });
   };
-  if (!data.store.usable) return <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Chưa bật kho khóa trên trang web: đặt GEMINI_KEYS_SECRET (ít nhất 16 ký tự ngẫu nhiên) trong backend/.env rồi khởi động lại backend. Khóa vẫn thêm được qua GEMINI_API_KEYS trong .env.</p>;
+  if (!data.store.usable) return <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Chưa bật kho khóa trên trang web: đặt GEMINI_KEYS_SECRET (ít nhất 16 ký tự ngẫu nhiên) trong cấu hình hệ thống rồi khởi động lại backend.</p>;
   return <div className="space-y-4">
     <h3 className="text-sm font-semibold">Khóa thêm từ trang này</h3>
     {data.managed.length ? <ul className="space-y-2">{data.managed.map(item => { const view = managedKeyView(item); return <li key={view.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm">
@@ -122,26 +122,6 @@ function ManagedKeys({ data, onChanged, provider = "gemini" }) {
   </div>;
 }
 
-function EnvKeys({ items, onChanged }) {
-  const [busy, setBusy] = useState(false), [note, setNote] = useState(null);
-  async function toggle(item) {
-    setBusy(true); setNote(null);
-    try { await keyRequest("PATCH", `/env/${item.id}`, { enabled: !item.enabled }); onChanged(); }
-    catch (e) { setNote(e.message); }
-    finally { setBusy(false); }
-  }
-  if (!items?.length) return null;
-  return <div className="space-y-3">
-    <h3 className="text-sm font-semibold">Khóa trong backend/.env</h3>
-    <p className="text-xs text-slate-500">Tắt để chat thôi dùng khóa này ngay ở câu hỏi kế tiếp, không cần sửa file hay khởi động lại. Khóa vẫn nằm trong .env; bật lại bất cứ lúc nào.</p>
-    <ul className="space-y-2">{items.map(item => { const view = envKeyView(item); return <li key={view.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm">
-      <span><span className="font-medium">{view.name}</span> <span className="font-mono text-xs text-slate-500">{view.tail}</span></span>
-      <span className="flex flex-wrap items-center gap-2"><StatusBadge tone={view.tone}>{view.label}</StatusBadge>
-        <Button variant="ghost" disabled={busy} onClick={() => toggle(item)}>{item.enabled ? "Tắt" : "Bật"}</Button></span></li>; })}</ul>
-    {note && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{note}</p>}
-  </div>;
-}
-
 function GeminiKeys() {
   const [data, setData] = useState(null), [error, setError] = useState(""), [reload, setReload] = useState(0);
   useEffect(() => {
@@ -156,11 +136,10 @@ function GeminiKeys() {
     {data.configured ? <div className="space-y-3">
       <p className="text-sm text-slate-600">{data.keys.length} khóa đang xoay vòng. Khi một khóa hết hạn mức hoặc bị từ chối, hệ thống tự chuyển sang khóa kế tiếp trong cùng câu hỏi và tạm nghỉ khóa đó. Khóa không bao giờ hiển thị ở đây.</p>
       <ul className="space-y-2">{data.keys.map(item => { const view = keyStatusView(item); return <li key={view.name} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm">
-        <span><span className="font-medium">{view.name}</span>{item.label && <span className="ml-2 text-slate-600">{item.label}</span>}<span className="ml-2 text-xs text-slate-400">{item.source === "web" ? "thêm từ trang web" : "từ .env"}</span></span>
+        <span><span className="font-medium">{view.name}</span>{item.label && <span className="ml-2 text-slate-600">{item.label}</span>}<span className="ml-2 text-xs text-slate-400">{item.source === "web" ? "thêm từ trang web" : "trong cấu hình hệ thống"}</span></span>
         <StatusBadge tone={view.tone}>{view.label}</StatusBadge></li>; })}</ul>
       <Button variant="ghost" onClick={() => setReload(v => v + 1)}>Làm mới trạng thái</Button>
     </div> : <p className="text-sm text-slate-600">Chat chưa dùng Gemini (chưa có khóa hoặc chưa xác nhận free tier). Thêm khóa đầu tiên bên dưới rồi khởi động lại backend một lần.</p>}
-    <EnvKeys items={data.env} onChanged={() => setReload(v => v + 1)} />
     <ManagedKeys data={data} onChanged={() => setReload(v => v + 1)} />
   </div>;
 }

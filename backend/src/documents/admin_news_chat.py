@@ -38,14 +38,14 @@ class AdminNewsChat:
         if not re.search(r'\b(bài|tin|news|pdf|giải trình|công bố)\b', question, re.I): return None
         matches = []
         words = set(re.findall(r'\w+', question.lower()))
-        article_urls = re.findall(r'https?://(?:www\.)?fireant\.vn/bai-viet/[^\s<>"\']+', question)
+        article_urls = re.findall(r'https?://(?:www\.)?(?:fireant\.vn/bai-viet/[^\s<>"\']+|cafef\.vn/[^\s<>"\']+\.chn)', question)
         if refs is None: refs=Queue(self.settings.admin_ingestion_directory).published_article_refs()
         for ref in refs:
             symbols = ref['symbols']
             matched = [s for s in symbols if re.search(r'\b'+re.escape(s)+r'\b', question, re.I)]
             linked = bool(ref['url'] and ref['url'] in question)
             if article_urls and not linked: continue
-            if not matched and linked: matched = symbols[:1]
+            if not matched and linked: matched = symbols[:1] or ['MKT']
             if matched:
                 score = len(words & set(re.findall(r'\w+', (ref['title'] or '').lower()))) + 1000*linked
                 published=ref.get('published_at')
@@ -92,10 +92,10 @@ class AdminNewsChat:
         refs=[dict(row,symbols=[row['symbol']] if row['symbol'] else []) for row in rows]
         selected = self.select(question,refs)
         if not selected:
-            if re.search(r'https?://(?:www\.)?fireant\.vn/bai-viet/', question):
+            if re.search(r'https?://(?:www\.)?(?:fireant\.vn/bai-viet/|cafef\.vn/[^\s<>"\']+\.chn)', question):
                 return dict(request_id=str(uuid.uuid4()), execution_mode='LIVE', b1_decision='SEARCH',
                     status='NO_DATA', reason_code='ARTICLE_NOT_IN_SERVING_CORPUS',
-                    message='Bài viết này chưa có trong corpus đang phục vụ. Cần hoàn tất nạp và xuất bản bài trước khi tra cứu.',
+                    message='Bài viết này chưa được nạp vào kho dữ liệu đang phục vụ. Vui lòng hoàn tất duyệt và xuất bản bài trước khi tra cứu.',
                     scope={'source_type':'NEWS','companies':[],'periods':[]}, evidence_pack=None, errors=[])
             return None
         from ..retrieval_orchestration.live_research import DenseEvidenceRetriever
@@ -108,7 +108,7 @@ class AdminNewsChat:
                 backend=self.settings.research_retrieval_backend)
         # A News publication can compare several reporting years; those years are
         # not publication-date filters. Keep them in the question and source checks.
-        scope = {'companies':[symbol], 'periods':['LATEST_AVAILABLE_PERIOD'],
+        scope = {'companies': [] if symbol == 'MKT' else [symbol], 'periods':['LATEST_AVAILABLE_PERIOD'],
                  'source_type':'NEWS', '_allow_source_extract':True,
                  '_admin_source_url':source_url,
                  '_market_request':{'action':'DETAIL'}, '_admin_news_corpus':corpus}

@@ -91,7 +91,8 @@ def assessment_request(question,context=None):
     side='BUY' if buy else 'SELL' if sell else None
     if not side:return None
     decision=bool(re.search(r'\b(?:co nen|nen mua|nen ban|nen vao|nen xuong tien|can nhac mua|can nhac ban)\b',norm)
-        or re.search(r'\b(?:mua|ban|vao hang|xuong tien|thoat hang|ra hang)\b.*\b(?:duoc|on|hop ly|chua|khong)\b',norm))
+        or re.search(r'\b(?:mua|ban|vao hang|xuong tien|thoat hang|ra hang)\b.*\b(?:duoc|on|hop ly|chua|khong|gia nao|vung gia|muc gia|gia nay|gia hien tai)\b',norm)
+        or re.search(r'\b(?:gia nao|vung gia|muc gia|gia nay|gia hien tai)\b.*\b(?:mua|ban|vao hang|xuong tien|thoat hang|ra hang)\b',norm))
     if not decision:
         decision=bool(re.search(
             r'^(?:vay |the )?neu (?:toi |minh |em )?(?:mua|ban|vao hang|xuong tien)\b'

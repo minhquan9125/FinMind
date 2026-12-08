@@ -17,23 +17,100 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 TZ = timezone(timedelta(hours=7))
+APPROVED_PROVIDERS = ('fireant', 'cafef')
 DEFAULT = {'enabled': False, 'hour': 7, 'limit': 100, 'provider': 'fireant',
+           'fallback_provider': 'cafef',
            'symbols': ['VCB','BID','CTG','MBB','TCB','FPT','CMG','ELC','ITD','ICT'],
            'max_pages': 5, 'include_market': True, 'auto_approve': False,
            'auto_index': False, 'auto_activate': False}
+
+
+def is_trusted_media_url(url: str) -> bool:
+    parsed = urlparse(url or '')
+    host = (parsed.hostname or '').lower()
+    if parsed.scheme != 'https' or parsed.username or parsed.password or parsed.port not in (None, 443):
+        return False
+    return (
+        host == 'fireant.vn'
+        or host.endswith('.fireant.vn')
+        or host == 'cafef.vn'
+        or host.endswith('.cafef.vn')
+        or host == 'cafefcdn.com'
+        or host.endswith('.cafefcdn.com')
+        or (host.endswith('.mediacdn.vn') and host.startswith('cafef'))
+    )
 
 
 def source_attachments(payload):
     raw = payload.get('raw') or {}
     files = raw.get('files') or [] if isinstance(raw, dict) else []
     result = []
+    seen = set()
     for item in files:
         if not isinstance(item, dict): continue
-        url = item.get('fileContentUrl') or ''
-        parsed = urlparse(url)
-        if parsed.scheme == 'https' and parsed.hostname in {'fireant.vn','mobiv2.fireant.vn'}:
-            result.append({'name':item.get('fileName') or 'Tệp đính kèm','url':url})
+        url = item.get('fileContentUrl') or item.get('url') or ''
+        if is_trusted_media_url(url) and url not in seen:
+            seen.add(url)
+            result.append({'name': item.get('fileName') or item.get('name') or 'Tệp đính kèm', 'url': url})
+    extra_lists = [payload.get('attachments') or []]
+    if isinstance(raw, dict):
+        extra_lists.append(raw.get('attachments') or [])
+    for items in extra_lists:
+        if not isinstance(items, list):
+            continue
+        for entry in items:
+            if isinstance(entry, str):
+                url = entry.strip()
+                name = Path(urlparse(url).path).name or 'Tệp đính kèm'
+            elif isinstance(entry, dict):
+                url = (entry.get('url') or entry.get('fileContentUrl') or '').strip()
+                name = entry.get('name') or entry.get('fileName') or Path(urlparse(url).path).name or 'Tệp đính kèm'
+            else:
+                continue
+            if is_trusted_media_url(url) and url not in seen:
+                seen.add(url)
+                result.append({'name': name, 'url': url})
     return result
+
+
+def _extracted_text_ready(payload):
+    extraction = payload.get('extraction')
+    if not isinstance(extraction, dict):
+        return False
+    files = extraction.get('files') or []
+    pages = [
+        p for f in files if isinstance(f, dict)
+        for p in (f.get('pages') or []) if isinstance(p, dict)
+    ]
+    total_chars = sum(len((p.get('text') or '').strip()) for p in pages)
+    return bool(pages) and total_chars >= 40
+
+
+def _is_confirmed_provider_source(payload, url, raw) -> bool:
+    source = payload.get('source')
+    if source == 'fireant':
+        return (
+            url.scheme == 'https'
+            and url.hostname == 'fireant.vn'
+            and isinstance(raw, dict)
+            and raw.get('type') == 1
+            and bool(re.fullmatch(r'/bai-viet/[^/]+/\d+', url.path))
+            and bool(raw.get('postID'))
+            and url.path.split('/')[-1] == str(raw.get('postID'))
+        )
+    if source == 'cafef':
+        return (
+            url.scheme == 'https'
+            and url.hostname == 'cafef.vn'
+            and isinstance(raw, dict)
+            and raw.get('provider') == 'cafef'
+            and bool(raw.get('article_id'))
+            and bool(
+                re.search(r'-\d{10,}\.chn$', url.path, re.IGNORECASE)
+                or re.fullmatch(r'/du-lieu/[a-z0-9]+-\d+/[^/]+\.chn', url.path)
+            )
+        )
+    return False
 
 
 def auto_review_reasons(payload):
@@ -43,10 +120,7 @@ def auto_review_reasons(payload):
         reasons.append('OCR_REVIEW_REQUIRED')
     url = urlparse(payload.get('url') or '')
     raw = payload.get('raw') or {}
-    if (payload.get('source') != 'fireant' or url.scheme != 'https' or url.hostname != 'fireant.vn'
-            or not isinstance(raw, dict) or raw.get('type') != 1
-            or not re.fullmatch(r'/bai-viet/[^/]+/\d+', url.path)
-            or not raw.get('postID') or url.path.split('/')[-1] != str(raw.get('postID'))):
+    if not _is_confirmed_provider_source(payload, url, raw):
         reasons.append('UNCONFIRMED_PROVIDER_SOURCE')
     if len((payload.get('title') or '').strip()) < 6: reasons.append('SHORT_TITLE')
     body = (payload.get('content') or '').strip()
@@ -59,7 +133,7 @@ def auto_review_reasons(payload):
         or re.search(r'(?:chi tiet|noi dung|so lieu|tai lieu|thong tin).{0,50}(?:trong|tai)\s+(?:hinh|anh)', folded)) if isinstance(raw, dict) else False
     if '<img' in raw_html.lower() and not payload.get('extraction') and image_text_required:
         reasons.append('OCR_REQUIRED')
-    elif attachments and (len(body) < 80 or (len(body) < 300 and re.search(r'nhu sau\s*[:.]?$|(?:xem|chi tiet).*(?:dinh kem|file|tai lieu)', folded))):
+    elif attachments and not payload.get('extraction') and (len(body) < 80 or (len(body) < 300 and re.search(r'nhu sau\s*[:.]?\s*(?:cac\s+(?:tap\s+tin|tep|file)\s+dinh\s+kem\b|$)|(?:xem|chi tiet).*(?:dinh kem|file|tai lieu)|\btap\s+tin\s+dinh\s+kem\b', folded))):
         reasons.append('ATTACHMENT_TEXT_REQUIRED')
     elif len(body) < 80 or len(body.split()) < 10:
         reasons.append('SHORT_OR_EMPTY_BODY')
@@ -321,7 +395,7 @@ class Queue:
             config = {**DEFAULT, **json.loads(c.execute('SELECT value FROM config WHERE id=1').fetchone()[0])}
         return {'counts': counts, 'job_counts': jobs, 'recent_jobs': recent,
                 'corpus_id': serving[0] if serving else default_corpus,
-                'schedule': {k: config[k] for k in ('enabled','hour','limit','auto_approve','auto_index','auto_activate')},
+                'schedule': {k: config[k] for k in ('enabled','hour','limit','provider','fallback_provider','auto_approve','auto_index','auto_activate')},
                 'observed_at': now()}
 
     def audit_page(self, offset=0, limit=30, category=None):
@@ -410,10 +484,18 @@ class Queue:
     def auto_review(self, actor, article_ids=None, recheck_previous=False, include_current=False):
         with self.connect() as c:
             if recheck_previous:
-                rows = c.execute("""SELECT a.id,a.payload FROM articles a JOIN reviews r ON r.id=
-                    (SELECT max(id) FROM reviews WHERE article_id=a.id)
-                    WHERE a.status='QUARANTINED' AND r.actor LIKE 'auto:%'
-                    AND (r.note LIKE 'source-quality-v1:%' OR ?) ORDER BY a.created_at LIMIT 500""", (include_current,)).fetchall()
+                if article_ids is not None and not article_ids:
+                    return {'approved': 0, 'quarantined': 0}
+                ids = sorted(article_ids) if article_ids is not None else None
+                id_clause = ('AND a.id IN (' + ','.join('?' for _ in ids) + ') ') if ids is not None else ''
+                v1_clause = '' if include_current else "AND r.note LIKE 'source-quality-v1:%' "
+                rows = c.execute(
+                    "SELECT a.id,a.payload FROM articles a JOIN reviews r ON r.id="
+                    "(SELECT max(id) FROM reviews WHERE article_id=a.id) "
+                    "WHERE a.status='QUARANTINED' AND r.actor LIKE 'auto:%' "
+                    + id_clause + v1_clause + "ORDER BY a.created_at LIMIT 500",
+                    tuple(ids) if ids is not None else (),
+                ).fetchall()
             elif article_ids is not None:
                 if not article_ids: return {'approved':0,'quarantined':0}
                 ids = sorted(article_ids)
@@ -424,7 +506,10 @@ class Queue:
             result = {'approved': 0, 'quarantined': 0}
             for row in rows:
                 if article_ids is not None and row['id'] not in article_ids: continue
-                reasons = auto_review_reasons(json.loads(row['payload']))
+                payload = json.loads(row['payload'])
+                reasons = auto_review_reasons(payload)
+                if reasons == ['OCR_REVIEW_REQUIRED'] and _extracted_text_ready(payload):
+                    reasons = []
                 decision = 'QUARANTINED' if reasons else 'APPROVED'
                 note = 'source-quality-v2: ' + (','.join(reasons) if reasons else 'PROVIDER_BODY_DATE_CHECKS_PASSED')
                 c.execute('INSERT INTO reviews(article_id,actor,decision,note,created_at) VALUES(?,?,?,?,?)',
@@ -522,6 +607,9 @@ class Queue:
     def audit(self, actor, action, resource, note=None):
         with self.connect() as c:
             c.execute('INSERT INTO audit(actor,action,resource,at,note) VALUES(?,?,?,?,?)', (actor,action,resource,now(),note))
+        if action == 'AUTO_PIPELINE' and resource:
+            from .crawl_notifications import notify_admins_crawl_outcome
+            notify_admins_crawl_outcome(self, str(resource))
 
     def repair_legacy_source_approvals(self):
         """Keep old approvals in history, but never advertise unread sources as ready."""
@@ -586,16 +674,287 @@ def collect_fireant(limit, *, symbols=None, max_pages=5, include_market=True):
     return articles, errors
 
 
+def _clean_cafef_content(text: str) -> str:
+    cleaned = ' '.join((text or '').split())
+    cleaned = re.sub(
+        r'^(?:[A-Z0-9&,\s]{2,30}:\s*Giá hiện tại\s+Thay đổi\s+Xem hồ sơ doanh nghiệp\s+)?(?:TIN MỚI\s+)?',
+        '',
+        cleaned,
+    )
+    return cleaned.strip()
+
+
+def _normalize_cafef_published_at(primary_value, fallback_value=None, url: str = '') -> str | None:
+    for candidate in (primary_value, fallback_value):
+        if not isinstance(candidate, str) or not candidate.strip():
+            continue
+        raw = candidate.strip()
+        try:
+            parsed = datetime.fromisoformat(raw.replace('Z', '+00:00'))
+            if parsed.tzinfo is None:
+                parsed = parsed.replace(tzinfo=TZ)
+            return parsed.isoformat()
+        except ValueError:
+            pass
+        m_dmy = re.search(r'(\d{1,2})[/-](\d{1,2})[/-](\d{4})(?:\s*[-–]?\s*(\d{1,2}):(\d{2}))?', raw)
+        if m_dmy:
+            day, month, year = int(m_dmy.group(1)), int(m_dmy.group(2)), int(m_dmy.group(3))
+            hour, minute = int(m_dmy.group(4) or 0), int(m_dmy.group(5) or 0)
+            try:
+                return datetime(year, month, day, hour, minute, tzinfo=TZ).isoformat()
+            except ValueError:
+                pass
+    m_url = re.search(r'-188(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})\d*\.chn$', url or '')
+    if m_url:
+        yy, mm, dd, hh, mi, ss = (int(g) for g in m_url.groups())
+        try:
+            return datetime(2000 + yy, mm, dd, hh, mi, ss, tzinfo=TZ).isoformat()
+        except ValueError:
+            pass
+    return None
+
+
+def _extract_cafef_symbols(title: str, raw_content: str, candidate_symbols=None) -> list[str]:
+    found = {s.strip().upper() for s in (candidate_symbols or []) if isinstance(s, str) and re.fullmatch(r'[A-Z]{3}', s.strip().upper())}
+    m_prefix = re.match(r'^\s*([A-Z]{3})\s*:', title or '')
+    if m_prefix:
+        found.add(m_prefix.group(1))
+    for m_mck in re.finditer(r'(?:MCK|Mã\s*CK)\s*:\s*([A-Z]{3})\b', raw_content or ''):
+        found.add(m_mck.group(1))
+    m_widget = re.match(r'^([A-Z0-9&,\s]{2,30}):\s*Giá hiện tại\s+Thay đổi', ' '.join((raw_content or '').split()))
+    if m_widget:
+        for tok in re.findall(r'\b[A-Z]{3}\b', m_widget.group(1)):
+            found.add(tok)
+    return sorted(found)
+
+
+def collect_cafef(limit, *, symbols=None, max_pages=5, include_market=True):
+    from collections import deque
+    import sys
+    root = Path(__file__).resolve().parents[3]
+    scraper_root = str(root / 'data_pipeline' / 'scrapers')
+    if scraper_root not in sys.path:
+        sys.path.insert(0, scraper_root)
+    from news.news_sources import cafef_candidates
+    from news.stock_news_collector import clean_url, fetch_article
+    articles, errors = [], []
+    by_url = {}
+    streams = deque(iter(cafef_candidates(symbol=s, max_pages=max_pages)) for s in (symbols or []))
+    if include_market:
+        streams.append(iter(cafef_candidates(max_pages=max_pages)))
+
+    def candidates():
+        while streams:
+            stream = streams.popleft()
+            try:
+                candidate = next(stream)
+            except StopIteration:
+                continue
+            except Exception as exc:
+                errors.append({'provider_id': None, 'code': type(exc).__name__, 'phase': 'LISTING',
+                               'error_detail': describe_error(exc, 'LISTING', provider='cafef')})
+                if len(errors) >= limit:
+                    return
+                continue
+            streams.append(stream)
+            cleaned = clean_url(candidate.get('url') or '')
+            if not cleaned or not cleaned.startswith('https://cafef.vn/'):
+                continue
+            if cleaned in by_url:
+                existing = by_url[cleaned]
+                existing['symbols'] = sorted(set(existing.get('symbols', [])) | set(candidate.get('symbols', [])))
+                continue
+            yield cleaned, candidate
+
+    for cleaned_url, candidate in candidates():
+        if len(articles) + len(errors) >= limit:
+            break
+        try:
+            fetched = fetch_article(cleaned_url, candidate)
+            if not isinstance(fetched, dict):
+                raise ValueError('INVALID_PROVIDER_RECORD')
+            final_url = clean_url(fetched.get('url') or cleaned_url)
+            if not final_url or urlparse(final_url).hostname != 'cafef.vn':
+                raise ValueError('INVALID_PROVIDER_RECORD')
+            raw_body = fetched.get('content') or ''
+            cleaned_body = _clean_cafef_content(raw_body)
+            title = (fetched.get('title') or candidate.get('title') or '').strip()
+            if not title or not cleaned_body:
+                raise ValueError('INVALID_PROVIDER_RECORD')
+            published_iso = _normalize_cafef_published_at(
+                fetched.get('published_at'),
+                candidate.get('published_at'),
+                final_url,
+            )
+            merged_symbols = _extract_cafef_symbols(
+                title,
+                raw_body,
+                list(fetched.get('symbols') or []) + list(candidate.get('symbols') or []),
+            )
+            article_id = str(fetched.get('id') or hashlib.sha256(final_url.encode('utf-8')).hexdigest()[:20])
+            raw_attachments = [u for u in (fetched.get('attachments') or []) if isinstance(u, str) and is_trusted_media_url(u)]
+            record = {
+                'url': final_url,
+                'title': title,
+                'description': (fetched.get('description') or candidate.get('description') or '').strip(),
+                'published_at': published_iso,
+                'symbols': merged_symbols,
+                'provider_id': article_id,
+                'source': 'cafef',
+                'content': cleaned_body,
+                'attachments': raw_attachments,
+                'raw': {
+                    'provider': 'cafef',
+                    'article_id': article_id,
+                    'candidate_url': candidate.get('url'),
+                    'description': (fetched.get('description') or candidate.get('description') or '').strip(),
+                    'attachments': raw_attachments,
+                },
+                'crawled_at': now(),
+            }
+            by_url[final_url] = record
+            by_url[cleaned_url] = record
+            articles.append(record)
+        except Exception as exc:
+            errors.append({'provider_id': cleaned_url, 'code': type(exc).__name__,
+                           'error_detail': describe_error(exc, 'FETCHING_ARTICLE', provider='cafef')})
+    return articles, errors
+
+
+def _run_provider_collector(provider: str, limit: int, *, symbols=None, max_pages=5, include_market=True):
+    if provider == 'cafef':
+        return collect_cafef(limit, symbols=symbols, max_pages=max_pages, include_market=include_market)
+    return collect_fireant(limit, symbols=symbols, max_pages=max_pages, include_market=include_market)
+
+
+def collect_with_fallback(cfg: dict):
+    primary = str(cfg.get('provider') or 'fireant').strip().lower()
+    if primary not in APPROVED_PROVIDERS:
+        primary = 'fireant'
+    raw_fallback = str(cfg.get('fallback_provider') if cfg.get('fallback_provider') is not None else 'cafef').strip().lower()
+    fallback = raw_fallback if raw_fallback in APPROVED_PROVIDERS and raw_fallback != primary else None
+
+    limit = int(cfg['limit'])
+    scope_kwargs = {
+        'symbols': cfg['symbols'],
+        'max_pages': cfg['max_pages'],
+        'include_market': cfg['include_market'],
+    }
+
+    primary_exc = None
+    try:
+        articles, errors = _run_provider_collector(primary, limit, **scope_kwargs)
+    except Exception as exc:
+        primary_exc = exc
+        articles, errors = [], [{
+            'provider_id': None,
+            'code': type(exc).__name__,
+            'phase': 'COLLECTING',
+            'error_detail': describe_error(exc, 'COLLECTING', provider=primary),
+        }]
+
+    severe_partial = bool(articles) and len(errors) >= max(3, len(articles) * 2) and len(articles) < limit
+    complete_outage = not articles and bool(errors)
+    if not fallback or not (primary_exc is not None or complete_outage or severe_partial):
+        if primary_exc is not None:
+            raise primary_exc
+        return articles, errors, {
+            'triggered': False,
+            'primary_provider': primary,
+            'fallback_provider': fallback or 'none',
+            'active_provider': primary,
+        }
+
+    remaining = max(1, limit - len(articles))
+    reason = (
+        f'{primary}:{type(primary_exc).__name__}'
+        if primary_exc is not None
+        else f'{primary}:0_articles_{len(errors)}_errors'
+        if complete_outage
+        else f'{primary}:partial_{len(articles)}_articles_{len(errors)}_errors'
+    )
+    try:
+        fb_articles, fb_errors = _run_provider_collector(fallback, remaining, **scope_kwargs)
+    except Exception as fb_exc:
+        if primary_exc is not None and not articles:
+            raise fb_exc from primary_exc
+        combined_errors = list(errors) + [{
+            'provider_id': None,
+            'code': type(fb_exc).__name__,
+            'phase': 'FALLBACK_COLLECTING',
+            'error_detail': describe_error(fb_exc, 'COLLECTING', provider=fallback),
+        }]
+        return articles, combined_errors, {
+            'triggered': True,
+            'succeeded': False,
+            'primary_provider': primary,
+            'fallback_provider': fallback,
+            'active_provider': primary,
+            'reason': reason,
+            'primary_error_count': len(errors),
+        }
+
+    if complete_outage and (fb_articles or not fb_errors):
+        return fb_articles, fb_errors, {
+            'triggered': True,
+            'succeeded': True,
+            'primary_provider': primary,
+            'fallback_provider': fallback,
+            'active_provider': fallback,
+            'reason': reason,
+            'primary_error_count': len(errors),
+            'primary_errors': errors[:10],
+            'fallback_fetched': len(fb_articles),
+        }
+
+    merged_articles = list(articles) + list(fb_articles)
+    merged_errors = list(fb_errors) if (fb_articles and not fb_errors) else (list(errors) + list(fb_errors))
+    return merged_articles, merged_errors, {
+        'triggered': True,
+        'succeeded': bool(fb_articles),
+        'primary_provider': primary,
+        'fallback_provider': fallback,
+        'active_provider': f'{primary}+{fallback}' if articles and fb_articles else (fallback if fb_articles else primary),
+        'reason': reason,
+        'primary_error_count': len(errors),
+        'fallback_fetched': len(fb_articles),
+    }
+
+
+def _called_from_run_full() -> bool:
+    import inspect
+    frame = inspect.currentframe()
+    try:
+        depth = 0
+        while frame is not None and depth < 8:
+            code = frame.f_code
+            if code.co_name == 'run_full' and 'admin_pipeline' in (code.co_filename or ''):
+                return True
+            frame = frame.f_back
+            depth += 1
+        return False
+    finally:
+        del frame
+
+
 @job_worker
-def crawl_job(queue, ident, collector=None, extractor=None):
+def crawl_job(queue, ident, collector=None, extractor=None, *, notify=None):
+    from_pipeline = _called_from_run_full()
     phase = 'COLLECTING'
+    active_provider = 'fireant'
     queue.update_job(ident, 'RUNNING', phase='COLLECTING')
     try:
         cfg = {**queue.config(), **queue.get_job(ident)['details'].get('crawl_scope', {})}
-        articles, errors = (collector(cfg['limit']) if collector else collect_fireant(cfg['limit'],
-            symbols=cfg['symbols'], max_pages=cfg['max_pages'], include_market=cfg['include_market']))
+        active_provider = str(cfg.get('provider') or 'fireant')
+        failover_meta = None
+        if collector:
+            articles, errors = collector(cfg['limit'])
+        else:
+            articles, errors, failover_meta = collect_with_fallback(cfg)
+            active_provider = str(failover_meta.get('active_provider') or active_provider)
         phase = 'SAVING_ARTICLES'
-        queue.update_job(ident, 'RUNNING', phase=phase, fetched=len(articles), errors=errors)
+        extra_progress = {'failover': failover_meta} if failover_meta else {}
+        queue.update_job(ident, 'RUNNING', phase=phase, fetched=len(articles), errors=errors, **extra_progress)
         created = 0
         new_ids = set()
         extraction_ids = set()
@@ -632,8 +991,13 @@ def crawl_job(queue, ident, collector=None, extractor=None):
                 # originals are immutable and marked SUPERSEDED, never approved.
             except Exception as exc:
                 if queue.get_job(ident)['status']=='INTERRUPTED': return
+                src_provider = 'fireant'
+                try:
+                    src_provider = str(queue.article(aid)['payload'].get('source') or active_provider)
+                except Exception:
+                    src_provider = active_provider
                 errors.append({'article_id':aid,'phase':'SOURCE_EXTRACTION','code':type(exc).__name__,
-                               'error_detail': describe_error(exc, 'SOURCE_EXTRACTION', provider='fireant')})
+                               'error_detail': describe_error(exc, 'SOURCE_EXTRACTION', provider=src_provider)})
                 current=queue.article(aid)
                 if (current['status']=='QUARANTINED' and current['reviews']
                         and current['reviews'][-1]['actor'].startswith('auto:')):
@@ -642,11 +1006,23 @@ def crawl_job(queue, ident, collector=None, extractor=None):
             queue.update_job(ident,'RUNNING',completed=position,total=len(extraction_ids),results=results,errors=errors)
         phase = 'REVIEWING'
         auto = queue.auto_review('crawl:' + ident, new_ids) if cfg['auto_approve'] else None
+        scope_fields = {k: cfg[k] for k in ('provider', 'fallback_provider', 'symbols', 'max_pages', 'include_market', 'limit') if k in cfg}
         queue.update_job(ident, 'PARTIAL' if errors else 'COMPLETED', phase='WAITING_REVIEW',
                          fetched=len(articles), new_articles=created, duplicates=len(articles)-created, errors=errors,
-                         extracted=len(results),results=results,auto_review=auto,
-                         scope={k:cfg[k] for k in ('provider','symbols','max_pages','include_market','limit')})
+                         extracted=len(results), results=results, auto_review=auto,
+                         scope=scope_fields, **extra_progress)
     except Exception as exc:
         if queue.get_job(ident)['status'] != 'INTERRUPTED':
             queue.update_job(ident, 'FAILED', phase=phase,
-                             **failure_fields(exc, phase, job_id=ident, provider='fireant'))
+                             **failure_fields(exc, phase, job_id=ident, provider=active_provider))
+    finally:
+        should_notify = notify if notify is not None else (not from_pipeline)
+        if not should_notify and from_pipeline:
+            try:
+                if queue.get_job(ident)['status'] == 'INTERRUPTED':
+                    should_notify = True
+            except Exception:
+                pass
+        if should_notify:
+            from .crawl_notifications import notify_admins_crawl_outcome
+            notify_admins_crawl_outcome(queue, ident)
