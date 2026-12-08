@@ -8,7 +8,7 @@ import { Button, Card, DataTable, ErrorState, Skeleton, Stat, StatusBadge } from
 import AdminLayout, { ADMIN_LINKS } from "./AdminLayout.jsx";
 import { staleFirst } from "../../shared/api/responseCache.js";
 import { getOverview } from "./overviewData.js";
-import { localTime, STATE_LABELS } from "./operationsApi.js";
+import { getOperations, localTime, STATE_LABELS } from "./operationsApi.js";
 import BudgetUsage from "./BudgetUsage.jsx";
 
 const TEXT_TONE = { success: "text-emerald-600", warning: "text-amber-600", error: "text-rose-600" };
@@ -92,9 +92,36 @@ function ActivityCard({ items, date, available }) {
   );
 }
 
-function ServicesCard({ services }) {
+function ServicesCard({ services, b3, onRefresh }) {
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState(null);
+  async function toggleB3() {
+    const next = !b3?.enabled;
+    const msg = next
+      ? "Bật kiểm duyệt nâng cao B3 (Evidence Gate & Verifier)? Chat sẽ chặt chẽ hơn nhưng tốn thêm lượt gọi Gemini và trả lời chậm hơn. Áp dụng từ câu hỏi kế tiếp."
+      : "Tắt kiểm duyệt nâng cao B3 (Evidence Gate & Verifier)? Chat sẽ quay về chế độ B1 (vẫn giữ kiểm tra nguồn cơ bản). Áp dụng từ câu hỏi kế tiếp.";
+    if (!window.confirm(msg)) return;
+    setBusy(true);
+    setNotice(null);
+    try {
+      await getOperations("/b3", undefined, { method: "PUT", body: { enabled: next, reason: "Cập nhật từ Tổng quan vận hành" } });
+      setNotice({ ok: true, text: next ? "Đã bật Evidence Gate & Verifier (B3)." : "Đã tắt Evidence Gate & Verifier (B3)." });
+      onRefresh?.();
+    } catch (e) {
+      setNotice({ ok: false, text: e.message || "Không thể cập nhật trạng thái B3." });
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
-    <Card title="Dịch vụ cốt lõi" action={<span className="text-[11px] font-semibold text-slate-400">{services.length} dịch vụ</span>}>
+    <Card title="Dịch vụ cốt lõi" action={b3 ? (
+      <div className="flex items-center gap-2">
+        <Button size="sm" variant={b3.enabled ? "secondary" : "primary"} disabled={busy} onClick={toggleB3}>
+          {busy ? "Đang lưu..." : b3.enabled ? "Tắt B3" : "Bật B3"}
+        </Button>
+      </div>
+    ) : <span className="text-[11px] font-semibold text-slate-400">{services.length} dịch vụ</span>}>
+      {notice && <p role={notice.ok ? "status" : "alert"} className={`mb-3 rounded-lg border px-3 py-2 text-xs ${notice.ok ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-rose-200 bg-rose-50 text-rose-800"}`}>{notice.text}</p>}
       <ul className="-my-2.5 divide-y divide-slate-100">
         {services.map((s) => (
           <li key={s.id} className="flex items-center justify-between gap-3 py-2.5">
@@ -110,7 +137,7 @@ function ServicesCard({ services }) {
   );
 }
 
-function OverviewContent({ data }) {
+function OverviewContent({ data, onRefresh }) {
   return <div className="desk-operations-center">
     <section className="desk-attention"><div><h2>Hàng đợi nội dung</h2><p>Theo dõi bài chờ duyệt, nguồn cần kiểm tra và nội dung chờ lưu.</p></div>
       <div className="desk-attention-links">{[
@@ -127,7 +154,7 @@ function OverviewContent({ data }) {
     </section>
     <div className="desk-operations-columns"><div className="desk-operations-primary">
       <ActivityCard items={data.activities} date={data.activityDate} available={data.journalAvailable} />
-    </div><aside className="desk-operations-aside"><AlertsCard alerts={data.alerts} /><ServicesCard services={data.services} /></aside></div>
+    </div><aside className="desk-operations-aside"><AlertsCard alerts={data.alerts} /><ServicesCard services={data.services} b3={data.b3} onRefresh={onRefresh} /></aside></div>
     <details className="desk-operation-resources"><summary><AppIcon name="compare" /><span>Ngân sách API và mức sử dụng token</span><small>Mở để xem chi tiết</small></summary><div className="desk-resource-content">
       {data.telemetry && <Card title="Token sử dụng hôm nay" action={<StatusBadge tone={data.telemetry.unknown_calls ? "warning" : "success"}>{data.telemetry.unknown_calls ? "Có lần gọi chưa xác định" : "Đã kết nối"}</StatusBadge>}>
         <div className="grid gap-4 sm:grid-cols-3">{[["Đầu vào", data.telemetry.input_tokens], ["Đầu ra", data.telemetry.output_tokens], ["Tổng do model báo", data.telemetry.total_tokens]].map(([label, value]) => <div key={label}><p className="text-xs text-slate-500">{label}</p><p className="mt-1 text-xl font-semibold">{value.toLocaleString("vi-VN")}</p></div>)}</div>
@@ -217,7 +244,7 @@ export default function AdminOverviewPage() {
 
       {loading && !data && <Skeleton rows={6} />}
       {error && <ErrorState message={error} onRetry={load} />}
-      {data && <><p className="text-xs text-slate-500">Cập nhật: {localTime(data.operations.observed_at)} · Tự cập nhật mỗi 30 giây{error ? " · Dữ liệu lần tải trước" : ""}</p><OverviewContent data={data} /></>}
+      {data && <><p className="text-xs text-slate-500">Cập nhật: {localTime(data.operations.observed_at)} · Tự cập nhật mỗi 30 giây{error ? " · Dữ liệu lần tải trước" : ""}</p><OverviewContent data={data} onRefresh={load} /></>}
     </AdminLayout>
   );
 }

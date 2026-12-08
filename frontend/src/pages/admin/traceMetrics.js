@@ -89,20 +89,26 @@ export function b3View(details) {
  * Ba thẻ dịch vụ của trang Tổng quan (Graph, Evidence Gate, Verifier) từ tổng hợp trong ngày.
  * Chỉ nói điều đã đo: chưa có lượt nào được ghi nhận thì giữ trạng thái "chưa có dữ liệu".
  */
-export function pipelineServices(pipeline) {
+export function pipelineServices(pipeline, b3Runtime = null) {
   const none = { label: "Chưa có lượt hỏi", tone: "neutral" };
   const seen = pipeline?.requests_observed || 0;
   const b3 = pipeline?.b3 || {};
-  const gateOn = b3.b3_evidence_gate, verifierOn = b3.b3_answer_verification;
+  const hasRuntime = typeof b3Runtime?.enabled === "boolean";
+  const gateOn = hasRuntime ? b3Runtime.enabled : b3.b3_evidence_gate;
+  const verifierOn = hasRuntime ? b3Runtime.enabled : b3.b3_answer_verification;
   const b3Label = flag => flag === undefined ? none.label : flag ? "Đang bật" : "Đang tắt";
   return [
     { id: "graph", name: "Graph Service", ...(seen ? { label: `${pipeline.graph_calls} lần hôm nay`, tone: pipeline.graph_calls ? "success" : "neutral" } : none),
       desc: seen ? `Trong ${seen} lượt hỏi được ghi nhận. Tuyến: ${Object.entries(pipeline.routes || {}).map(([route, n]) => `${route} ${n}`).join(", ") || "chưa có"}. Gọi vector: ${pipeline.vector_calls}.`
         : "Số lần Chat đọc đồ thị tri thức, đo theo từng lượt hỏi thật." },
     { id: "gate", name: "Evidence Gate", label: b3Label(gateOn), tone: gateOn ? "success" : "neutral",
-      desc: seen ? `Gate B3 ${gateOn === false ? "tắt theo cấu hình" : "chưa rõ"}. Kiểm tra nguồn của B1: ${pipeline.grounded_answers} câu trả lời có nguồn, ${pipeline.drafts_rejected_by_source_check} bản nháp Gemini bị bác.`
-        : "Kiểm tra bằng chứng trước khi trả lời." },
+      toggleB3: hasRuntime, b3Enabled: !!gateOn,
+      desc: seen ? `Gate B3 ${gateOn === true ? "đang bật theo cấu hình" : gateOn === false ? "tắt theo cấu hình" : "chưa rõ"}. Kiểm tra nguồn của B1: ${pipeline.grounded_answers} câu trả lời có nguồn, ${pipeline.drafts_rejected_by_source_check} bản nháp Gemini bị bác.`
+        : (gateOn ? "Evidence Gate B3 đang bật — lọc bằng chứng trước khi trả lời (áp dụng cho lượt hỏi tiếp theo)." : "Kiểm tra bằng chứng trước khi trả lời.") },
     { id: "verifier", name: "Verifier", label: b3Label(verifierOn), tone: verifierOn ? "success" : "neutral",
-      desc: verifierOn === false ? "Answer Verification B3 tắt trong cấu hình nên chưa có tỷ lệ luận điểm được hỗ trợ." : "Xác minh luận điểm của câu trả lời so với nguồn." },
+      toggleB3: hasRuntime, b3Enabled: !!verifierOn,
+      desc: verifierOn === true ? "Answer Verification B3 đang bật — xác minh từng luận điểm của câu trả lời so với nguồn."
+        : verifierOn === false ? "Answer Verification B3 tắt trong cấu hình nên chưa có tỷ lệ luận điểm được hỗ trợ."
+        : "Xác minh luận điểm của câu trả lời so với nguồn." },
   ];
 }

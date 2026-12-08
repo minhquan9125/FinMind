@@ -5,8 +5,10 @@ The existing evidence validators run before either model sees source material.
 """
 import asyncio
 import copy
+from datetime import datetime, timezone
 import json
 import os
+from pathlib import Path
 import time
 
 from ..b1_answering.core.policy import Budget, Limits, PolicyError
@@ -18,6 +20,51 @@ CHECKS = ('relevance', 'entity', 'period', 'unit', 'statement_scope',
           'freshness', 'consistency', 'branch_coverage')
 CLAIM_CHECKS = ('supported', 'entity', 'period', 'unit', 'numerical_accuracy',
                 'statement_scope', 'negation', 'causality', 'citation_coverage')
+_RUNTIME_FILE = 'b3-runtime.json'
+
+
+def _runtime_path(root=None):
+    if root is None:
+        from ..core.config import get_settings
+        root = get_settings().admin_ingestion_directory
+    return Path(root) / _RUNTIME_FILE
+
+
+def runtime_state(root=None):
+    env_flag = os.getenv('FINMIND_B3_ENABLED', '0').strip().lower() in ('1', 'true')
+    try:
+        path = _runtime_path(root)
+        if path.is_file():
+            raw = json.loads(path.read_text(encoding='utf-8'))
+            if isinstance(raw, dict) and isinstance(raw.get('enabled'), bool):
+                return {
+                    'enabled': raw['enabled'],
+                    'source': 'runtime',
+                    'updated_at': raw.get('updated_at'),
+                    'updated_by': raw.get('updated_by'),
+                    'reason': raw.get('reason') or '',
+                }
+    except Exception:
+        pass
+    return {'enabled': env_flag, 'source': 'env', 'updated_at': None, 'updated_by': None, 'reason': ''}
+
+
+def set_runtime_enabled(flag, *, actor, reason='', root=None):
+    if type(flag) is not bool:
+        raise ValueError('b3_enabled must be a boolean')
+    path = _runtime_path(root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        'enabled': flag,
+        'source': 'runtime',
+        'updated_at': datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z'),
+        'updated_by': str(actor),
+        'reason': (reason or '').strip()[:500],
+    }
+    tmp = path.with_suffix('.tmp')
+    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding='utf-8')
+    tmp.replace(path)
+    return payload
 
 
 def enabled(value=None):
@@ -25,7 +72,7 @@ def enabled(value=None):
         if type(value) is not bool:
             raise ValueError('b3_enabled must be a boolean')
         return value
-    return os.getenv('FINMIND_B3_ENABLED', '0').strip().lower() in ('1', 'true')
+    return runtime_state()['enabled']
 
 
 class VerificationError(Exception):

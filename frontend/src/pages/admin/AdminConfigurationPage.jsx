@@ -5,12 +5,51 @@ import AdminLimitsPanel from "./AdminLimitsPanel.jsx";
 import BudgetUsage, { money } from "./BudgetUsage.jsx";
 import { getOperations, localTime } from "./operationsApi.js";
 
-// Hai nhóm này chưa có giá trị cấu hình tương ứng trong hệ thống: Evidence Gate B3 và Verifier đang tắt,
-// còn giới hạn truy xuất là hằng số trong mã. Không hiển thị số mẫu; giới hạn Token đã chuyển sang bảng sửa được.
 const READONLY_NOTES = [
-  ["Ngưỡng bằng chứng (Evidence Gate / Verifier)", "Evidence Gate B3 và Answer Verification B3 đang tắt trong cấu hình nên chưa có ngưỡng để chỉnh. Việc kiểm tra nguồn của B1 (đoạn trích, số liệu, trích dẫn) luôn chạy và xem được ở từng truy vấn."],
   ["Truy xuất & hợp nhất", "Số ứng viên Vector, quan hệ Graph và hợp nhất kết quả là hằng số trong mã truy xuất, chưa có cấu hình nên chưa sửa được trên giao diện."],
 ];
+
+function B3ToggleCard() {
+  const [state, setState] = useState(null), [busy, setBusy] = useState(false), [notice, setNotice] = useState(null);
+  useEffect(() => {
+    const abort = new AbortController();
+    getOperations("/b3", abort.signal).then(res => { if (!abort.signal.aborted) setState(res); }).catch(() => {});
+    return () => abort.abort();
+  }, []);
+  async function toggle() {
+    if (!state) return;
+    const next = !state.enabled;
+    const msg = next
+      ? "Bật kiểm duyệt nâng cao B3 (Evidence Gate & Verifier)? Chat sẽ chặt chẽ hơn nhưng tốn thêm lượt gọi Gemini và chậm hơn. Áp dụng từ câu hỏi kế tiếp."
+      : "Tắt kiểm duyệt nâng cao B3 (Evidence Gate & Verifier)? Chat sẽ quay về chế độ kiểm tra nguồn B1 mặc định.";
+    if (!window.confirm(msg)) return;
+    setBusy(true); setNotice(null);
+    try {
+      const updated = await getOperations("/b3", undefined, { method: "PUT", body: { enabled: next, reason: "Cập nhật từ Cấu hình hệ thống" } });
+      setState(updated);
+      setNotice({ ok: true, text: next ? "Đã bật Evidence Gate & Verifier (B3) từ câu hỏi kế tiếp." : "Đã tắt Evidence Gate & Verifier (B3)." });
+    } catch (e) {
+      setNotice({ ok: false, text: e.message || "Không thể cập nhật trạng thái B3." });
+    } finally { setBusy(false); }
+  }
+  return (
+    <Card title="Kiểm duyệt nâng cao B3 (Evidence Gate & Verifier)"
+      action={state ? <StatusBadge tone={state.enabled ? "success" : "neutral"}>{state.enabled ? "Đang bật" : "Đang tắt"}</StatusBadge> : <StatusBadge>Đang tải</StatusBadge>}>
+      <p className="text-sm text-slate-600">
+        {state?.enabled
+          ? "Evidence Gate và Answer Verification B3 đang bật — mỗi lượt hỏi sẽ lọc bằng chứng và xác minh từng luận điểm so với nguồn (tốn thêm lượt gọi Gemini)."
+          : "Evidence Gate và Answer Verification B3 đang tắt. Việc kiểm tra nguồn của B1 (đoạn trích, số liệu, trích dẫn) vẫn luôn chạy."}
+      </p>
+      {notice && <p role={notice.ok ? "status" : "alert"} className={`mt-3 rounded-lg border px-3 py-2 text-xs ${notice.ok ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-rose-200 bg-rose-50 text-rose-800"}`}>{notice.text}</p>}
+      {state && <div className="mt-4 flex flex-wrap items-center gap-3">
+        <Button variant={state.enabled ? "secondary" : "primary"} disabled={busy} onClick={toggle}>
+          {busy ? "Đang lưu..." : state.enabled ? "Tắt Evidence Gate & Verifier (B3)" : "Bật Evidence Gate & Verifier (B3)"}
+        </Button>
+        {state.updated_at && <span className="text-xs text-slate-500">Cập nhật: {localTime(state.updated_at)}</span>}
+      </div>}
+    </Card>
+  );
+}
 
 export default function AdminConfigurationPage() {
   const [data, setData] = useState(null), [form, setForm] = useState(null), [reason, setReason] = useState("");
@@ -60,7 +99,7 @@ export default function AdminConfigurationPage() {
         </fieldset>
       </form>
       <AdminLimitsPanel />
-      <section className="grid items-start gap-5 lg:grid-cols-2">{READONLY_NOTES.map(([title, text]) => <Card key={title} title={title} action={<StatusBadge>Chưa có cấu hình</StatusBadge>}><p className="text-sm text-slate-600">{text}</p></Card>)}</section>
+      <section className="grid items-start gap-5 lg:grid-cols-2"><B3ToggleCard />{READONLY_NOTES.map(([title, text]) => <Card key={title} title={title} action={<StatusBadge>Chưa có cấu hình</StatusBadge>}><p className="text-sm text-slate-600">{text}</p></Card>)}</section>
       <Card title="Lịch sử phiên bản cấu hình"><div className="space-y-3">{data.history.map((version, index) => <details key={version.id} className="rounded-lg border p-3"><summary className="cursor-pointer text-sm">{localTime(version.created_at)} · {index === 0 ? "Đang áp dụng" : "Đã thay thế"} · {({ free: "Miễn phí", paid: "Trả phí", unconfigured: "Chưa cấu hình" })[version.config.mode] || version.config.mode} · {money(version.config.limit_usd)}</summary><p className="mt-2 break-all text-xs text-slate-500">Người lưu: {version.actor}</p><p className="mt-2 text-sm">{version.reason}</p><pre className="mt-3 overflow-auto whitespace-pre-wrap text-xs">{JSON.stringify(version.config, null, 2)}</pre></details>)}{!data.history.length && <p className="text-sm text-slate-500">Chưa có phiên bản đã lưu.</p>}</div></Card>
     </>}
   </AdminLayout>;

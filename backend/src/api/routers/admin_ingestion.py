@@ -60,6 +60,8 @@ async def overview(request: Request, principal: Principal = Depends(data_ops)):
         part(lambda: ResearchMetrics(settings.admin_ingestion_directory).summary()),
         part(lambda: ApiBudget(settings.admin_ingestion_directory).snapshot()) if is_admin else asyncio.sleep(0, result={'status': 'restricted'}))
     data.update(telemetry=telemetry, api_budget=api_budget)
+    from ...b3_verification.service import runtime_state as b3_runtime_state
+    data['b3'] = b3_runtime_state(settings.admin_ingestion_directory)
     # Warmup only proves local initialization, not the availability of the LLM provider.
     data['initialization'] = {
         key: getattr(request.app.state, key + '_warmup', {}).get('status', 'not_started')
@@ -594,6 +596,31 @@ async def update_limits(payload: LimitsUpdate, principal=Depends(admin_only)):
         limits_changed()                      # chat in this process applies it from the next question
         queue().audit(str(principal.user_id), 'LIMITS_CONFIG', 'b1-limits')
         return _limits_view(root)
+    return await run_in_threadpool(lambda: operation(save))
+
+
+class B3ConfigUpdate(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    enabled: bool
+    reason: str = Field(default='Cập nhật từ trang quản trị', max_length=500)
+
+
+@router.get('/b3', dependencies=[Depends(admin_only)])
+async def b3_status():
+    from ...b3_verification.service import runtime_state
+    return await run_in_threadpool(lambda: runtime_state(get_settings().admin_ingestion_directory))
+
+
+@router.put('/b3')
+async def update_b3_status(payload: B3ConfigUpdate, principal=Depends(admin_only)):
+    """Toggle experimental B3 Evidence Gate & Verifier at runtime without restarting."""
+    from ...b3_verification.service import set_runtime_enabled
+    root = get_settings().admin_ingestion_directory
+
+    def save():
+        state = set_runtime_enabled(payload.enabled, actor=principal.user_id, reason=payload.reason, root=root)
+        queue().audit(str(principal.user_id), 'B3_CONFIG', 'enabled' if payload.enabled else 'disabled')
+        return state
     return await run_in_threadpool(lambda: operation(save))
 
 

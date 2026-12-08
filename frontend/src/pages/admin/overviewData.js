@@ -46,10 +46,12 @@ export function overviewData(operations, journal = null) {
         RESTORE_CORPUS: "Khôi phục phiên kho dữ liệu",
         AUTO_PIPELINE: "Chạy chuỗi tự động thu thập & nạp dữ liệu",
         DELETE_ARTICLE: "Xóa bài viết khỏi hàng đợi",
+        B3_CONFIG: "Bật/tắt kiểm duyệt nâng cao B3",
       })[e.action] || e.action}`,
       resource: e.resource })),
     activityDate: "Giờ Việt Nam",
-    services: [...measured, { id: "telemetry", name: "Telemetry", tone: telemetry ? "success" : "warning", label: telemetry ? "Đã kết nối" : "Chưa đọc được", desc: "Ghi nhận truy vấn Chat và token Gemini trên máy này." }, ...pipelineServices(telemetry?.pipeline)],
+    b3: operations.b3 || null,
+    services: [...measured, { id: "telemetry", name: "Telemetry", tone: telemetry ? "success" : "warning", label: telemetry ? "Đã kết nối" : "Chưa đọc được", desc: "Ghi nhận truy vấn Chat và token Gemini trên máy này." }, ...pipelineServices(telemetry?.pipeline, operations.b3)],
   };
 }
 
