@@ -452,6 +452,91 @@ def test_layer2_llm_nlu_understands_freeform_questions_without_regex():
     assert "49,2" in r3["answering"]["draft"]
 
 
+def test_recent_company_events_latest_company_data_and_bare_report_label_routing():
+    from datetime import date
+    from unittest.mock import AsyncMock, patch
+    from src.retrieval_orchestration.hybrid_router.decision_engine import DecisionEngine, ScopeResolver, SessionScope
+    from src.retrieval_orchestration.web_chat_router import WebChatRouter
+
+    today = date(2026, 12, 9)
+    ctx_fpt = {"companies": ["FPT"], "periods": ["CURRENT"], "source_type": "BCTC"}
+    resolver = ScopeResolver()
+
+    # 1. "sự kiện fpt gần đây" / typo "sư kiện fpt gần đây" -> NEWS, never Neo4j EVENT_IMPACT graph traversal
+    for q in ("sự kiện fpt gần đây", "sư kiện fpt gần đây", "sự kiện mới nhất của FPT"):
+        resolved = resolver.resolve(q, SessionScope())
+        assert resolved.scope.topic != "EVENT_IMPACT", q
+        assert resolved.route_hint != "BOTH", q
+        decision = live_research.analyze_live(q, ctx_fpt, today=today)
+        assert decision["decision"] == "MARKET_LOOKUP", q
+        assert decision["scope"]["source_type"] == "NEWS", q
+        assert decision["scope"]["companies"] == ["FPT"], q
+
+    # Impact/incident queries still route to BOTH / EVENT_IMPACT
+    impact_resolved = resolver.resolve("sự kiện X ảnh hưởng thế nào đến FPT?", SessionScope())
+    assert impact_resolved.route_hint == "BOTH"
+    assert impact_resolved.scope.topic == "EVENT_IMPACT"
+
+    # End-to-end LiveResearchService must answer "sự kiện fpt gần đây" via stored news without touching Graph
+    class StubPredictor:
+        model_version = "stub"
+        def predict(self, question):
+            return (0.1, 0.9)
+
+    class EmptyRetriever:
+        async def retrieve(self, question, scope):
+            return {"items": []}
+
+    graph = AsyncMock()
+    router = WebChatRouter(lambda: DecisionEngine(StubPredictor()), graph, EmptyRetriever())
+    service = live_research.LiveResearchService(EmptyRetriever(), hybrid_router=router)
+    with patch("src.retrieval_orchestration.stored_news.latest_news", AsyncMock(return_value={"items": []})):
+        res_ev = asyncio.run(service.answer("sự kiện fpt gần đây", str(uuid4()), context=ctx_fpt, today=today))
+    assert res_ev["reason_code"] == "NO_STORED_NEWS"
+    assert res_ev["scope"]["source_type"] == "NEWS"
+    graph.retrieve.assert_not_awaited()
+
+    # 2. "dữ liệu mới nhất về fpt" -> MARKET_ANALYSIS for FPT, never 10-ticker SYSTEM_DATA_COVERAGE
+    latest_dec = live_research.analyze_live("dữ liệu mới nhất về fpt", ctx_fpt, today=today)
+    assert latest_dec["decision"] == "MARKET_LOOKUP"
+    assert latest_dec["scope"]["source_type"] == "MARKET_ANALYSIS"
+    assert latest_dec["scope"]["companies"] == ["FPT"]
+
+    # Even if Layer-2 LLM misclassifies a company-specific phrasing as DATA_COVERAGE, never dump global 10-ticker text
+    class MisclassifyingNLU:
+        async def count_tokens(self, body):
+            return 40
+        async def generate(self, body):
+            return {"payload": {"action": "DATA_COVERAGE", "sector": "ALL", "symbol": None}, "usage": {"total_tokens": 50}}
+
+    class StubMarket:
+        def __init__(self):
+            self.seen = []
+        async def lookup(self, scope, *, previous_pack=None):
+            self.seen.append(scope)
+            return {"status": "NO_DATA", "reason_code": "NO_MARKET_ANALYSIS_EVIDENCE", "message": "stub"}
+
+    stub_market = StubMarket()
+    eng = live_research.LiveResearchService(EmptyRetriever(), provider=MisclassifyingNLU(), market=stub_market)
+    res_cov = asyncio.run(eng.answer("dữ liệu FPT có gì đáng chú ý", str(uuid4()), context=ctx_fpt, today=today))
+    assert res_cov["reason_code"] != "SYSTEM_DATA_COVERAGE"
+    assert stub_market.seen and stub_market.seen[0]["companies"] == ["FPT"]
+
+    # 3. Bare report label ("Báo cáo tài chính (BCTC) & Báo cáo thường niên (BCTN)") -> clarify topic with options
+    bare = live_research.analyze_live("Báo cáo tài chính (BCTC) & Báo cáo thường niên (BCTN)", ctx_fpt, today=today)
+    assert bare["decision"] == "ASK_CLARIFICATION"
+    assert bare["reason_code"] == "MISSING_ANNUAL_TOPIC"
+    labels = [opt["label"] for opt in bare["clarification_options"]]
+    assert "Doanh thu thuần FPT" in labels
+    assert any("BCTN" in lbl for lbl in labels)
+    # Clicking the suggested BCTC or BCTN option resolves into SEARCH cleanly
+    follow_bctc = live_research.analyze_live("Doanh thu thuần FPT", bare["scope"], today=today)
+    assert follow_bctc["decision"] == "SEARCH" and follow_bctc["scope"]["source_type"] == "BCTC"
+    follow_bctn = live_research.analyze_live("Chiến lược phát triển của FPT trong BCTN mới nhất", bare["scope"], today=today)
+    assert follow_bctn["decision"] == "SEARCH" and follow_bctn["scope"]["source_type"] == "BCTN"
+
+
+
 
 
 

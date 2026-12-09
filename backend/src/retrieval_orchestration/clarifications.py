@@ -165,6 +165,17 @@ def apply_clarification(decision, previous, today):
         field, label = 'period', 'một kỳ hợp lệ'
         keys = [f'TEXT:quý 2/{today.year}', f'TEXT:năm {today.year-1}']
         message = decision['message']
+    elif reason == 'MISSING_ANNUAL_TOPIC':
+        sym = (scope.get('companies') or [''])[0]
+        suffix = f' {sym}' if sym else ''
+        field, label = 'annual_topic', 'nội dung báo cáo'
+        keys = [
+            f'TEXT:Doanh thu thuần{suffix}',
+            f'TEXT:Lợi nhuận sau thuế{suffix}',
+            f'TEXT:Chiến lược phát triển của{suffix} trong BCTN mới nhất',
+            f'TEXT:Phân tích{suffix}',
+        ]
+        message = decision['message']
     else:
         field, label, keys = reason, 'thông tin được hỏi', ['TEXT:/moi']
         message = decision['message']

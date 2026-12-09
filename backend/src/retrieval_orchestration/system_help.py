@@ -47,7 +47,7 @@ _NLU_PROMPT = (
     '- COMPANIES: hỏi hệ thống hỗ trợ/có bao nhiêu/những mã cổ phiếu, công ty, ngân hàng hay mã công nghệ nào '
     '(kể cả nói tự nhiên kiểu "ở đây xem được mấy con", "web có hỗ trợ mã bank nào không"). Đặt sector=BANK nếu hỏi riêng ngân hàng, TECH nếu hỏi riêng công nghệ, còn lại ALL.\n'
     '- CAPABILITIES: hỏi FinMind là gì, làm được gì, dùng ra sao, mới vào nên hỏi gì, ví dụ câu hỏi.\n'
-    '- DATA_COVERAGE: hỏi nguồn dữ liệu, kho dữ liệu gồm những gì, dữ liệu cập nhật đến khi nào.\n'
+    '- DATA_COVERAGE: CHỈ dùng khi hỏi chung về nguồn dữ liệu hoặc kho dữ liệu của toàn hệ thống FinMind (KHÔNG nhắc mã hay tên công ty cụ thể). Nếu người dùng hỏi "dữ liệu/thông tin mới nhất về FPT" hoặc về 1 mã cụ thể thì KHÔNG chọn DATA_COVERAGE mà chọn ANALYSIS hoặc NEWS kèm symbol.\n'
     '- PRICE: hỏi giá hiện tại/trong phiên của 1 mã cụ thể (ví dụ "giá Vietcombank lúc này sao rồi"). Điền symbol là mã 3 chữ cái (VD: VCB).\n'
     '- NEWS: hỏi tin tức gần đây của 1 mã cụ thể (ví dụ "FPT dạo này có tin gì hot"). Điền symbol.\n'
     '- ANALYSIS: hỏi đánh giá/tình hình hoạt động/làm ăn/nhận định tổng quan của 1 mã cụ thể (ví dụ "FPT dạo này làm ăn ổn không"). Điền symbol.\n'

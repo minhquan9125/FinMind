@@ -76,6 +76,8 @@ EVENT_TERMS = (
     "thanh tra", "bi phat", "xu phat", "khoi to", "tin don", "su kien",
     "bat tay", "hop tac", "dieu tra", "truy to", "tam giam",
 )
+# Specific incident/relationship event triggers; plain "su kien <company> gan day" is news, not graph traversal.
+_INCIDENT_EVENT_TERMS = tuple(term for term in EVENT_TERMS if term != "su kien")
 MACRO_TERMS = ("lai suat", "ty gia", "lam phat", "gia dau", "thue", "chinh sach",
                "dau tu cong", "gdp", "tin dung", "cung tien")
 IMPACT_TERMS = ("anh huong", "tac dong", "huong loi", "thiet hai", "rui ro")
@@ -113,8 +115,11 @@ def resolve_intent(text, companies, industry, metric=None, entity_mentions=()):
         content_text = re.sub(r"\b(?:bao cao thuong nien|bao cao tai chinh|bctn|bctc|bao cao|tin tuc|bai bao|theo tin)\b", " ", content_text)
     content = (metric is not None or contains(content_text, CONTENT_TERMS)
                or bool(re.search(r"\b(?:ke hoach|du an|chien luoc)\b.*\bai\b", text)))
-    event = contains(text, EVENT_TERMS)
     impact = contains(text, IMPACT_TERMS)
+    event = contains(text, _INCIDENT_EVENT_TERMS) or (
+        contains(text, ("su kien",))
+        and (impact or graph or bool(entity_mentions) or contains(text, ("tham gia", "lien quan")))
+    )
     macro = contains(text, MACRO_TERMS)
     analysis = contains(text, MARKET_ANALYSIS_TERMS)
 

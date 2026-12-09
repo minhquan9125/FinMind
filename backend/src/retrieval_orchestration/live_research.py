@@ -158,7 +158,15 @@ def _market_intent(norm, context, today):
     query = article_query(norm)
     if query:
         return {'kind': 'NEWS', 'day': None, 'action': 'SUMMARY' if 'tom tat' in norm else 'DETAIL', 'query': query}
-    news = bool(re.search(r'\b(?:tin tuc|tin|news)\b', norm))
+    plain_event_news = bool(
+        re.search(r'\bsu kien\b', norm)
+        and not re.search(
+            r'\b(?:bi bat|bat giu|khoi to|dieu tra|truy to|tam giam|thanh tra|vu chay|'
+            r'anh huong|tac dong|bctc|bctn|bao cao|thuong nien|tham gia|lien quan)\b',
+            norm,
+        )
+    )
+    news = bool(re.search(r'\b(?:tin tuc|tin|news)\b', norm) or plain_event_news)
     # "đánh giá" (evaluate) is not "giá" (price).
     priced = re.sub(r'\b(?:danh|dinh) gia\b', ' ', norm)  # "định giá" (valuation) is not "giá" either
     short_price = re.search(r'\bgia\s+([a-z]{3})\b', priced)
@@ -168,9 +176,16 @@ def _market_intent(norm, context, today):
         r'\b(?:vi sao|tai sao|nguyen nhan|do dau|ly do|tac dong|anh huong|he qua)\b', norm
     ))
     explicit_trend = bool(re.search(r'\bky thuat\b|\bxu huong (?:gia|co phieu|ma)\b', norm))
+    latest_company_overview = bool(
+        re.search(r'\b(?:du lieu|cap nhat|dien bien)\s+(?:moi nhat|gan nhat|hien tai)\b', norm)
+        and not re.search(
+            r'\b(?:he thong|finmind|kho du lieu|lay tu dau|nguon nao|den ngay nao|nhung ma|bao nhieu ma)\b',
+            norm,
+        )
+    )
     trend = bool(re.search(
         r'\b(?:dao nay|gan day|tinh hinh|khoi sac|trien vong|bien dong|the nao)\b', norm
-    ) or explicit_trend or (
+    ) or explicit_trend or latest_company_overview or (
         # "phan tich fpt" asks for an analysis, not a metric; questions about a report's content stay with reports.
         re.search(r'\b(?:phan tich|danh gia|manh hay yeu|manh yeu)\b', norm)
         and not re.search(r'\b(?:bctc|bctn|bao cao|thuong nien|thuyet minh|chien luoc|tai lieu)\b', norm)
@@ -294,6 +309,23 @@ def _annual_company_question(question, previous, companies):
     return question
 
 
+def _bare_report_label(norm, companies):
+    """True when the user only typed report type labels (e.g. 'Báo cáo tài chính (BCTC) & Báo cáo thường niên (BCTN)') without asking a topic."""
+    cleaned = norm
+    for phrase in (
+        'bao cao tai chinh', 'bao cao thuong nien', 'annual report',
+        'financial statement', 'bctc', 'bctn',
+        'cua', 'cho', 'xem', 'doc', 'tim', 'tra cuu', 've', 'va', 'hoac', 'hay',
+        'nam', 'moi nhat', 'gan nhat', 'hien tai', 'cong ty', 'tap doan', 'ngan hang', 'ma',
+    ):
+        cleaned = re.sub(rf'\b{phrase}\b', ' ', cleaned)
+    for sym in (companies or ()):
+        cleaned = re.sub(rf'\b{re.escape(sym.lower())}\b', ' ', cleaned)
+    cleaned = re.sub(r'\b(?:19|20|21)\d{2}\b', ' ', cleaned)
+    cleaned = re.sub(r'[^a-z0-9]+', ' ', cleaned).strip()
+    return not cleaned
+
+
 def annual_scope(text, norm, scope, previous):
     """Report year is independent of publication dates and metric row codes."""
     previous = previous or {}
@@ -306,7 +338,12 @@ def annual_scope(text, norm, scope, previous):
         scope.pop('_annual_question', None)
         return ('ASK_CLARIFICATION', 'AMBIGUOUS_CONTEXT',
                 'Câu trước có nhiều công ty. Bạn muốn thay công ty nào hay hỏi riêng mã mới? Vui lòng nêu lại chủ đề cần xem.')
-    followup = bool(company_followup or is_list_followup(norm) or re.fullmatch(r'(?:(?:the )?con\s+)?(?:nam\s+)?(?:19|20|21)\d{2}(?: thi sao)?[ ?!.]*', norm)
+    bare_report = _bare_report_label(norm, scope.get('companies'))
+    bare_annual_followup = bool(
+        bare_report and previous.get('source_type') == 'BCTN' and previous.get('_annual_question')
+        and not re.search(r'\b(?:bctc|bao cao tai chinh)\b', norm)
+    )
+    followup = bool(company_followup or bare_annual_followup or is_list_followup(norm) or re.fullmatch(r'(?:(?:the )?con\s+)?(?:nam\s+)?(?:19|20|21)\d{2}(?: thi sao)?[ ?!.]*', norm)
                     or (not previous.get('companies') and previous.get('_annual_question')
                         and re.fullmatch(r'[a-z]{3}[ ?!.]*', norm)))
     query = previous.get('_annual_question') if followup else text
@@ -332,6 +369,15 @@ def annual_scope(text, norm, scope, previous):
         return 'ASK_CLARIFICATION', 'SCOPE_TOO_LARGE', 'Vui lòng hỏi tối đa hai công ty và hai năm báo cáo mỗi lần.'
     if len(years) > 1 and not re.search(r'\b(?:so sanh|doi chieu)\b', norm):
         return 'ASK_CLARIFICATION', 'AMBIGUOUS_ANNUAL_YEAR', 'Bạn muốn tra báo cáo thường niên của năm nào?'
+    if bare_report and not bare_annual_followup:
+        scope.pop('_annual_question', None)
+        company_label = ', '.join(scope['companies'])
+        return (
+            'ASK_CLARIFICATION',
+            'MISSING_ANNUAL_TOPIC',
+            f'Bạn muốn xem chỉ tiêu tài chính hoặc nội dung cụ thể nào trong báo cáo của {company_label}? '
+            f'Hãy chọn một gợi ý bên dưới hoặc nêu rõ mục cần tra cứu.',
+        )
     return 'SEARCH', 'ANNUAL_REPORT_SCOPE_READY', 'Đang tìm nội dung trong báo cáo thường niên đúng công ty và năm báo cáo.'
 
 
@@ -508,7 +554,7 @@ def analyze_live(text, context=None, *, today=None):
         companies += [token.upper() for token in re.findall(pattern, company_norm)
                       if token not in ticker_stop and token.upper() not in reserved]
     if market_request:
-        for pattern in (r'\b(?:gia|tin tuc|news)\s+([a-z]{3})\b',
+        for pattern in (r'\b(?:gia|tin tuc|news|su kien)\s+([a-z]{3})\b',
                         r'\b([a-z]{3})\s+(?:gia|hom nay|hien tai|moi nhat)\b'):
             companies += [token.upper() for token in re.findall(pattern, company_norm)
                           if token not in ticker_stop and token.upper() not in reserved]
@@ -1911,17 +1957,24 @@ class LiveResearchService:
         async def _try_semantic_nlu(*, allow_company_rewrite=True):
             if _nlu_rewritten or self.provider is None or len(norm.split()) < 3:
                 return None
-            from .system_help import answer_system_question, classify_with_llm
+            from .system_help import _mentions_specific_company, answer_system_question, classify_with_llm
             nlu = await classify_with_llm(self.provider, self.budget, interpreted, context=context)
             if nlu is None:
                 return None
             action = nlu['action']
             if action in ('COMPANIES', 'CAPABILITIES', 'DATA_COVERAGE'):
-                sector = nlu['sector'] if nlu['sector'] in ('BANK', 'TECH') else None
-                return await answer_system_question(
-                    {'kind': action, 'sector': sector},
-                    retriever=self.retriever, prices=self.prices, budget=self.budget, context=context,
-                )
+                if _mentions_specific_company(norm):
+                    # Never answer a company-specific question ("dữ liệu mới nhất về FPT") with generic 10-ticker inventory.
+                    if action == 'DATA_COVERAGE':
+                        action = 'ANALYSIS'
+                    else:
+                        return None
+                else:
+                    sector = nlu['sector'] if nlu['sector'] in ('BANK', 'TECH') else None
+                    return await answer_system_question(
+                        {'kind': action, 'sector': sector},
+                        retriever=self.retriever, prices=self.prices, budget=self.budget, context=context,
+                    )
             if action == 'OUT_OF_SCOPE':
                 return dict(
                     request_id=str(uuid.uuid4()), query_id=None, execution_mode='LIVE',
@@ -1932,7 +1985,10 @@ class LiveResearchService:
             if allow_company_rewrite and action in _CANONICAL_QUESTION and not _TIME_REFERENCE.search(norm):
                 sym = nlu.get('symbol')
                 known_syms = set(TICKERS) | set(registered_symbols())
+                decided_syms = text_decision['scope'].get('companies') or []
                 ctx_syms = (context or {}).get('companies') or []
+                if sym is None and len(decided_syms) == 1:
+                    sym = decided_syms[0]
                 if sym is None and len(ctx_syms) == 1:
                     sym = ctx_syms[0]
                 if sym and sym in known_syms:
