@@ -696,7 +696,7 @@ async def _collect_bctc_db_bundle(
 
                 useful_chunks.sort(key=lambda t: t[0])
                 selected_chunk_ids: set[str] = set()
-                for _, raw_row, item, loc, p_code in useful_chunks[:6]:
+                for _, raw_row, item, loc, p_code in useful_chunks[:3]:
                     cid_str = item["chunk_id"]
                     if cid_str in selected_chunk_ids:
                         continue
@@ -854,7 +854,7 @@ async def _collect_bctn_bundle(
                 if eid and eid not in seen:
                     seen.add(eid)
                     items.append(it)
-                if len(items) >= 5:
+                if len(items) >= 3:
                     return items
     return items
 
@@ -902,7 +902,7 @@ async def _collect_graph_bundle(
                 facts = []
         for it in (pack or {}).get("items") or []:
             eid = it.get("evidence_id")
-            if eid and eid not in items_by_id and len(items_by_id) < 8:
+            if eid and eid not in items_by_id and len(items_by_id) < 3:
                 items_by_id[eid] = it
         for f in facts or []:
             key = (f.get("relation_type"), f.get("subject"), f.get("object"), f.get("position"))
@@ -1051,13 +1051,13 @@ async def _collect_news_bundle(
             if doc_key and doc_key not in seen_docs:
                 seen_docs.add(doc_key)
                 items.append(it)
-            if len(items) >= 5:
+            if len(items) >= 3:
                 break
     except Exception as exc:
         logger.debug("ai_latest_news_skipped (%s)", type(exc).__name__)
 
     q_search = news_query or question
-    if companies and len(items) < 5 and hasattr(retriever, "retrieve"):
+    if companies and len(items) < 3 and hasattr(retriever, "retrieve"):
         try:
             pack2 = await asyncio.wait_for(
                 retriever.retrieve(
@@ -1071,7 +1071,7 @@ async def _collect_news_bundle(
                 if doc_key and doc_key not in seen_docs:
                     seen_docs.add(doc_key)
                     items.append(it)
-                if len(items) >= 5:
+                if len(items) >= 3:
                     break
         except Exception:
             pass
@@ -1227,7 +1227,62 @@ async def collect_multi_source_bundle(
         else:
             add_items(res)
 
-    return all_items[:14], digests
+    return _select_diverse_sources(all_items, max_items=8), digests
+
+
+MAX_PROMPT_SOURCES = 8
+MAX_PROMPT_PASSAGE_CHARS = 1800
+MAX_BCTC_PROMPT_CHARS = 600
+MAX_DIGEST_CHARS = 5500
+_ZERO_VALUE_ROW_RE = re.compile(r":\s*[-+]?0(?:\.0+)?(?:\s|$)")
+
+
+def _select_diverse_sources(items: list[dict], *, max_items: int = MAX_PROMPT_SOURCES) -> list[dict]:
+    """Keep up to `max_items` sources while preserving diversity across source types (round-robin)."""
+    if len(items) <= max_items:
+        return items
+    buckets: dict[str, list[dict]] = {}
+    order: list[str] = []
+    for it in items:
+        st = str(it.get("source_type") or "OTHER")
+        if st not in buckets:
+            buckets[st] = []
+            order.append(st)
+        buckets[st].append(it)
+    selected: list[dict] = []
+    idx = 0
+    while len(selected) < max_items:
+        progressed = False
+        for st in order:
+            if idx < len(buckets[st]):
+                selected.append(buckets[st][idx])
+                progressed = True
+                if len(selected) >= max_items:
+                    break
+        if not progressed:
+            break
+        idx += 1
+    return selected
+
+
+def _compact_prompt_passage(item: dict, *, has_bctc_digest: bool) -> str:
+    """Compact source passage ONLY for the LLM prompt; UI/evidence_pack keeps full verbatim `item['passage']`."""
+    raw = str(item.get("passage") or "")
+    if item.get("source_type") != "BCTC":
+        return raw[:MAX_PROMPT_PASSAGE_CHARS]
+    lines = [ln.strip() for ln in raw.splitlines() if ln.strip()]
+    if not lines:
+        return ""
+    header = lines[0]
+    kept_rows: list[str] = []
+    for ln in lines[1:]:
+        if _RAW_CODE_ROW_RE.match(ln) or _ZERO_VALUE_ROW_RE.search(ln):
+            continue
+        kept_rows.append(ln)
+        if len(kept_rows) >= (6 if has_bctc_digest else 12):
+            break
+    compact = "\n".join([header, *kept_rows]) if kept_rows else header
+    return compact[:MAX_BCTC_PROMPT_CHARS]
 
 
 def _rebind_source_citations(
@@ -1310,9 +1365,11 @@ async def synthesize_analyst_answer(
     if provider is None:
         return None
 
+    has_bctc_digest = any("BẢNG TỔNG HỢP BCTC ĐÃ KIỂM TRA" in d for d in digests)
+    capped_items = _select_diverse_sources(evidence_items, max_items=MAX_PROMPT_SOURCES)
     tag_to_item: dict[str, dict] = {}
     prompt_sources: list[dict] = []
-    for idx, item in enumerate(evidence_items, 1):
+    for idx, item in enumerate(capped_items, 1):
         tag = f"S{idx}"
         tag_to_item[tag] = item
         loc = item.get("locator") or {}
@@ -1323,13 +1380,13 @@ async def synthesize_analyst_answer(
                 "title": item.get("title"),
                 "period": loc.get("period_code") or loc.get("reporting_year") or loc.get("published_at") or "",
                 "section": loc.get("section") or "",
-                "passage": str(item.get("passage") or "")[:4200],
+                "passage": _compact_prompt_passage(item, has_bctc_digest=has_bctc_digest),
             }
         )
 
     recent_messages = (context or {}).get("_recent_messages") or []
     compact_history = [
-        {"role": m.get("role", "user"), "text": str(m.get("content") or "")[:280]}
+        {"role": m.get("role", "user"), "text": str(m.get("content") or "")[:200]}
         for m in recent_messages[-4:]
         if isinstance(m, dict) and m.get("content")
     ]
@@ -1342,7 +1399,7 @@ async def synthesize_analyst_answer(
         "out_of_scope_kind": plan["out_of_scope_kind"],
         "investor_focus": focus_code,
         "recent_conversation": compact_history,
-        "financial_digest": "\n\n".join(digests)[:14000],
+        "financial_digest": "\n\n".join(digests)[:MAX_DIGEST_CHARS],
         "sources": prompt_sources,
     }
 

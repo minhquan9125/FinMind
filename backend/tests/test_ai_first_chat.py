@@ -506,3 +506,41 @@ def test_ai_first_neutral_investment_evaluation_and_general_investing_never_bloc
     assert "Tổng quan danh mục" in gen_res["answering"]["draft"]
 
 
+def test_prompt_token_optimization_compacts_bctc_and_caps_sources_while_preserving_ui_passage():
+    from src.retrieval_orchestration.ai_orchestrator import (
+        MAX_BCTC_PROMPT_CHARS,
+        MAX_PROMPT_PASSAGE_CHARS,
+        MAX_PROMPT_SOURCES,
+        _compact_prompt_passage,
+        _select_diverse_sources,
+    )
+
+    bloated_bctc_text = (
+        "Công ty Cổ phần FPT (FPT) | Báo cáo Kết quả HĐKD | năm 2025\n"
+        + "\n".join(f"ISB{i} (ISB{i}): 0.00 triệu VND" for i in range(1, 35))
+        + "\nDoanh thu thuần (NET_REVENUE): 70,112,825.10 triệu VND\n"
+        + "Lợi nhuận sau thuế (PROFIT_AFTER_TAX): 11,232,340.00 triệu VND"
+    )
+    bctc_item = _make_corpus_item("financial_reports", "BCTC", "BCTC FPT 2025", bloated_bctc_text)
+    original_hash = bctc_item["content_sha256"]
+
+    compact = _compact_prompt_passage(bctc_item, has_bctc_digest=True)
+    assert "ISB1" not in compact
+    assert "NET_REVENUE" in compact
+    assert len(compact) <= MAX_BCTC_PROMPT_CHARS
+    # Original evidence item passage & hash for UI EvidencePanel [1] stay 100% untouched!
+    assert "ISB1" in bctc_item["passage"]
+    assert hashlib.sha256(bctc_item["passage"].encode("utf-8")).hexdigest() == original_hash
+
+    long_bctn = _make_corpus_item("annual_reports", "BCTN", "BCTN FPT 2025", "A" * 4000)
+    assert len(_compact_prompt_passage(long_bctn, has_bctc_digest=True)) == MAX_PROMPT_PASSAGE_CHARS
+
+    many_items = [
+        _make_corpus_item("annual_reports", "BCTN", f"BCTN #{i}", f"Nội dung {i}")
+        for i in range(14)
+    ]
+    selected = _select_diverse_sources(many_items)
+    assert len(selected) == MAX_PROMPT_SOURCES
+
+
+
