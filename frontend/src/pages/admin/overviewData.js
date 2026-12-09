@@ -48,6 +48,7 @@ export function overviewData(operations, journal = null) {
         DELETE_ARTICLE: "Xóa bài viết khỏi hàng đợi",
         B3_CONFIG: "Bật/tắt kiểm duyệt nâng cao B3",
         RETRIEVAL_CONFIG: "Cập nhật cấu hình truy xuất & hợp nhất",
+        OCR_AI_PRECHECK: "Nhờ AI soi lỗi bản OCR",
       })[e.action] || e.action}`,
       resource: e.resource })),
     activityDate: "Giờ Việt Nam",

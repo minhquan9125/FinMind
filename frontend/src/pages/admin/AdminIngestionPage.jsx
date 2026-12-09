@@ -3,6 +3,7 @@ import AppIcon from "../../shared/ui/AppIcon.jsx";
 import { useCallback, useEffect, useRef, useState } from "react";
 import AdminLayout from "./AdminLayout.jsx";
 import NewsGraphPanel from "./NewsGraphPanel.jsx";
+import OcrPrecheckPanel, { HighlightedContent } from "./OcrPrecheckPanel.jsx";
 import JobError from './JobError.jsx';
 import { Button, EmptyState, StatusBadge, Modal } from "../../shared/ui";
 import { authorizedHeaders } from "../../shared/api/authorization.js";
@@ -34,7 +35,9 @@ async function api(path, method = "GET", body) {
       SHARED_BASE_CHANGED_REBUILD_REQUIRED: "Corpus nền đã thay đổi sau khi lưu. Cần tạo lại lần lưu mới.",
       INDEX_STATE_CHANGED: "Trạng thái chỉ mục đã đổi. Làm mới rồi thử lại.",
       ARTICLE_NOT_FOUND: "Bài này không còn tồn tại.",
-      ARTICLE_IN_INDEX_JOB: "Bài đang nằm trong lần lưu database chưa chuyển corpus nên chưa xóa được." };
+      ARTICLE_IN_INDEX_JOB: "Bài đang nằm trong lần lưu database chưa chuyển corpus nên chưa xóa được.",
+      OCR_EXTRACTION_REQUIRED: "Chỉ chạy soi lỗi OCR cho bài đã trích xuất PDF / OCR.",
+      AI_PRECHECK_PROVIDER_UNAVAILABLE: "Chưa có khóa Gemini/OpenAI sẵn sàng để soi lỗi bằng AI." };
     throw new Error(messages[data.detail] || (response.status === 401 ? "Phiên đăng nhập hết hạn." : response.status === 403 ? "Tài khoản không có quyền quản trị." : typeof data.detail === "string" ? data.detail : `Yêu cầu thất bại (${response.status})`));
   }
   return data;
@@ -65,16 +68,33 @@ export default function AdminIngestionPage() {
   const [detail, setDetail] = useState(null), [note, setNote] = useState("");
   const [sourceOpen, setSourceOpen] = useState(false), [sourceLoading, setSourceLoading] = useState(false), [sourceError, setSourceError] = useState("");
   const [chunks, setChunks] = useState(null), [chunkOffset, setChunkOffset] = useState(0), [chunksLoading, setChunksLoading] = useState(false), [chunksError, setChunksError] = useState("");
+  const [aiPrecheck, setAiPrecheck] = useState(null), [aiPrecheckBusy, setAiPrecheckBusy] = useState(false), [aiPrecheckError, setAiPrecheckError] = useState("");
   const [selectionLoaded, setSelectionLoaded] = useState(false);
   const [selectionInfo, setSelectionInfo] = useState({ counts:{}, approved_ids:[], selection_limit:500 });
   const sourceRequest = useRef(0);
   const closeSource = useCallback(() => { sourceRequest.current += 1; setSourceOpen(false); }, []);
   async function openSource(id) {
     const request = ++sourceRequest.current;
-    setSourceOpen(true); setDetail(null); setNote(""); setChunks(null); setChunkOffset(0); setChunksError(""); setSourceLoading(true); setSourceError(""); setError(""); setMessage("");
+    setSourceOpen(true); setDetail(null); setNote(""); setChunks(null); setChunkOffset(0); setChunksError(""); setAiPrecheck(null); setAiPrecheckError(""); setAiPrecheckBusy(false); setSourceLoading(true); setSourceError(""); setError(""); setMessage("");
     try { const data = await api(`/articles/${id}`); if (request === sourceRequest.current) setDetail(data); }
     catch (e) { if (request === sourceRequest.current) setSourceError(e.message || "Không tải được nguồn."); }
     finally { if (request === sourceRequest.current) setSourceLoading(false); }
+  }
+  async function runAiOcrPrecheck() {
+    if (!detail?.id) return;
+    const request = sourceRequest.current;
+    setAiPrecheckBusy(true); setAiPrecheckError("");
+    try {
+      const res = await api(`/articles/${detail.id}/ocr-precheck`, "POST");
+      if (request === sourceRequest.current) {
+        setAiPrecheck(res.ai_precheck);
+        if (res.rule_precheck) setDetail(prev => prev ? { ...prev, ocr_precheck: res.rule_precheck } : prev);
+      }
+    } catch (e) {
+      if (request === sourceRequest.current) setAiPrecheckError(e.message || "Không kết nối được AI.");
+    } finally {
+      if (request === sourceRequest.current) setAiPrecheckBusy(false);
+    }
   }
   async function loadChunks(offset = 0) {
     const request = sourceRequest.current;
@@ -239,9 +259,18 @@ export default function AdminIngestionPage() {
       {!detail.payload.extraction && (["PENDING", "QUARANTINED"].includes(detail.status) || (detail.status === "APPROVED" && detail.quality_reasons?.some(code => ["OCR_REQUIRED", "ATTACHMENT_TEXT_REQUIRED"].includes(code)))) && <Button disabled={busy || running} variant="secondary" onClick={() => action(async () => {
         await api(`/articles/${detail.id}/ocr`, "POST"); closeSource();
       }, "Đã bắt đầu đọc PDF / OCR. Khi hoàn tất, mở bản mới trong Chờ duyệt để kiểm tra.")}>Đọc PDF / OCR ảnh</Button>}
-      {detail.payload.extraction && <section className="rounded border border-blue-200 bg-blue-50 p-3 text-sm"><p>Đã trích xuất bằng OCR sẵn có của dự án. Kiểm tra nội dung, đặc biệt số liệu, trước khi duyệt.</p>{detail.payload.extraction.files.map((file,i) => <p key={i}>{file.name} · {file.pages.length} trang · {file.pages.some(p => p.method === "tesseract") ? "Có OCR ảnh" : "Đọc lớp chữ PDF"}</p>)}</section>}
+      {detail.payload.extraction && (
+        <OcrPrecheckPanel
+          extraction={detail.payload.extraction}
+          rulePrecheck={detail.ocr_precheck}
+          aiPrecheck={aiPrecheck}
+          aiBusy={aiPrecheckBusy}
+          aiError={aiPrecheckError}
+          onRunAiPrecheck={runAiOcrPrecheck}
+        />
+      )}
       {sourceLink(detail.payload.url) && <a className="text-sm text-blue-700 underline" href={sourceLink(detail.payload.url)} target="_blank" rel="noreferrer">Mở bài gốc</a>}
-      <pre className="max-h-96 overflow-auto whitespace-pre-wrap rounded bg-slate-50 p-4 font-sans text-sm">{detail.payload.content || "Thiếu nội dung"}</pre>
+      <HighlightedContent text={detail.payload.content} rulePrecheck={detail.ocr_precheck} aiPrecheck={aiPrecheck} />
       <details><summary className="cursor-pointer text-sm">Payload gốc và metadata đã lưu</summary><pre className="max-h-64 overflow-auto whitespace-pre-wrap text-xs">{JSON.stringify(detail.payload, null, 2)}</pre></details>
       {["PENDING", "QUARANTINED"].includes(detail.status) && <><label className="block text-sm">Lý do quyết định<textarea className="mt-1 block w-full rounded border p-3" maxLength="2000" value={note} onChange={e => setNote(e.target.value)} /></label>
         {detail.quality_reasons?.some(code => ["OCR_REQUIRED", "ATTACHMENT_TEXT_REQUIRED"].includes(code)) && <p className="text-sm text-amber-800">Chưa thể duyệt: cần bấm Đọc PDF / OCR ảnh và kiểm tra nội dung trích xuất trước.</p>}

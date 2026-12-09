@@ -849,14 +849,84 @@ async def article_chunks(article_id: uuid.UUID, offset: int = Query(0, ge=0), li
         raise HTTPException(503, detail='PROCESSED_CHUNKS_UNAVAILABLE') from None
 
 
+def _with_ocr_precheck(record):
+    from ...documents.ocr_precheck import analyze_ocr_payload
+    if isinstance(record, dict):
+        precheck = analyze_ocr_payload(record.get('payload'))
+        if precheck is not None:
+            return {**record, 'ocr_precheck': precheck}
+    return record
+
+
+def _ocr_ai_provider():
+    from ...b1_answering.core.policy import Limits
+    try:
+        from .research_chat import get_store
+        engine = get_store().engine
+        provider = getattr(engine, 'provider', None)
+        if provider is not None:
+            return provider, getattr(engine, 'limits', None) or Limits.load()
+    except Exception:
+        pass
+    settings = get_settings()
+    limits = Limits.load()
+    from ...b1_answering.providers.key_pool import parse_keys
+    from ...b1_answering.providers.key_store import CachedKeys, KeyStore
+    from ...b1_answering.providers.gemini import GeminiProvider
+    from ...b1_answering.providers.openai import OpenAIProvider
+    from ...b1_answering.providers.failover import FailoverProvider
+    from ...documents.api_budget import CachedBudgetGate
+    provider = None
+    keys = parse_keys(settings.gemini_api_key.get_secret_value(), settings.gemini_api_keys.get_secret_value())
+    key_source = CachedKeys(keys, KeyStore(settings.admin_ingestion_directory, settings.gemini_keys_secret.get_secret_value()))
+    start_keys = key_source()[0]
+    if start_keys and settings.b1_gemini_free_tier_confirmed:
+        provider = GeminiProvider(limits, api_keys=start_keys, key_source=key_source, free_tier_confirmed=True)
+    fallback_source = CachedKeys([], KeyStore(settings.admin_ingestion_directory,
+                                  settings.gemini_keys_secret.get_secret_value(), provider='openai'))
+    if provider is not None or fallback_source()[0]:
+        budget_gate = CachedBudgetGate(settings.admin_ingestion_directory)
+        fallback = OpenAIProvider(limits, key_source=fallback_source, model=settings.openai_model)
+        provider = FailoverProvider(
+            provider,
+            fallback,
+            primary_timeout=settings.gemini_failover_timeout_seconds,
+            fallback_allowed=lambda: budget_gate.can_use_paid_model(settings.openai_model),
+        )
+    return provider, limits
+
+
 @router.get('/articles/{article_id}', dependencies=[Depends(data_ops)])
 async def article(article_id: uuid.UUID):
-    return await run_in_threadpool(lambda: operation(lambda: queue().article(str(article_id))))
+    return await run_in_threadpool(lambda: _with_ocr_precheck(operation(lambda: queue().article(str(article_id)))))
+
+
+@router.post('/articles/{article_id}/ocr-precheck')
+async def ocr_ai_precheck(article_id: uuid.UUID, principal=Depends(data_ops)):
+    """Read-only AI helper that highlights suspicious OCR spans; never approves or modifies the article."""
+    from ...documents.ocr_precheck import ai_review_ocr, analyze_ocr_payload
+    record = await run_in_threadpool(lambda: operation(lambda: queue().article(str(article_id))))
+    payload = record.get('payload') or {}
+    if not isinstance(payload.get('extraction'), dict):
+        raise HTTPException(409, detail='OCR_EXTRACTION_REQUIRED')
+    rule_precheck = analyze_ocr_payload(payload)
+    provider, limits = await run_in_threadpool(_ocr_ai_provider)
+    if provider is None:
+        raise HTTPException(503, detail='AI_PRECHECK_PROVIDER_UNAVAILABLE')
+    try:
+        ai_precheck = await ai_review_ocr(payload, provider=provider, limits=limits)
+    except ValueError as exc:
+        raise HTTPException(409, detail=str(exc)) from None
+    except RuntimeError as exc:
+        raise HTTPException(503, detail=str(exc)) from None
+    note = f"AI soi lỗi OCR ({len(ai_precheck['findings'])} điểm nghi ngờ · {ai_precheck['model']})"
+    await run_in_threadpool(lambda: queue().audit(str(principal.user_id), 'OCR_AI_PRECHECK', str(article_id), note))
+    return {'article_id': str(article_id), 'rule_precheck': rule_precheck, 'ai_precheck': ai_precheck}
 
 
 @router.post('/articles/{article_id}/review')
 async def review(article_id: uuid.UUID, payload: Review, principal=Depends(data_ops)):
-    return await run_in_threadpool(lambda: operation(lambda: _review(str(article_id), payload, str(principal.user_id))))
+    return await run_in_threadpool(lambda: _with_ocr_precheck(operation(lambda: _review(str(article_id), payload, str(principal.user_id)))))
 
 
 @router.post('/articles/{article_id}/ocr', status_code=202)

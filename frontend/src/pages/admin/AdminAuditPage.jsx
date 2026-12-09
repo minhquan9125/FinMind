@@ -19,6 +19,9 @@ const ACTIONS = {
   RESTORE_CORPUS: "Khôi phục phiên kho dữ liệu",
   AUTO_PIPELINE: "Chạy chuỗi tự động thu thập & nạp dữ liệu",
   DELETE_ARTICLE: "Xóa bài viết khỏi hàng đợi",
+  B3_CONFIG: "Bật/tắt kiểm duyệt nâng cao B3",
+  RETRIEVAL_CONFIG: "Cập nhật cấu hình truy xuất & hợp nhất",
+  OCR_AI_PRECHECK: "Nhờ AI soi lỗi bản OCR",
 };
 const isTechnicalId = (v) => typeof v === "string" && (
   /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?:->[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})?$/i.test(v.trim())
