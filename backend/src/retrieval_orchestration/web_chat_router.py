@@ -58,8 +58,9 @@ STALE_SOURCE_CODES = frozenset({'GRAPH_SOURCE_NOT_IN_ACTIVE_CORPUS', 'GRAPH_SOUR
 
 
 RELATION_LABELS = {'HAS_SUBSIDIARY': 'có công ty con', 'HAS_ASSOCIATE': 'có công ty liên kết',
-                   'HOLDS_ROLE': '- chức vụ theo tài liệu'}
+                   'HOLDS_ROLE': '- chức vụ theo tài liệu', 'INVOLVES': 'liên quan đến sự kiện'}
 MAX_EXTRACT_LINES = 30
+MAX_EVENT_RELATIONS = 15
 
 
 def citation_source_type(doc_type, locator):
@@ -87,15 +88,20 @@ def graph_relations_extract(facts, pack, relation_types):
         if fact.get('relation_type') not in wanted:
             continue
         role = fact['relation_type'] == 'HOLDS_ROLE'
+        event_rel = fact['relation_type'] == 'INVOLVES'
         if role and not fact.get('position'):
             continue
         key = (fact['relation_type'], fact['subject'], fact['object'], fact.get('position') if role else None)
         if key in seen:
             continue             # the same pair reported in several annual reports
-        # For a role the person is the listed name, for a company relation the related company.
-        name = fact['subject'] if role else fact['object']
+        # For a role the person is the listed name; for an event relation the event title is subject;
+        # for a company relation the related company is object.
+        name = fact['subject'] if (role or event_rel) else fact['object']
         source = next((evidence[e] for e in fact.get('evidence_ids') or []
-                       if e in evidence and squash(name) in squash(evidence[e]['passage'])), None)
+                       if e in evidence and (
+                           squash(name) in squash(evidence[e]['passage'])
+                           or (event_rel and squash(fact['object']) in squash(evidence[e]['passage']))
+                       )), None)
         if source is None:
             continue
         seen.add(key)
@@ -107,6 +113,8 @@ def graph_relations_extract(facts, pack, relation_types):
         if role:
             groups.setdefault((fact['relation_type'], fact['object']), []).append(
                 (f"{fact['subject']} ({fact['position']})", source['evidence_id']))
+        elif event_rel:
+            groups.setdefault((fact['relation_type'], fact['object']), []).append((fact['subject'], source['evidence_id']))
         else:
             groups.setdefault((fact['relation_type'], fact['subject']), []).append((fact['object'], source['evidence_id']))
     if not groups:
@@ -253,13 +261,24 @@ class Neo4jChatRetriever:
                         relation_type=edge['relation_type'], subject=subject['label'], object=object_['label'],
                         position=attrs.get('position'), source_report_year=attrs.get('source_report_year'),
                         position_code=attrs.get('position_code'),
+                        event_date=str(edge.get('as_of') or edge.get('valid_from') or attrs.get('event_date') or ''),
                         official_observed_at=attrs.get('observed_at') if source_scoped and version.get('contract_version')=='official-person-source-claims-v1' and attrs.get('verification_method')=='EXACT_OFFICIAL_HTML_CARD_V1' else None,
                         source_scoped=source_scoped, companies=[s for s in symbols if s],
                         evidence=edge.get('evidence') or []))
         unique = {(f['graph_version_id'], f['relation_id']): f for f in facts}
-        if truncated or len(unique) > 100:
-            raise GraphChatError('GRAPH_RESULT_TRUNCATED')
-        selected = list(unique.values())
+        event_only = (scope.relation_types == ['INVOLVES'])
+        if event_only:
+            # Event streams accumulate over time; keep the newest bounded slice so
+            # verified events always pass through AI without tripping relation/evidence caps.
+            selected = sorted(
+                unique.values(),
+                key=lambda f: (f.get('event_date') or '', f['relation_id']),
+                reverse=True,
+            )[:MAX_EVENT_RELATIONS]
+        else:
+            if truncated or len(unique) > 100:
+                raise GraphChatError('GRAPH_RESULT_TRUNCATED')
+            selected = list(unique.values())
         # A complete official leadership snapshot supersedes earlier source-role
         # listings for latest questions; historical report-year queries remain separate.
         if not any(re.fullmatch(r'\d{4}(?:-Q[1-4])?',p) for p in scope.periods):
@@ -374,6 +393,8 @@ class Neo4jChatRetriever:
                 for origin,ids in origins.items():
                     await reader.prefetch(ids,origin)
                 for fact in facts:
+                    if scope.relation_types == ['INVOLVES'] and len(items) >= 20:
+                        break
                     if not fact['evidence']:
                         raise GraphChatError('GRAPH_EVIDENCE_MISSING')
                     evidence_ids = []
@@ -484,7 +505,10 @@ class WebChatRouter:
         from .live_research import analyze_live
         resolved=analyze_live(question)
         explicit=resolved['scope']
-        if self._asks_for_news(question):source='NEWS'
+        if self._asks_for_news(question) or (
+                (scope.get('topic') == 'EVENT_IMPACT' or scope.get('relation_types') == ['INVOLVES'])
+                and not scope.get('metric_code')):
+            source='NEWS'
         elif source not in ('BCTC','BCTN','NEWS','COMPANY_PROFILE'):source='CONTENT'
         content_scope=copy.deepcopy(scope)
         content_scope.update(source_type=source,periods=scope.get('periods') or ['LATEST_AVAILABLE_PERIOD'],
@@ -595,8 +619,13 @@ class WebChatRouter:
         try:
             trace['graph_calls'] += 1
             stale = None
+            graph_scope = plan.scope
+            if (not graph_scope.relation_types
+                    and any(t.adapter == 'GRAPH' and t.operation == 'resolve_event_entities' for t in plan.tasks)):
+                graph_scope = graph_scope.model_copy(update={'relation_types': ['INVOLVES']})
+                scope['relation_types'] = ['INVOLVES']
             try:
-                pack, facts = await asyncio.wait_for(self.graph_retriever.retrieve(plan.scope), self.timeout)
+                pack, facts = await asyncio.wait_for(self.graph_retriever.retrieve(graph_scope), self.timeout)
             except GraphChatError as exc:
                 if exc.code not in STALE_SOURCE_CODES:
                     raise
@@ -713,7 +742,11 @@ class WebChatRouter:
                 return answer
         if (answer.get('answering') or {}).get('status') == 'DRAFT_READY':
             anchor_graph_time(answer['answering'])
-            caution = 'Thông tin theo tài liệu được dẫn; chưa xác nhận chức vụ hiện tại hoặc toàn bộ nhân sự.'
+            caution = (
+                'Thông tin sự kiện theo tài liệu được dẫn; chưa xác nhận đây là toàn bộ sự kiện liên quan.'
+                if scope.get('relation_types') == ['INVOLVES']
+                else 'Thông tin theo tài liệu được dẫn; chưa xác nhận chức vụ hiện tại hoặc toàn bộ nhân sự.'
+            )
             if trace.get('related_companies_unmapped'):
                 caution += ' Chưa có hồ sơ riêng của từng công ty liên quan vì chúng chưa có mã chứng khoán trong dữ liệu.'
             answer['answering']['draft'] += '\n\n' + caution

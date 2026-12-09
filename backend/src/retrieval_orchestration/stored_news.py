@@ -177,6 +177,24 @@ async def latest_news(retriever, scope):
         # Passage relevance ranks chunks inside an article without putting an
         # older article ahead of the newer relevant document selected above.
         items.sort(key=lambda item:document_order[item['source_id']])
+    elif request.get('action') == 'SUMMARY' and not urls and items:
+        # build_grounded_request keeps the first 3 NEWS evidence items. Interleave
+        # chunks round-robin by article (preferring body-bearing chunks first) so
+        # multi-article event/news summaries send all 3 recent articles to AI.
+        by_doc = {}
+        for item in items:
+            by_doc.setdefault(item['source_id'], []).append(item)
+        queues = []
+        for doc_items in by_doc.values():
+            body_first = [it for it in doc_items if news_body_excerpt(it)]
+            rest = [it for it in doc_items if it not in body_first]
+            queues.append(body_first + rest)
+        interleaved = []
+        while any(queues):
+            for queue in queues:
+                if queue:
+                    interleaved.append(queue.pop(0))
+        items = interleaved
     pack=dict(schema_version='1.1',query_id=str(uuid.uuid4()),corpus_version_id=cid,
         data_version=dict(kind='INDEX',id=iid),items=items,retrieval_backend='stored_news_corpus')
     if items: prepare_evidence(pack)

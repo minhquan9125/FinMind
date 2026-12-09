@@ -195,7 +195,11 @@ def _market_intent(norm, context, today):
     dated = bool(re.search(r'\b(?:quy|thang|nam|ngay)\s+\d|\b(?:19|20|21)\d{2}\b', norm))
     current = bool(re.search(r'\b(?:hom nay|hien tai|moi nhat|moi|bay gio|hn|hnay|nay)\b', norm))
     day = calendar_day(norm, today)
-    action = 'SUMMARY' if re.search(r'\b(?:tom tat|tong hop|diem tin)\b', norm) else 'LIST'
+    explicit_list = bool(re.search(r'\b(?:liet ke|danh sach)\b', norm))
+    action = 'SUMMARY' if (
+        re.search(r'\b(?:tom tat|tong hop|diem tin)\b', norm)
+        or (plain_event_news and not explicit_list)
+    ) else 'LIST'
     prior = (context or {}).get('_market_request')
     # "chi tiết hơn", "nói rõ hơn" right after an analysis asks for that analysis again, in full detail.
     from .context_policy import DETAIL_FOLLOWUP
@@ -2400,7 +2404,31 @@ class LiveResearchService:
         if scope.get('_market_request',{}).get('action','LIST') != 'LIST':
             from .article_followup import selected_article_scope
             result['scope']=selected_article_scope(result['scope'],pack)
-            return await complete_retrieval(question,result,provider=self.provider,limits=self.limits,budget=self.budget)
+            answer=await complete_retrieval(question,result,provider=self.provider,limits=self.limits,budget=self.budget)
+            answering=answer.get('answering') or {}
+            if (answering.get('status')=='DRAFT_READY'
+                    or scope.get('_article_urls')
+                    or scope.get('_market_request',{}).get('action')!='SUMMARY'
+                    or answering.get('reason_code') in ('REQUESTED_PERIOD_NOT_IN_SOURCE','NOT_STATED_IN_SOURCE')):
+                return answer
+            # Safe fallback for multi-article summary when AI is unavailable/unverified:
+            # deduplicate to one primary chunk per article instead of failing or repeating chunks.
+            seen_docs, unique_items = set(), []
+            for item in pack['items']:
+                doc_id = item.get('source_id') or item.get('evidence_id')
+                if doc_id not in seen_docs:
+                    seen_docs.add(doc_id)
+                    unique_items.append(item)
+            citations=[{**{key:copy.deepcopy(item[key]) for key in ('evidence_id','source_id','chunk_id',
+                'source_sha256','content_sha256','source_verified','source_type','title','locator','source_url') if key in item},'citation_number':number}
+                for number,item in enumerate(unique_items,1)]
+            result['answering']=dict(status='DRAFT_READY',reason_code='STORED_NEWS_SUMMARY_FALLBACK',
+                draft=render_stored_news(unique_items),claims=[],citations=citations,
+                cautions=['Chưa hoàn tất tóm tắt bằng AI; hiển thị trích đoạn nguyên văn từ các bài đã nạp trong kho dữ liệu.'],
+                manifest=dict(mode='B1',response_mode='NEWS_LIST',components=dict(gemini=False,citation_binding=True)),
+                budget=self.budget.snapshot(),
+                trace=[dict(event='stored_news_summary_fallback',generation_failure=answering.get('reason_code'))])
+            return result
         citations=[{**{key:copy.deepcopy(item[key]) for key in ('evidence_id','source_id','chunk_id',
             'source_sha256','content_sha256','source_verified','source_type','title','locator','source_url') if key in item},'citation_number':number}
             for number,item in enumerate(pack['items'],1)]

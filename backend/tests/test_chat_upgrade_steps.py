@@ -536,6 +536,168 @@ def test_recent_company_events_latest_company_data_and_bare_report_label_routing
     assert follow_bctn["decision"] == "SEARCH" and follow_bctn["scope"]["source_type"] == "BCTN"
 
 
+def test_event_queries_route_through_ai_summary_and_bounded_neo4j_involves():
+    import hashlib
+    import json
+    from datetime import date
+    from unittest.mock import AsyncMock, patch
+    from src.retrieval_orchestration.hybrid_router.decision_engine import DecisionEngine, SessionScope
+    from src.retrieval_orchestration.web_chat_router import Neo4jChatRetriever, WebChatRouter
+
+    today = date(2026, 12, 9)
+    ctx_fpt = {"companies": ["FPT"], "periods": ["CURRENT"], "source_type": "BCTC"}
+
+    # 1. Plain event query defaults to AI SUMMARY; explicit "liệt kê" stays LIST
+    ev_summary = live_research.analyze_live("sự kiện fpt gần đây", ctx_fpt, today=today)
+    assert ev_summary["scope"]["_market_request"]["action"] == "SUMMARY"
+    ev_list = live_research.analyze_live("liệt kê sự kiện fpt gần đây", ctx_fpt, today=today)
+    assert ev_list["scope"]["_market_request"]["action"] == "LIST"
+
+    from src.documents.db_chunking import chunk_document, news_documents
+
+    def make_news_item(doc_id, title, body, published_at, url):
+        doc = news_documents([{
+            "article_id": doc_id, "source": "fireant", "title": title,
+            "content": body, "symbols": ["FPT"], "url": url,
+        }])[0]
+        chunk = chunk_document(doc)[0]
+        cid = str(uuid4())
+        return {
+            "evidence_id": cid, "chunk_id": cid, "source_id": doc_id, "source_type": "NEWS",
+            "title": title, "passage": chunk.text, "source_url": url,
+            "source_sha256": "a" * 64, "content_sha256": chunk.content_hash, "source_verified": True,
+            "locator": chunk.locator, "score": {"type": "RRF", "value": 1.0},
+            "stored_news": {"published_at": published_at, "content_truncated": False},
+        }
+
+    doc1, doc2 = str(uuid4()), str(uuid4())
+    it1 = make_news_item(
+        doc1, "FPT tổ chức ĐHĐCĐ thường niên 2026",
+        "FPT thông qua kế hoạch chi trả cổ tức tiền mặt tỷ lệ 20% trong năm 2026 tại đại hội cổ đông.",
+        "2026-12-08T09:00:00+07:00", "https://fireant.vn/bai-viet/fpt-1",
+    )
+    it2 = make_news_item(
+        doc2, "FPT ký kết hợp tác AI",
+        "FPT ký thỏa thuận hợp tác triển khai nhà máy AI với đối tác chiến lược tại Nhật Bản.",
+        "2026-12-07T09:00:00+07:00", "https://fireant.vn/bai-viet/fpt-2",
+    )
+    # Duplicate chunk for doc1 to ensure fallback deduplicates by article
+    it1_dup = make_news_item(
+        doc1, "FPT tổ chức ĐHĐCĐ thường niên 2026",
+        "Đoạn thứ hai của cùng bài viết ĐHĐCĐ FPT với chi tiết bổ sung về kế hoạch kinh doanh năm mới.",
+        "2026-12-08T09:00:00+07:00", "https://fireant.vn/bai-viet/fpt-1",
+    )
+    pack = {
+        "schema_version": "1.1", "query_id": str(uuid4()),
+        "corpus_version_id": str(uuid4()), "data_version": {"kind": "INDEX", "id": str(uuid4())},
+        "items": [it1, it2, it1_dup], "retrieval_backend": "stored_news_corpus",
+    }
+
+    class FakeAIProvider:
+        def __init__(self):
+            self.calls = 0
+        async def count_tokens(self, request):
+            return 200
+        async def generate(self, request):
+            self.calls += 1
+            body = json.loads(request["contents"][0]["parts"][0]["text"])
+            # Both articles are delivered inside the grounded evidence window
+            eids = [item["evidence_id"] for item in body["evidence"]]
+            assert it1["evidence_id"] in eids and it2["evidence_id"] in eids
+            return {
+                "model_version": "gemini-test",
+                "usage": {"input_tokens": 200, "output_tokens": 80, "total_tokens": 280},
+                "payload": {"claims": [
+                    {
+                        "text": "FPT thông qua kế hoạch chi trả cổ tức tiền mặt tỷ lệ 20% trong năm 2026.",
+                        "evidence_ids": [it1["evidence_id"]],
+                        "support_quotes": [{"evidence_id": it1["evidence_id"],
+                                            "quote": "FPT thông qua kế hoạch chi trả cổ tức tiền mặt tỷ lệ 20% trong năm 2026"}],
+                    },
+                    {
+                        "text": "FPT ký thỏa thuận hợp tác triển khai nhà máy AI tại Nhật Bản.",
+                        "evidence_ids": [it2["evidence_id"]],
+                        "support_quotes": [{"evidence_id": it2["evidence_id"],
+                                            "quote": "FPT ký thỏa thuận hợp tác triển khai nhà máy AI với đối tác chiến lược tại Nhật Bản."}],
+                    },
+                ]},
+            }
+
+    class EmptyRetriever:
+        async def retrieve(self, question, scope):
+            return {"items": []}
+
+    ai = FakeAIProvider()
+    svc_ai = live_research.LiveResearchService(EmptyRetriever(), provider=ai)
+    with patch("src.retrieval_orchestration.stored_news.latest_news", AsyncMock(return_value=pack)):
+        res_ai = asyncio.run(svc_ai.answer("sự kiện fpt gần đây", str(uuid4()), context=ctx_fpt, today=today))
+    assert ai.calls == 1
+    assert res_ai["answering"]["status"] == "DRAFT_READY"
+    assert res_ai["answering"]["manifest"]["components"]["gemini"] is True
+    assert "cổ tức tiền mặt tỷ lệ 20%" in res_ai["answering"]["draft"]
+    assert "nhà máy AI" in res_ai["answering"]["draft"]
+
+    # When AI provider is unavailable, fallback returns 2 deduplicated articles (not 3 duplicate chunks)
+    svc_no_ai = live_research.LiveResearchService(EmptyRetriever(), provider=None)
+    with patch("src.retrieval_orchestration.stored_news.latest_news", AsyncMock(return_value=pack)):
+        res_fb = asyncio.run(svc_no_ai.answer("sự kiện fpt gần đây", str(uuid4()), context=ctx_fpt, today=today))
+    assert res_fb["answering"]["status"] == "DRAFT_READY"
+    assert res_fb["answering"]["reason_code"] == "STORED_NEWS_SUMMARY_FALLBACK"
+    assert len(res_fb["answering"]["citations"]) == 2
+
+    # 2. Neo4jChatRetriever bounds large INVOLVES event graphs instead of failing with GRAPH_RESULT_TRUNCATED
+    class ManyEventsViewer:
+        def versions(self):
+            return [{"graph_version_id": "g-ev", "status": "READY", "corpus_id": "cid", "index_version_id": "iid"}]
+        def entities(self, gid, q, etype, limit):
+            return [{"id": "cmp-fpt", "type": "Company", "label": "FPT", "aliases": ["FPT"], "attributes": {"symbol": "FPT"}}], False
+        def neighborhood(self, gid, root, **kw):
+            assert kw["relation_types"] == ["INVOLVES"]
+            edges = [{
+                "relation_id": f"ev-{i:03d}", "subject_id": f"event-{i:03d}", "object_id": "cmp-fpt",
+                "relation_type": "INVOLVES", "reviewer": "qa", "reviewed_at": "2026-12-01",
+                "as_of": f"2026-11-{(i % 28) + 1:02d}", "attributes": {}, "evidence": [{"chunk_id": str(uuid4())}],
+            } for i in range(40)]
+            return edges, True  # truncated=True would crash non-event relations, must be bounded for INVOLVES
+        def nodes(self, gid, ids):
+            out = {"cmp-fpt": {"id": "cmp-fpt", "type": "Company", "label": "FPT", "aliases": ["FPT"], "attributes": {"symbol": "FPT"}}}
+            for i in range(40):
+                out[f"event-{i:03d}"] = {"id": f"event-{i:03d}", "type": "Event", "label": f"Sự kiện {i}", "aliases": [], "attributes": {}}
+            return out
+
+    graph_ret = Neo4jChatRetriever(None, lambda: ManyEventsViewer())
+    ev_facts = graph_ret._query(SessionScope(companies=("FPT",), periods=("LATEST_AVAILABLE_PERIOD",), relation_types=["INVOLVES"]), "cid", "iid")
+    assert len(ev_facts) == 15
+    assert ev_facts[0]["event_date"] >= ev_facts[-1]["event_date"]
+
+    # 3. WebChatRouter narrows resolve_event_entities to INVOLVES and falls back to NEWS (not BCTC) when graph has no events
+    class StubPredictor:
+        model_version = "stub"
+        def predict(self, question):
+            return (0.9, 0.9)
+
+    seen_graph_scopes = []
+    seen_content_scopes = []
+
+    class CaptureGraph:
+        async def retrieve(self, scope):
+            seen_graph_scopes.append(scope)
+            return {"items": []}, []
+
+    class CaptureContent:
+        async def retrieve(self, question, scope):
+            seen_content_scopes.append(scope)
+            return {"items": []}
+
+    router = WebChatRouter(lambda: DecisionEngine(StubPredictor()), CaptureGraph(), CaptureContent())
+    from src.b1_answering.core.policy import Budget, Limits
+    limits = Limits.load()
+    asyncio.run(router.answer("sự kiện X ảnh hưởng thế nào đến FPT?", {}, provider=None, limits=limits, budget=Budget(limits)))
+    assert seen_graph_scopes and seen_graph_scopes[0].relation_types == ["INVOLVES"]
+    assert seen_content_scopes and seen_content_scopes[0]["source_type"] == "NEWS"
+
+
+
 
 
 
