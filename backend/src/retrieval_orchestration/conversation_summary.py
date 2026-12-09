@@ -141,7 +141,7 @@ def _bound_answer(result):
             bound = validate_grounded({'claims': claims}, evidence, result.get('scope'))
         else:
             bound = validate_draft({'claims': claims}, evidence)
-    elif (answer.get('manifest') or {}).get('response_mode') in ('NEWS_LIST', 'MARKET_QUOTE'):
+    elif (answer.get('manifest') or {}).get('response_mode') in ('NEWS_LIST', 'MARKET_QUOTE', 'AI_ANALYST'):
         # List/quote handlers bind sources without model claims. Extract only
         # an actual title/observation already in those validated sources.
         extracts = []

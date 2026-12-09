@@ -130,6 +130,13 @@ async def append_turn(doc, text, engine):
                     previous = candidate
                     break
             live_context.pop('_pending_conversation_action',None)
+            recent_msgs = [
+                {'role': m.get('role'), 'content': (m.get('content') or '')[:400]}
+                for m in doc['messages'][-6:]
+                if isinstance(m, dict) and m.get('role') in ('user', 'assistant') and m.get('content')
+            ]
+            if recent_msgs:
+                live_context['_recent_messages'] = recent_msgs
             today_vn = datetime.now(VIETNAM).date()
             result = await asyncio.wait_for(engine.answer(text, doc['session_id'], live_context,
                 today=today_vn, previous_result=previous), engine.retrieval_timeout+engine.limits.read_timeout_seconds+5)
@@ -154,6 +161,9 @@ async def append_turn(doc, text, engine):
         dict(role='user', content=text, timestamp=stamp, reference_date=now.astimezone(VIETNAM).date().isoformat()),
         dict(role='assistant', content=content, timestamp=stamp, result=result)])
     if engine is not None:
-        updated.setdefault('metadata', {}).update(execution_mode='LIVE', live_context=copy.deepcopy(result['scope']))
+        saved_scope = copy.deepcopy(result['scope'])
+        if isinstance(saved_scope, dict):
+            saved_scope.pop('_recent_messages', None)
+        updated.setdefault('metadata', {}).update(execution_mode='LIVE', live_context=saved_scope)
     validate_size(updated)
     return updated

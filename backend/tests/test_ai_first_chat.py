@@ -1,0 +1,436 @@
+"""Tests for AI-first routing, multi-source collection, and analyst synthesis."""
+from __future__ import annotations
+
+import asyncio
+from datetime import date, datetime, timezone
+import hashlib
+import json
+import uuid
+
+from src.b1_answering.core.policy import Limits
+from src.b1_answering.evidence.citations import prepare_evidence
+from src.b1_answering.evidence.market_contract import feed_pack
+from src.b1_answering.providers.gemini import GeminiError
+from src.documents.db_chunking import CHUNKER_VERSION
+from src.retrieval_orchestration.chat_logic import append_turn, new_document
+from src.retrieval_orchestration.conversation_summary import saved_evidence, summarize_session
+from src.retrieval_orchestration.live_research import LiveResearchService, render_live_response
+
+
+CORPUS_ID = str(uuid.uuid4())
+INDEX_ID = str(uuid.uuid4())
+
+
+def _make_corpus_item(source_table: str, source_type: str, title: str, text: str, symbol: str = "FPT", period: str = "2025") -> dict:
+    cid = str(uuid.uuid4())
+    did = str(uuid.uuid4())
+    content_hash = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    source_sha = hashlib.sha256((title + text).encode("utf-8")).hexdigest()
+    loc = {
+        "symbol": symbol,
+        "section": "Báo cáo đã kiểm chứng",
+        "doc_type": "ANNUAL_REPORT" if source_type == "BCTN" else ("FINANCIAL_STATEMENT" if source_type == "BCTC" else source_type),
+        "row_keys": ["row_1"],
+        "source_id": str(uuid.uuid4()),
+        "source_table": source_table,
+        "period_code": f"{period}-YEAR" if source_type == "BCTC" else period,
+        "reporting_year": period,
+        "reconstruction": {
+            "row_start": 0,
+            "row_end": 2,
+            "char_start": 0,
+            "char_end": len(text),
+            "max_words": 200,
+            "chunk_index": 0,
+            "document_id": str(uuid.uuid4()),
+            "content_hash": content_hash,
+            "section_index": 0,
+            "schema_version": "source-locator-v2",
+            "chunker_version": "db-financial-v3" if source_table == "financial_reports" else CHUNKER_VERSION,
+            "source_chunk_id": str(uuid.uuid4()),
+            "source_view_sha256": source_sha,
+        },
+    }
+    return {
+        "evidence_id": cid,
+        "chunk_id": cid,
+        "source_id": did,
+        "source_type": source_type,
+        "title": title,
+        "passage": text,
+        "source_url": "https://static2.vietstock.vn/data/HOSE/2025/BCTN/VN/FPT_BCTN_2025.pdf",
+        "source_sha256": source_sha,
+        "content_sha256": content_hash,
+        "source_verified": True,
+        "locator": loc,
+        "score": {"type": "RRF", "value": 1.0},
+    }
+
+
+class StubRetriever:
+    def __init__(self):
+        self.corpus_version_id = CORPUS_ID
+        self.pool = None
+        self.bctn_item = _make_corpus_item(
+            "annual_reports",
+            "BCTN",
+            "FPT — Báo cáo thường niên 2025",
+            "BCTN FPT 2025 | Cơ cấu doanh thu theo khối\nKhối Công nghệ đóng góp 62% doanh thu thuần, Khối Viễn thông đóng góp 28%, Khối Giáo dục & Đầu tư đóng góp 10%.",
+        )
+        self.profile_item = _make_corpus_item(
+            "companies",
+            "COMPANY_PROFILE",
+            "Hồ sơ doanh nghiệp FPT",
+            "Công ty Cổ phần FPT (FPT) niêm yết trên HOSE, tập đoàn công nghệ hàng đầu Việt Nam.",
+        )
+
+    async def _corpus(self):
+        return {"index_version_id": INDEX_ID}
+
+    async def retrieve(self, question, scope):
+        st = scope.get("source_type")
+        items = [self.profile_item] if st == "COMPANY_PROFILE" else [self.bctn_item]
+        return {
+            "schema_version": "1.1",
+            "query_id": str(uuid.uuid4()),
+            "corpus_version_id": CORPUS_ID,
+            "data_version": {"kind": "INDEX", "id": INDEX_ID},
+            "items": items,
+            "retrieval_backend": "hybrid",
+        }
+
+
+class StubMarket:
+    trend_reader = None
+    health_reader = None
+    screening_health_reader = None
+
+    async def lookup(self, scope, previous_pack=None):
+        now_iso = datetime(2026, 12, 9, 9, 0, tzinfo=timezone.utc).isoformat()
+        pack = feed_pack(
+            [
+                {
+                    "kind": "PRICE",
+                    "provider": "vnstock_js_vci",
+                    "symbol": "FPT",
+                    "observed_at": now_iso,
+                    "trading_day": "2026-12-09",
+                    "price_vnd": "47400",
+                }
+            ]
+        )
+        if scope.get("source_type") == "PRICE":
+            return {
+                "status": "PRICE_READY",
+                "reason_code": "PRICE_READY",
+                "draft": "Giá FPT ngày 09/12/2026: 47,400 VND.",
+                "message": "Đã lấy giá hiện tại.",
+                "evidence_pack": pack,
+            }
+        return {"status": "EVIDENCE_READY", "reason_code": "MARKET_ANALYSIS_READY", "evidence_pack": pack}
+
+
+class StubGraphRetriever:
+    def __init__(self, retriever, *, raise_limit=False):
+        self.retriever = retriever
+        self.raise_limit = raise_limit
+
+    async def retrieve(self, scope):
+        if self.raise_limit:
+            from src.retrieval_orchestration.web_chat_router import GraphChatError
+
+            raise GraphChatError("GRAPH_EVIDENCE_LIMIT")
+        return {"items": [self.retriever.bctn_item]}, [
+            {
+                "relation_type": "HOLDS_ROLE",
+                "subject": "Trương Gia Bình",
+                "object": "FPT",
+                "position": "Chủ tịch HĐQT",
+                "source_report_year": 2025,
+                "evidence_ids": [self.retriever.bctn_item["evidence_id"]],
+            }
+        ]
+
+    async def _earlier_corpora(self, cid):
+        return frozenset()
+
+    def _query(self, scope, cid, iid, earlier):
+        return [
+            {
+                "relation_type": "HOLDS_ROLE",
+                "subject": "Trương Gia Bình",
+                "object": "FPT",
+                "position": "Chủ tịch HĐQT",
+                "source_report_year": 2025,
+                "evidence_ids": [],
+            },
+            {
+                "relation_type": "HOLDS_ROLE",
+                "subject": "Nguyễn Văn Khoa",
+                "object": "FPT",
+                "position": "Tổng Giám đốc",
+                "source_report_year": 2025,
+                "evidence_ids": [],
+            },
+        ]
+
+
+class StubHybridRouter:
+    def __init__(self, graph_retriever):
+        self.graph_retriever = graph_retriever
+
+
+class MockAIProvider:
+    def __init__(self, limits: Limits, responses: list[dict]):
+        self.limits = limits
+        self.responses = list(responses)
+        self.calls: list[dict] = []
+
+    async def count_tokens(self, request):
+        return 350
+
+    async def generate(self, request):
+        self.calls.append(request)
+        if not self.responses:
+            raise GeminiError("GEMINI_UNAVAILABLE")
+        payload = self.responses.pop(0)
+        if isinstance(payload, Exception):
+            raise payload
+        return {
+            "payload": payload,
+            "usage": {"input_tokens": 350, "output_tokens": 220, "total_tokens": 570},
+            "model_version": "gemini-3.5-flash-lite",
+        }
+
+
+def test_ai_first_handles_segment_and_broad_revenue_without_clarification_block():
+    limits = Limits.load()
+    retriever = StubRetriever()
+    provider = MockAIProvider(
+        limits,
+        [
+            {
+                "intent": "SEGMENT_OR_REPORT",
+                "companies": ["FPT"],
+                "periods": ["2025"],
+                "sources": ["BCTN", "COMPANY_PROFILE"],
+                "metric_focus": "REVENUE",
+                "bctn_query": "cơ cấu doanh thu theo khối công nghệ viễn thông giáo dục",
+                "news_query": "",
+                "person_name": "",
+                "out_of_scope_kind": "NONE",
+                "clarify_question": "",
+            },
+            {
+                "answer_markdown": (
+                    "### Cơ cấu doanh thu FPT năm 2025\n"
+                    "Năm 2025, doanh thu thuần của **FPT** đến từ 3 trụ cột chính [S1]:\n\n"
+                    "| Mảng hoạt động | Tỷ trọng đóng góp |\n"
+                    "| --- | --- |\n"
+                    "| Khối Công nghệ | 62% [S1] |\n"
+                    "| Khối Viễn thông | 28% [S1] |\n"
+                    "| Khối Giáo dục & Đầu tư | 10% [S1] |\n\n"
+                    "FPT hiện là tập đoàn công nghệ niêm yết trên sàn HOSE [S2]."
+                ),
+                "cited_sources": ["S1", "S2"],
+            },
+        ],
+    )
+    service = LiveResearchService(
+        retriever,
+        provider=provider,
+        limits=limits,
+        market=StubMarket(),
+        ai_first=True,
+    )
+    res = asyncio.run(
+        service.answer(
+            "doanh thu fpt 2025 đến từ mảng nào",
+            "sess-1",
+            today=date(2026, 12, 9),
+        )
+    )
+    assert res["status"] == "EVIDENCE_READY"
+    assert res["answering"]["status"] == "DRAFT_READY"
+    assert res["answering"]["manifest"]["response_mode"] == "AI_ANALYST"
+    assert res["answering"]["manifest"]["components"]["gemini"] is True
+    rendered = render_live_response(res)
+    assert "[1]" in rendered and "[2]" in rendered
+    assert "[S1]" not in rendered
+    assert "Khối Công nghệ" in rendered
+    assert len(res["answering"]["citations"]) == 2
+    assert prepare_evidence(res["evidence_pack"])
+    assert saved_evidence(res)
+
+
+def test_ai_first_contextual_followup_co_nhung_ai_and_graph_limit_resilience():
+    limits = Limits.load()
+    retriever = StubRetriever()
+    provider = MockAIProvider(
+        limits,
+        [
+            # Turn 1: cơ cấu tổ chức FPT
+            {
+                "intent": "ORG_AND_GRAPH",
+                "companies": ["FPT"],
+                "periods": [],
+                "sources": ["GRAPH", "BCTN"],
+                "metric_focus": "ALL",
+                "bctn_query": "cơ cấu tổ chức hội đồng quản trị ban điều hành",
+                "news_query": "",
+                "person_name": "",
+                "out_of_scope_kind": "NONE",
+                "clarify_question": "",
+            },
+            {
+                "answer_markdown": "Cơ cấu tổ chức FPT gồm HĐQT, Ban điều hành và các khối Công nghệ, Viễn thông, Giáo dục [S1].",
+                "cited_sources": ["S1"],
+            },
+            # Turn 2: "có những ai" (even if LLM accidentally guessed SYSTEM_META, guard overrides to ORG_AND_GRAPH!)
+            {
+                "intent": "SYSTEM_META",
+                "companies": [],
+                "periods": [],
+                "sources": [],
+                "metric_focus": "ALL",
+                "bctn_query": "",
+                "news_query": "",
+                "person_name": "",
+                "out_of_scope_kind": "NONE",
+                "clarify_question": "",
+            },
+            {
+                "answer_markdown": (
+                    "Ban lãnh đạo chủ chốt của **FPT** gồm:\n"
+                    "- **Trương Gia Bình** — Chủ tịch HĐQT\n"
+                    "- **Nguyễn Văn Khoa** — Tổng Giám đốc [S1]"
+                ),
+                "cited_sources": ["S1"],
+            },
+        ],
+    )
+    # Also simulate Neo4j hitting GRAPH_EVIDENCE_LIMIT (>30 chunks) to prove graceful fact fallback!
+    graph_ret = StubGraphRetriever(retriever, raise_limit=True)
+    service = LiveResearchService(
+        retriever,
+        provider=provider,
+        limits=limits,
+        hybrid_router=StubHybridRouter(graph_ret),
+        ai_first=True,
+    )
+    owner = str(uuid.uuid4())
+    doc = new_document(owner, str(uuid.uuid4()))
+    doc["metadata"]["execution_mode"] = "LIVE"
+    doc = asyncio.run(append_turn(doc, "cơ cấu tổ chức FPT", service))
+    doc = asyncio.run(append_turn(doc, "có những ai", service))
+
+    second_reply = doc["messages"][-1]["content"]
+    second_res = doc["messages"][-1]["result"]
+    assert "Trương Gia Bình" in second_reply
+    assert "Nguyễn Văn Khoa" in second_reply
+    assert second_res["scope"]["companies"] == ["FPT"]
+    assert "_recent_messages" not in doc["metadata"]["live_context"]
+
+    # Session summary & source reference after AI_ANALYST turns must validate cleanly
+    summary_res = summarize_session(doc)
+    assert summary_res["answering"]["status"] == "DRAFT_READY"
+
+
+def test_ai_first_bundles_market_and_corpus_sources_for_price_analysis():
+    limits = Limits.load()
+    retriever = StubRetriever()
+    provider = MockAIProvider(
+        limits,
+        [
+            {
+                "intent": "PRICE_AND_TECHNICAL",
+                "companies": ["FPT"],
+                "periods": [],
+                "sources": ["PRICE_AND_INDICATORS", "COMPANY_PROFILE"],
+                "metric_focus": "ALL",
+                "bctn_query": "",
+                "news_query": "",
+                "person_name": "",
+                "out_of_scope_kind": "NONE",
+                "clarify_question": "",
+            },
+            {
+                "answer_markdown": (
+                    "**FPT** hiện giao dịch ở mức **47.400 VND** (ngày 09/12/2026) [S1], "
+                    "thuộc nhóm doanh nghiệp công nghệ đầu ngành trên sàn HOSE [S2]."
+                ),
+                "cited_sources": ["S1", "S2"],
+            },
+        ],
+    )
+    service = LiveResearchService(
+        retriever,
+        provider=provider,
+        limits=limits,
+        market=StubMarket(),
+        ai_first=True,
+    )
+    res = asyncio.run(service.answer("Giá FPT hiện tại", "sess-price", today=date(2026, 12, 9)))
+    assert res["status"] == "EVIDENCE_READY"
+    assert res["evidence_pack"]["schema_version"] == "1.3"
+    assert len(res["answering"]["citations"]) == 2
+    assert prepare_evidence(res["evidence_pack"])
+
+
+def test_ai_first_falls_back_cleanly_when_provider_unavailable():
+    limits = Limits.load()
+    retriever = StubRetriever()
+    provider = MockAIProvider(limits, [GeminiError("GEMINI_UNAVAILABLE")])
+    service = LiveResearchService(
+        retriever,
+        provider=provider,
+        limits=limits,
+        market=StubMarket(),
+        ai_first=True,
+    )
+    res = asyncio.run(service.answer("Giá FPT hiện tại", "sess-fallback", today=date(2026, 12, 9)))
+    assert res["status"] == "EVIDENCE_READY"
+    assert "47,400 VND" in res["answering"]["draft"]
+
+
+def test_source_reference_followup_works_after_ai_analyst_turn():
+    limits = Limits.load()
+    retriever = StubRetriever()
+    provider = MockAIProvider(
+        limits,
+        [
+            {
+                "intent": "COMPANY_OVERVIEW",
+                "companies": ["FPT"],
+                "periods": [],
+                "sources": ["COMPANY_PROFILE", "BCTN"],
+                "metric_focus": "ALL",
+                "bctn_query": "tổng quan FPT",
+                "news_query": "",
+                "person_name": "",
+                "out_of_scope_kind": "NONE",
+                "clarify_question": "",
+            },
+            {
+                "answer_markdown": "**FPT** là tập đoàn công nghệ hàng đầu với 3 khối Công nghệ, Viễn thông và Giáo dục [S1] [S2].",
+                "cited_sources": ["S1", "S2"],
+            },
+        ],
+    )
+    service = LiveResearchService(
+        retriever,
+        provider=provider,
+        limits=limits,
+        market=StubMarket(),
+        ai_first=True,
+    )
+    owner = str(uuid.uuid4())
+    doc = new_document(owner, str(uuid.uuid4()))
+    doc["metadata"]["execution_mode"] = "LIVE"
+    doc = asyncio.run(append_turn(doc, "Tóm tắt FPT và các doanh thu của FPT đến từ mảng nào", service))
+    doc = asyncio.run(append_turn(doc, "xem nguồn câu vừa rồi", service))
+    ref_res = doc["messages"][-1]["result"]
+    assert ref_res["reason_code"] == "SOURCE_REFERENCE"
+    assert ref_res["answering"]["status"] == "DRAFT_READY"
+    assert "[1]" in doc["messages"][-1]["content"]
+

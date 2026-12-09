@@ -48,6 +48,7 @@ function assistantBadgeLabel(result) {
   if (ansStatus && NON_ANSWER_STATUSES.has(ansStatus)) return statusLabels[ansStatus] || "FinMind";
   if (topStatus && NON_ANSWER_STATUSES.has(topStatus)) return statusLabels[topStatus] || "FinMind";
   const mode = result.answering?.manifest?.response_mode;
+  if (mode === "AI_ANALYST") return "Phân tích AI có nguồn";
   if (mode === "SESSION_SUMMARY") return "Tổng hợp hội thoại";
   if (mode === "COMPOUND") return "Câu trả lời đa ý có nguồn";
   if (mode === "NEWS_LIST") return "Tin tức";

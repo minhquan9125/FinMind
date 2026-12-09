@@ -1404,8 +1404,10 @@ class LiveResearchService:
     execution_mode = 'LIVE'
 
     def __init__(self, retriever, *, provider=None, limits=None, retrieval_timeout=120, market=None, admin_news=None, hybrid_router=None,
-                 limits_source=None, prices=None, intent_classifier=None, route_runner=None, intraday_reader=None, daily_budget_gate=None):
+                 limits_source=None, prices=None, intent_classifier=None, route_runner=None, intraday_reader=None, daily_budget_gate=None,
+                 ai_first=False):
         self.retriever, self.provider = retriever, provider
+        self.ai_first = bool(ai_first)
         self.prices = prices
         self.intraday_reader = intraday_reader
         self.daily_budget_gate = daily_budget_gate
@@ -1584,7 +1586,7 @@ class LiveResearchService:
         from .followup_scope import company_continuation
         from .hybrid_router.decision_engine import DEFAULT_COMPANIES
         old_companies=(context or {}).get('companies') or []
-        if len(old_companies)>1:
+        if len(old_companies)>1 and not self.ai_first:
             choices=set(TICKERS)|set(registered_symbols())
             if company_continuation(question,choices,DEFAULT_COMPANIES):
                 return dict(request_id=str(uuid.uuid4()),query_id=None,execution_mode='LIVE',
@@ -1788,6 +1790,30 @@ class LiveResearchService:
             stripped = strip_leading_courtesy(question) or (strip_leading_courtesy(raw_q) if raw_q in candidates else None)
             if stripped:
                 question = normalize_user_text(stripped, context)
+            if self.ai_first and self.provider is not None and not pending:
+                norm_check = _fold(question).strip(' .?!')
+                is_reset = norm_check in ('/moi', '/new')
+                is_source_ref = bool(re.fullmatch(
+                    r'(?:nguon(?: dau| o dau| nao|(?: cua)? cau (?:tra loi )?(?:truoc|vua roi))?|xem nguon|cho (?:toi |minh |t )?xem nguon|trich dan(?: dau| nao)?)',
+                    norm_check,
+                ))
+                is_direct_url = bool(
+                    self.admin_news is not None
+                    and re.search(r'https?://(?:www\.)?(?:fireant\.vn/bai-viet/|cafef\.vn/[^\s<>"\']+\.chn)', question)
+                )
+                is_greeting = bool(_GREETING.fullmatch(norm_check))
+                if not is_reset and not is_source_ref and not is_direct_url and not is_greeting:
+                    from .ai_orchestrator import answer_with_ai_orchestrator
+                    ai_res = await answer_with_ai_orchestrator(
+                        self,
+                        question,
+                        session_id,
+                        context,
+                        previous_result=previous_result,
+                        today=today or _vn_today(),
+                    )
+                    if ai_res is not None:
+                        return ai_res
             if not pending:
                 from .compound_questions import merge_compound, split_compound
                 parts = split_compound(question, set(TICKERS) | set(registered_symbols()))
@@ -2453,7 +2479,7 @@ def vietnamese_numbers(text):
 def render_live_response(result):
     answering = result.get('answering') or {}
     if answering.get('status') == 'DRAFT_READY':
-        if (answering.get('manifest') or {}).get('response_mode') in ('PRICE_ANALYTICS', 'MARKET_QUOTE', 'NEWS_LIST', 'COMPOUND'):
+        if (answering.get('manifest') or {}).get('response_mode') in ('PRICE_ANALYTICS', 'MARKET_QUOTE', 'NEWS_LIST', 'COMPOUND', 'AI_ANALYST'):
             return answering['draft']
         return vietnamese_numbers(answering['draft'])
     if (answering.get('reason_code') == 'NOT_STATED_IN_SOURCE'

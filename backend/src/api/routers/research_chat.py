@@ -125,6 +125,7 @@ def get_store() -> PostgresSessionStore:
             intraday_reader=get_entrade_intraday_quote,
             intent_classifier=_intent_classifier(get_embedding_service()) if settings.intent_router_v2 else None,
             route_runner=run_routed_chat_answer,
+            ai_first=settings.chat_ai_first_enabled,
         )
         from ...documents.research_metrics import ObservedResearch, ResearchMetrics
         engine = ObservedResearch(engine, ResearchMetrics(settings.admin_ingestion_directory), background=True)

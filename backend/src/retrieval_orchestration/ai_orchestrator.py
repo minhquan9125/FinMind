@@ -1,0 +1,1641 @@
+"""AI-first routing, multi-source retrieval, and analyst-grade grounded synthesis for live web chat.
+
+Architecture:
+1. AI Router & Planner (`plan_turn_with_ai`): Uses the configured LLM (Gemini -> OpenAI failover)
+   with conversation history to classify intent, resolve follow-ups, extract tickers/periods,
+   and select multiple FinMind data sources without rigid slot-clarification blocks.
+2. Parallel Multi-Source Collector (`collect_multi_source_bundle`): Fetches verified evidence
+   concurrently across BCTC statement tables (with exact Python Decimal YoY & margin pre-computation),
+   BCTN annual reports, Neo4j Knowledge Graph, Live/Historical Price & Technical Indicators,
+   Financial Health peer benchmarks, Stored News, and Company Profiles.
+3. Grounded AI Analyst Synthesizer (`synthesize_analyst_answer`): Synthesizes a structured,
+   insightful Vietnamese financial response (Markdown headings, comparison tables, plain-language
+   explanations) bound strictly to `[1], [2], ...` corpus citations.
+"""
+from __future__ import annotations
+
+import asyncio
+import copy
+from dataclasses import replace
+from datetime import date, datetime, timezone
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+import hashlib
+import json
+import logging
+import re
+import uuid
+from typing import Any
+
+from ..b1_answering.core.policy import PolicyError
+from ..b1_answering.evidence.citations import prepare_evidence
+from ..b1_answering.providers.failover import FailoverProvider, generate_budgeted
+from ..b1_answering.providers.gemini import GeminiError
+from ..core.usage_tracking import stage
+from ..documents.repository import resolve_result_rows
+from .hybrid_router.decision_engine import DEFAULT_COMPANIES, SessionScope
+from .input_normalization import registered_symbols
+from .retrieval_flow.intent import TICKERS, _fold
+
+logger = logging.getLogger(__name__)
+
+PROMPT_VERSION = "ai-analyst-v1"
+
+FULL_DATA_TICKERS = ("BID", "CMG", "CTG", "ELC", "FPT", "ICT", "ITD", "MBB", "TCB", "VCB")
+
+INTENT_ENUM = [
+    "FINANCIAL_DEEP",
+    "SEGMENT_OR_REPORT",
+    "ORG_AND_GRAPH",
+    "PRICE_AND_TECHNICAL",
+    "NEWS_AND_EVENTS",
+    "COMPANY_OVERVIEW",
+    "CONCEPT_EXPLANATION",
+    "SCREENING",
+    "SYSTEM_META",
+    "OUT_OF_SCOPE",
+    "CLARIFY",
+]
+
+SOURCE_ENUM = [
+    "BCTC_DB",
+    "BCTN",
+    "GRAPH",
+    "PRICE_AND_INDICATORS",
+    "FINANCIAL_HEALTH",
+    "NEWS",
+    "COMPANY_PROFILE",
+]
+
+METRIC_FOCUS_ENUM = ["ALL", "REVENUE", "PROFIT", "BALANCE_SHEET", "CASH_FLOW", "RATIOS"]
+OUT_OF_SCOPE_ENUM = ["NONE", "INVESTMENT_ADVICE", "NON_FINANCE"]
+
+PLANNER_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "intent": {"type": "string", "enum": INTENT_ENUM},
+        "companies": {"type": "array", "items": {"type": "string"}},
+        "periods": {"type": "array", "items": {"type": "string"}},
+        "sources": {"type": "array", "items": {"type": "string", "enum": SOURCE_ENUM}},
+        "metric_focus": {"type": "string", "enum": METRIC_FOCUS_ENUM},
+        "bctn_query": {"type": "string"},
+        "news_query": {"type": "string"},
+        "person_name": {"type": "string"},
+        "out_of_scope_kind": {"type": "string", "enum": OUT_OF_SCOPE_ENUM},
+        "clarify_question": {"type": "string"},
+    },
+    "required": [
+        "intent",
+        "companies",
+        "periods",
+        "sources",
+        "metric_focus",
+        "bctn_query",
+        "news_query",
+        "person_name",
+        "out_of_scope_kind",
+        "clarify_question",
+    ],
+    "additionalProperties": False,
+}
+
+PLANNER_SYSTEM_PROMPT = (
+    "Bạn là AI Router & Query Planner cho nền tảng phân tích tài chính FinMind (chứng khoán Việt Nam).\n"
+    "Nhiệm vụ: Đọc câu hỏi hiện tại + lịch sử hội thoại gần nhất và lập kế hoạch truy xuất dữ liệu JSON.\n\n"
+    "QUY TẮC QUAN TRỌNG:\n"
+    "1. KHÔNG HỎI LẠI CỨNG NHẮC (`CLARIFY`) khi người dùng hỏi nhóm chỉ tiêu rộng như 'lợi nhuận FPT 2025', "
+    "'doanh thu FPT 2025', 'tài sản VCB', 'nợ MBB', 'tình hình FPT': hãy chọn `FINANCIAL_DEEP` (hoặc `COMPANY_OVERVIEW`) "
+    "và lấy trọn bộ dữ liệu để phân tích đầy đủ các tầng doanh thu/lợi nhuận/biên lợi nhuận.\n"
+    "2. CHỈ chọn `CLARIFY` khi câu hỏi cần tra cứu một doanh nghiệp cụ thể nhưng KHÔNG có tên/mã công ty nào trong câu hỏi "
+    "VÀ cũng KHÔNG kế thừa được từ lịch sử hội thoại (ví dụ mới vào chat đã hỏi 'lợi nhuận năm 2025 bao nhiêu?').\n"
+    "3. KẾ THỪA NGỮ CẢNH HỘI THOẠI: Với câu hỏi nối tiếp như 'có những ai', 'chi tiết hơn', 'còn năm 2024 thì sao', "
+    "'mảng nào lớn nhất', 'doanh thu giảm trừ là gì', PHẢI nhìn `recent_messages` và `active_companies`:\n"
+    "   - Ví dụ câu trước hỏi 'cơ cấu tổ chức FPT', câu sau hỏi 'có những ai' -> `intent='ORG_AND_GRAPH'`, `companies=['FPT']`, "
+    "`sources=['GRAPH', 'BCTN', 'COMPANY_PROFILE']` (TUYỆT ĐỐI KHÔNG phân loại thành `SYSTEM_META`).\n"
+    "   - Ví dụ câu hỏi 'Doanh thu giảm trừ là gì', 'NIM là gì', 'ROE khác gì ROA' -> `intent='CONCEPT_EXPLANATION'`; "
+    "nếu trong hội thoại đang xem một mã (VD: FPT) thì giữ `companies=['FPT']` và `sources=['BCTC_DB']` để lấy số thực tế minh họa.\n"
+    "4. PHÂN LOẠI `intent` & CHỌN `sources` ĐA NGUỒN:\n"
+    "   - `FINANCIAL_DEEP`: hỏi doanh thu, lợi nhuận, chi phí, tài sản, nợ, vốn chủ, dòng tiền, ROE/ROA/EPS/NIM/NPL, so sánh qua các kỳ/công ty. "
+    "Luôn chọn `sources` gồm `['BCTC_DB', 'FINANCIAL_HEALTH']`, thêm `'BCTN'` nếu hỏi năm hoặc hỏi nguyên nhân/chi tiết.\n"
+    "   - `SEGMENT_OR_REPORT`: hỏi doanh thu/lợi nhuận đến từ mảng nào, cơ cấu theo khối/thị trường, thuyết minh, chiến lược, kế hoạch, rủi ro, kiểm toán. "
+    "Chọn `sources=['BCTN', 'BCTC_DB']` và viết `bctn_query` giàu từ khóa (VD: 'cơ cấu doanh thu lợi nhuận theo khối lĩnh vực kinh doanh công nghệ viễn thông giáo dục').\n"
+    "   - `ORG_AND_GRAPH`: hỏi cơ cấu tổ chức, ban lãnh đạo, HĐQT, chủ tịch, tổng giám đốc, cổ đông, công ty con, công ty liên kết, đối tác, sự kiện liên quan. "
+    "Chọn `sources=['GRAPH', 'BCTN', 'COMPANY_PROFILE']`.\n"
+    "   - `PRICE_AND_TECHNICAL`: hỏi giá cổ phiếu hiện tại/lịch sử, biến động giá, phân tích giá, phân tích kỹ thuật (RSI, SMA, xu hướng, thanh khoản, khối ngoại). "
+    "Chọn `sources=['PRICE_AND_INDICATORS', 'NEWS', 'FINANCIAL_HEALTH']`.\n"
+    "   - `NEWS_AND_EVENTS`: hỏi tin tức mới nhất, sự kiện đáng chú ý, tóm tắt tin doanh nghiệp hoặc thị trường. "
+    "Chọn `sources=['NEWS', 'PRICE_AND_INDICATORS']`.\n"
+    "   - `COMPANY_OVERVIEW`: hỏi giới thiệu/tóm tắt công ty, hoặc câu hỏi gộp nhiều vế (VD: 'Tóm tắt FPT và doanh thu đến từ mảng nào'). "
+    "Chọn đủ các nguồn liên quan, ví dụ `['COMPANY_PROFILE', 'BCTC_DB', 'BCTN', 'GRAPH', 'PRICE_AND_INDICATORS']`.\n"
+    "   - `SCREENING`: hỏi lọc/so sánh toàn danh sách mã (VD: 'mã nào đang tăng trưởng tốt', 'ngân hàng nào ROE cao').\n"
+    "   - `SYSTEM_META`: CHỈ dùng khi hỏi FinMind hỗ trợ bao nhiêu mã, nguồn dữ liệu của hệ thống FinMind là gì, FinMind làm được gì.\n"
+    "   - `OUT_OF_SCOPE`: hỏi khuyến nghị mua/bán, giá mục tiêu, dự báo giá tương lai (`out_of_scope_kind='INVESTMENT_ADVICE'`; nếu có mã công ty thì VẪN điền `companies` và `sources=['PRICE_AND_INDICATORS', 'FINANCIAL_HEALTH', 'NEWS']` để cung cấp dữ kiện khách quan), "
+    "hoặc hỏi ngoài tài chính (`out_of_scope_kind='NON_FINANCE'`).\n"
+    "5. CHUẨN HÓA MÃ & KỲ:\n"
+    "   - `companies`: mã chứng khoán viết hoa (VD: Vietcombank -> VCB, Techcombank -> TCB, VietinBank -> CTG, BIDV -> BID, MBBank -> MBB, CMC -> CMG, Elcom -> ELC, FPT -> FPT).\n"
+    "   - `periods`: chuẩn hóa thành `'YYYY'` cho cả năm (VD `'2025'`) hoặc `'YYYY-Q1'..'YYYY-Q4'` cho quý (VD `'2026-Q2'`). Để mảng rỗng `[]` nếu hỏi kỳ mới nhất/hiện tại.\n"
+    "   - 10 mã có dữ liệu BCTC/BCTN/Graph sâu của FinMind: BID, CMG, CTG, ELC, FPT, ICT, ITD, MBB, TCB, VCB."
+)
+
+SYNTHESIS_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "answer_markdown": {"type": "string"},
+        "cited_sources": {"type": "array", "items": {"type": "string"}},
+    },
+    "required": ["answer_markdown", "cited_sources"],
+    "additionalProperties": False,
+}
+
+SYNTHESIS_SYSTEM_PROMPT = (
+    "Bạn là Chuyên gia Phân tích Tài chính & Chứng khoán cao cấp của FinMind.\n"
+    "Nhiệm vụ: Trả lời câu hỏi của người dùng dựa trên gói bằng chứng đã xác minh (`sources` và `financial_digest`) "
+    "với chiều sâu phân tích sắc sảo, rõ ràng, dễ hiểu hơn hẳn việc chỉ đọc bảng số thô trên web tài chính.\n\n"
+    "NGUYÊN TẮC BẮT BUỘC VỀ ĐỘ CHÍNH XÁC & TRÍCH DẪN:\n"
+    "1. TRUNG THỰC TUYỆT ĐỐI VỚI SỐ LIỆU NGUỒN:\n"
+    "   - Mọi con số tài chính, giá, tỷ lệ %, tên nhân sự, tên công ty con, sự kiện PHẢI lấy từ `sources` hoặc `financial_digest`.\n"
+    "   - TUYỆT ĐỐI KHÔNG tự bịa số liệu, không ước đoán số không có trong nguồn. Nếu nguồn thiếu một phần thông tin (ví dụ thiếu thuyết minh chi tiết từng mảng hoặc thiếu một kỳ), hãy trả lời đầy đủ phần có dữ liệu và nêu rõ giới hạn phần chưa có trong kho.\n"
+    "   - Sử dụng trực tiếp các số đã quy đổi tỷ VND, % tăng trưởng YoY và biên lợi nhuận đã tính sẵn trong `financial_digest` để đảm bảo chính xác 100%.\n"
+    "2. GẮN MÃ TRÍCH DẪN `[S1]`, `[S2]`... TRỰC TIẾP TRONG CÂU:\n"
+    "   - Khi nêu số liệu, sự kiện, nhận định từ nguồn `S1`, hãy đặt `[S1]` ngay cuối câu hoặc dòng bảng tương ứng (ví dụ: `...đạt 70.112,83 tỷ VND [S1].`). Có thể gắn nhiều nguồn `[S1] [S2]`.\n"
+    "   - Điền danh sách các mã nguồn đã dùng (VD `['S1', 'S2']`) vào `cited_sources`. Không gắn nguồn không liên quan.\n"
+    "3. PHONG CÁCH TRÌNH BÀY CHUYÊN SÂU, CÓ GIÁ TRỊ PHÂN TÍCH (Markdown):\n"
+    "   - Mở đầu bằng **1 đoạn tóm tắt trọng tâm (2–3 câu)** trả lời thẳng vào câu hỏi kèm con số/kết luận nổi bật nhất.\n"
+    "   - **Với câu hỏi số liệu tài chính (doanh thu, lợi nhuận, tài sản, nợ, dòng tiền...)**:\n"
+    "     + Không bao giờ chỉ trả 1 con số đơn lẻ! Hãy trình bày bức tranh đầy đủ gồm các chỉ tiêu liên quan (ví dụ hỏi lợi nhuận thì nêu đủ Doanh thu thuần -> Lợi nhuận gộp -> LN trước thuế -> LN sau thuế -> LNST cổ đông công ty mẹ & EPS; hỏi doanh thu thì nêu Tổng doanh thu, Giảm trừ, Doanh thu thuần, cơ cấu mảng kinh doanh nếu có).\n"
+    "     + Kẻ **Bảng Markdown** gọn đẹp so sánh kỳ được hỏi với cùng kỳ năm trước (hiển thị giá trị dễ đọc như tỷ VND kèm đơn vị gốc nếu cần, % tăng trưởng YoY, biên lợi nhuận %).\n"
+    "     + Giải thích ngắn gọn ý nghĩa tài chính (biên lợi nhuận cải thiện hay thu hẹp, động lực từ mảng nào nếu BCTN/tin tức có nêu).\n"
+    "   - **Với câu hỏi Giá / Phân tích kỹ thuật**:\n"
+    "     + Nêu mức giá hiện tại/phiên gần nhất, biến động phiên, thanh khoản/khối ngoại (nếu có), vị trí giá trong biên độ 52 tuần.\n"
+    "     + Phân tích xu hướng Ngắn hạn (20 phiên) / Trung hạn (60 phiên) / Dài hạn (250 phiên), RSI14 và đường trung bình bằng ngôn ngữ dễ hiểu cho nhà đầu tư, kết hợp bối cảnh tin tức/tài chính gần nhất.\n"
+    "   - **Với câu hỏi Tin tức**:\n"
+    "     + Tổng hợp bức tranh tin tức theo chủ đề/diễn biến chính và ý nghĩa đối với hoạt động doanh nghiệp, kèm ngày đăng và trích dẫn từng bài `[S1], [S2]`.\n"
+    "   - **Với câu hỏi Cơ cấu tổ chức / Nhân sự / Công ty con**:\n"
+    "     + Trình bày mạch lạc theo nhóm (HĐQT, Ban Tổng Giám đốc/Điều hành, Ban Kiểm soát, các khối kinh doanh & công ty con/liên kết) theo đúng tài liệu và dữ liệu đồ thị được dẫn, ghi rõ năm/thời điểm tài liệu ghi nhận.\n"
+    "   - **Với câu hỏi Giải thích khái niệm (`CONCEPT_EXPLANATION`)**:\n"
+    "     + Giải thích bản chất khái niệm và công thức/ý nghĩa dễ hiểu bằng tiếng Việt, sau đó lấy ngay số liệu thực tế của doanh nghiệp đang xem trong `sources`/`financial_digest` (nếu có) để minh họa trực quan.\n"
+    "4. KHÔNG ĐƯA KHUYẾN NGHỊ MUA/BÁN:\n"
+    "   - Không khuyên mua, bán, nắm giữ hay dự báo giá mục tiêu. Nếu người dùng hỏi có nên mua/bán không, hãy nêu rõ FinMind không khuyến nghị giao dịch rồi trình bày khách quan các điểm tích cực và rủi ro/áp lực từ dữ liệu giá, kỹ thuật và tài chính đã truy xuất."
+)
+
+# Priority named metrics to highlight in the structured financial digest (filters out 200+ zero Vietstock ISA/BSA codes)
+KEY_FINANCIAL_CODES: dict[str, tuple[str, ...]] = {
+    "INCOME_STATEMENT": (
+        "GROSS_REVENUE",
+        "REVENUE_DEDUCTIONS",
+        "NET_REVENUE",
+        "TOTAL_OPERATING_INCOME",
+        "NET_INTEREST_INCOME",
+        "COST_OF_GOODS_SOLD",
+        "GROSS_PROFIT",
+        "FINANCIAL_INCOME",
+        "FINANCIAL_EXPENSES",
+        "INTEREST_EXPENSE",
+        "SELLING_EXPENSES",
+        "GENERAL_AND_ADMINISTRATIVE_EXPENSES",
+        "OPERATING_EXPENSES",
+        "PROVISION_EXPENSES",
+        "OPERATING_PROFIT",
+        "PROFIT_BEFORE_TAX",
+        "PROFIT_AFTER_TAX",
+        "PARENT_NET_PROFIT",
+        "BASIC_EARNINGS_PER_SHARE",
+        "DILUTED_EARNINGS_PER_SHARE",
+    ),
+    "BALANCE_SHEET": (
+        "TOTAL_ASSETS",
+        "CURRENT_ASSETS",
+        "NON_CURRENT_ASSETS",
+        "CASH_AND_CASH_EQUIVALENTS",
+        "SHORT_TERM_INVESTMENTS",
+        "SHORT_TERM_RECEIVABLES",
+        "INVENTORIES",
+        "CUSTOMER_LOANS",
+        "TOTAL_LIABILITIES",
+        "CURRENT_LIABILITIES",
+        "NON_CURRENT_LIABILITIES",
+        "CUSTOMER_DEPOSITS",
+        "SHORT_TERM_LOANS_AND_FINANCE_LEASES",
+        "LONG_TERM_LOANS_AND_FINANCE_LEASES",
+        "OWNERS_EQUITY",
+        "TOTAL_EQUITY",
+        "CHARTER_CAPITAL",
+        "RETAINED_EARNINGS",
+    ),
+    "CASH_FLOW": (
+        "CASH_FLOW_OPERATING",
+        "CASH_FLOW_INVESTING",
+        "CASH_FLOW_FINANCING",
+        "PURCHASE_FIXED_ASSETS",
+        "DIVIDENDS_PAID",
+    ),
+    "RATIO": (
+        "ROE",
+        "ROA",
+        "GROSS_MARGIN",
+        "NET_PROFIT_MARGIN",
+        "NIM",
+        "NPL_RATIO",
+        "COST_TO_INCOME",
+        "CASA",
+        "EPS",
+        "PE",
+        "PB",
+    ),
+}
+
+_RAW_CODE_ROW_RE = re.compile(r"^[A-Z]{2,5}\d+\s*\([A-Z]{2,5}\d+\)\s*:")
+_METRIC_LINE_RE = re.compile(
+    r"^(?P<label>[^()\n]+?)\s*\((?P<code>[A-Z0-9_]+)\)\s*:\s*(?P<num>[-+]?\d[\d,]*\.?\d*)\s*(?P<unit>[^\n]*)$"
+)
+
+
+def _fmt_vn_decimal(val: Decimal, decimals: int = 2) -> str:
+    q = Decimal("1") if decimals == 0 else Decimal("1." + ("0" * decimals))
+    rounded = val.quantize(q, rounding=ROUND_HALF_UP)
+    sign = "-" if rounded < 0 else ""
+    s = f"{abs(rounded):f}"
+    int_part, _, frac_part = s.partition(".")
+    groups = []
+    while int_part:
+        groups.append(int_part[-3:])
+        int_part = int_part[:-3]
+    vn_int = ".".join(reversed(groups)) or "0"
+    if decimals == 0 or not frac_part.rstrip("0"):
+        return f"{sign}{vn_int}"
+    return f"{sign}{vn_int},{frac_part.rstrip('0')}"
+
+
+def _to_ty_vnd(val: Decimal, unit: str) -> str | None:
+    u = unit.strip().lower()
+    if u in ("triệu vnd", "trieu vnd", "triệu đồng", "trieu dong"):
+        ty = val / Decimal("1000")
+        if abs(ty) >= Decimal("1"):
+            return f"{_fmt_vn_decimal(ty, 2)} tỷ VND"
+    elif u in ("vnd", "đồng", "dong"):
+        ty = val / Decimal("1000000000")
+        if abs(ty) >= Decimal("1"):
+            return f"{_fmt_vn_decimal(ty, 2)} tỷ VND"
+    elif u in ("nghìn vnd", "nghin vnd", "ngàn vnd"):
+        ty = val / Decimal("1000000")
+        if abs(ty) >= Decimal("1"):
+            return f"{_fmt_vn_decimal(ty, 2)} tỷ VND"
+    return None
+
+
+def _prior_yoy_period(period_code: str) -> str | None:
+    m = re.fullmatch(r"(\d{4})-(YEAR|Q[1-4])", period_code)
+    if not m:
+        return None
+    return f"{int(m.group(1)) - 1}-{m.group(2)}"
+
+
+def _normalize_period_token(raw: str) -> str | None:
+    s = raw.strip().upper()
+    if re.fullmatch(r"(?:19|20|21)\d{2}", s):
+        return f"{s}-YEAR"
+    if re.fullmatch(r"(?:19|20|21)\d{2}-YEAR", s):
+        return s
+    m = re.fullmatch(r"(?:19|20|21)\d{2}-Q([1-4])", s)
+    if m:
+        return s
+    m2 = re.fullmatch(r"Q([1-4])[/ -]((?:19|20|21)\d{2})", s)
+    if m2:
+        return f"{m2.group(2)}-Q{m2.group(1)}"
+    return None
+
+
+def _canonicalize_companies(raw_list: list[str], question: str, context: dict | None) -> list[str]:
+    known = set(TICKERS) | set(registered_symbols()) | set(FULL_DATA_TICKERS)
+    out: list[str] = []
+    for item in raw_list or []:
+        if not isinstance(item, str):
+            continue
+        tok = item.strip().upper()
+        mapped = DEFAULT_COMPANIES.get(tok.lower())
+        if mapped:
+            tok = mapped[0]
+        if re.fullmatch(r"[A-Z]{3,4}", tok) and tok not in out:
+            out.append(tok)
+    # Also deterministically detect explicit company mentions in question so AI never misses a named ticker
+    folded_q = _fold(question)
+    for alias, targets in sorted(DEFAULT_COMPANIES.items(), key=lambda kv: len(kv[0]), reverse=True):
+        if (len(alias) > 3 or alias in ("cmc", "mb", "fpt", "vcb", "tcb", "mbb", "bid", "ctg", "elc", "itd", "ict", "cmg")) and re.search(
+            r"\b" + re.escape(alias) + r"\b", folded_q
+        ):
+            sym = targets[0]
+            if sym not in out:
+                out.append(sym)
+    for tok in re.findall(r"\b[A-Z]{3}\b", question):
+        if tok in known and tok not in out:
+            out.append(tok)
+    if not out and context:
+        for c in (context.get("companies") or [])[:2]:
+            if isinstance(c, str) and c not in out:
+                out.append(c)
+    return out[:3]
+
+
+def _scoped_provider(provider, limits):
+    scoped = copy.copy(provider)
+    if isinstance(scoped, FailoverProvider):
+        scoped.primary = copy.copy(provider.primary) if provider.primary is not None else None
+        scoped.fallback = copy.copy(provider.fallback)
+    scoped.limits = limits
+    return scoped
+
+
+@stage("intent")
+async def plan_turn_with_ai(
+    question: str,
+    context: dict | None,
+    *,
+    provider,
+    limits,
+    budget,
+    today: date,
+    trace: list[dict],
+) -> dict[str, Any] | None:
+    """Call LLM Router to build a rich multi-source execution plan."""
+    if provider is None:
+        return None
+    recent_messages = (context or {}).get("_recent_messages") or []
+    compact_history = [
+        {"role": m.get("role", "user"), "text": str(m.get("content") or "")[:320]}
+        for m in recent_messages[-6:]
+        if isinstance(m, dict) and m.get("content")
+    ]
+    user_payload = {
+        "today": today.isoformat(),
+        "question": question,
+        "active_companies": (context or {}).get("companies") or [],
+        "active_periods": (context or {}).get("periods") or [],
+        "investor_focus": ((context or {}).get("_investor_focus") or {}).get("focus"),
+        "recent_messages": compact_history,
+    }
+    planner_limits = replace(
+        limits,
+        max_output_tokens=min(768, limits.max_output_tokens),
+        read_timeout_seconds=min(25, int(limits.read_timeout_seconds)),
+    )
+    planner_budget = copy.copy(budget)
+    # Use shared underlying ticket counters via budget directly if max_output_tokens fits;
+    # temporarily swap budget.limits for tight token reservation, then restore!
+    orig_limits = budget.limits
+    request = {
+        "systemInstruction": {"parts": [{"text": PLANNER_SYSTEM_PROMPT}]},
+        "contents": [{"role": "user", "parts": [{"text": json.dumps(user_payload, ensure_ascii=False)}]}],
+        "generationConfig": {
+            "temperature": 0,
+            "candidateCount": 1,
+            "maxOutputTokens": planner_limits.max_output_tokens,
+            "responseMimeType": "application/json",
+            "responseJsonSchema": copy.deepcopy(PLANNER_SCHEMA),
+        },
+    }
+    try:
+        budget.limits = planner_limits
+        scoped = _scoped_provider(provider, planner_limits)
+        generated = await generate_budgeted(scoped, request, budget, trace)
+    except (GeminiError, PolicyError, Exception) as exc:
+        logger.warning("ai_router_plan_failed (%s)", type(exc).__name__)
+        return None
+    finally:
+        budget.limits = orig_limits
+
+    raw = (generated or {}).get("payload")
+    if not isinstance(raw, dict) or raw.get("intent") not in INTENT_ENUM:
+        return None
+
+    intent = raw["intent"]
+    # Guard against SYSTEM_META hallucination on contextual follow-ups ("có những ai")
+    if intent == "SYSTEM_META" and compact_history and not re.search(
+        r"\b(?:finmind|he thong|ho tro|bao nhieu ma|danh sach ma)\b", _fold(question)
+    ):
+        if re.search(r"\b(?:ai|nhan su|lanh dao|hdqt|cong ty con|mang|thanh phan)\b", _fold(question)):
+            intent = "ORG_AND_GRAPH"
+
+    companies = (
+        []
+        if intent in ("SYSTEM_META", "SCREENING")
+        and not re.search(r"\b(?:" + "|".join(s.lower() for s in FULL_DATA_TICKERS) + r")\b", _fold(question))
+        else _canonicalize_companies(raw.get("companies") or [], question, context)
+    )
+
+    # Extract periods from both AI output and explicit regex in question
+    periods: list[str] = []
+    for p in raw.get("periods") or []:
+        if isinstance(p, str):
+            norm_p = _normalize_period_token(p)
+            if norm_p and norm_p not in periods:
+                periods.append(norm_p)
+    folded_q = _fold(question)
+    for q_num, yr in re.findall(r"\b(?:quy|q)\s*([1-4])\s*[/ -]?\s*((?:19|20|21)\d{2})\b", folded_q):
+        tok = f"{yr}-Q{q_num}"
+        if tok not in periods:
+            periods.append(tok)
+    if not periods:
+        for yr in re.findall(r"\b((?:19|20|21)\d{2})\b", folded_q):
+            # Only treat year as reporting period if not part of a DD/MM/YYYY calendar price date
+            if not re.search(rf"\b\d{{1,2}}[/-]\d{{1,2}}[/-]{yr}\b", folded_q):
+                tok = f"{yr}-YEAR"
+                if tok not in periods:
+                    periods.append(tok)
+
+    sources = [s for s in (raw.get("sources") or []) if s in SOURCE_ENUM]
+    # Ensure rich source defaults per intent so answers are never thin
+    defaults_by_intent = {
+        "FINANCIAL_DEEP": ["BCTC_DB", "FINANCIAL_HEALTH", "BCTN"],
+        "SEGMENT_OR_REPORT": ["BCTN", "BCTC_DB", "COMPANY_PROFILE"],
+        "ORG_AND_GRAPH": ["GRAPH", "BCTN", "COMPANY_PROFILE"],
+        "PRICE_AND_TECHNICAL": ["PRICE_AND_INDICATORS", "FINANCIAL_HEALTH", "NEWS"],
+        "NEWS_AND_EVENTS": ["NEWS", "PRICE_AND_INDICATORS"],
+        "COMPANY_OVERVIEW": ["COMPANY_PROFILE", "BCTC_DB", "BCTN", "GRAPH", "PRICE_AND_INDICATORS"],
+        "CONCEPT_EXPLANATION": ["BCTC_DB", "FINANCIAL_HEALTH"] if companies else [],
+    }
+    for req_src in defaults_by_intent.get(intent, []):
+        if req_src not in sources:
+            sources.append(req_src)
+
+    return {
+        "intent": intent,
+        "companies": companies,
+        "periods": periods[:3],
+        "sources": sources,
+        "metric_focus": raw.get("metric_focus") if raw.get("metric_focus") in METRIC_FOCUS_ENUM else "ALL",
+        "bctn_query": str(raw.get("bctn_query") or "").strip(),
+        "news_query": str(raw.get("news_query") or "").strip(),
+        "person_name": str(raw.get("person_name") or "").strip(),
+        "out_of_scope_kind": raw.get("out_of_scope_kind") if raw.get("out_of_scope_kind") in OUT_OF_SCOPE_ENUM else "NONE",
+        "clarify_question": str(raw.get("clarify_question") or "").strip(),
+        "router_model": generated.get("model_version"),
+        "router_provider": generated.get("provider", "gemini"),
+    }
+
+
+async def _collect_bctc_db_bundle(
+    service,
+    companies: list[str],
+    periods: list[str],
+    metric_focus: str,
+) -> tuple[list[dict], list[str]]:
+    """Fetch multi-section BCTC chunks for requested + YoY periods and compute exact Python Decimal metrics."""
+    retriever = service.retriever
+    pool = getattr(retriever, "pool", None)
+    if pool is None or not companies:
+        return [], []
+    corpus = await retriever._corpus()
+    cid = uuid.UUID(str(retriever.corpus_version_id))
+    iid = uuid.UUID(str(corpus["index_version_id"]))
+
+    evidence_items: list[dict] = []
+    digest_blocks: list[str] = []
+
+    section_priority = {
+        "REVENUE": ("INCOME_STATEMENT", "RATIO"),
+        "PROFIT": ("INCOME_STATEMENT", "RATIO", "CASH_FLOW"),
+        "BALANCE_SHEET": ("BALANCE_SHEET", "RATIO"),
+        "CASH_FLOW": ("CASH_FLOW", "INCOME_STATEMENT"),
+        "RATIOS": ("RATIO", "INCOME_STATEMENT", "BALANCE_SHEET"),
+        "ALL": ("INCOME_STATEMENT", "BALANCE_SHEET", "CASH_FLOW", "RATIO"),
+    }.get(metric_focus, ("INCOME_STATEMENT", "BALANCE_SHEET", "CASH_FLOW", "RATIO"))
+
+    async with pool.acquire() as conn:
+        async with conn.transaction(readonly=True, isolation="repeatable_read"):
+            for company in companies[:2]:
+                avail_rows = await conn.fetch(
+                    """
+                    SELECT DISTINCT coalesce(p.period_code, t.locator_json->>'period_code') AS period_code
+                    FROM text_chunks t
+                    JOIN documents d USING(document_id)
+                    JOIN corpus_documents cd ON cd.document_id=d.document_id AND cd.document_hash=d.sha256
+                    LEFT JOIN companies c USING(company_id)
+                    LEFT JOIN reporting_periods p USING(period_id)
+                    WHERE cd.corpus_version_id=$1 AND t.index_version_id=$2
+                      AND t.superseded_at IS NULL AND d.doc_type='FINANCIAL_STATEMENT'
+                      AND coalesce(c.symbol, t.locator_json->>'symbol')=$3
+                    """,
+                    cid,
+                    iid,
+                    company,
+                )
+                available = sorted(
+                    {r["period_code"] for r in avail_rows if r["period_code"]},
+                    key=lambda p: (p[:4], 5 if p.endswith("-YEAR") else int(p[-1]) if p[-2:-1] == "Q" else 0),
+                    reverse=True,
+                )
+                if not available:
+                    continue
+
+                target_periods: list[str] = []
+                if periods:
+                    for req_p in periods:
+                        if req_p in available and req_p not in target_periods:
+                            target_periods.append(req_p)
+                        elif req_p.endswith("-YEAR"):
+                            # Fallback if annual report not published yet: pick latest quarter of that year
+                            yr = req_p[:4]
+                            q_matches = [a for a in available if a.startswith(yr + "-Q")]
+                            if q_matches and q_matches[0] not in target_periods:
+                                target_periods.append(q_matches[0])
+                if not target_periods:
+                    # Include BOTH latest period (e.g. 2026-Q3) AND latest full year (e.g. 2025-YEAR)
+                    target_periods.append(available[0])
+                    latest_annual = next((a for a in available if a.endswith("-YEAR")), None)
+                    if latest_annual and latest_annual not in target_periods:
+                        target_periods.append(latest_annual)
+
+                query_periods = list(target_periods)
+                for tp in list(target_periods):
+                    prior = _prior_yoy_period(tp)
+                    if prior and prior in available and prior not in query_periods:
+                        query_periods.append(prior)
+
+                rows = await conn.fetch(
+                    """
+                    SELECT t.chunk_id::text, t.document_id::text, t.index_version_id::text,
+                           t.chunk_index, t.token_count, t.content_hash, t.locator_json,
+                           i.chunker_version, d.title, d.source_url, d.sha256 AS source_sha256
+                    FROM text_chunks t
+                    JOIN documents d USING(document_id)
+                    JOIN index_versions i USING(index_version_id)
+                    JOIN corpus_documents cd ON cd.document_id=d.document_id AND cd.document_hash=d.sha256
+                    LEFT JOIN companies c USING(company_id)
+                    LEFT JOIN reporting_periods p USING(period_id)
+                    WHERE cd.corpus_version_id=$1 AND t.index_version_id=$2
+                      AND t.superseded_at IS NULL AND d.doc_type='FINANCIAL_STATEMENT'
+                      AND coalesce(c.symbol, t.locator_json->>'symbol')=$3
+                      AND coalesce(p.period_code, t.locator_json->>'period_code') = ANY($4::text[])
+                    ORDER BY d.title, t.chunk_index
+                    """,
+                    cid,
+                    iid,
+                    company,
+                    query_periods,
+                )
+                if not rows:
+                    continue
+                rebuilt = await resolve_result_rows(conn, rows)
+
+                # Also look up verified PDF source URLs if present in financial_report_verifications
+                pdf_rows = await conn.fetch(
+                    """
+                    SELECT p.period_code, d.title, d.source_url
+                    FROM financial_reports r
+                    JOIN companies c USING(company_id)
+                    JOIN reporting_periods p USING(period_id)
+                    JOIN financial_report_verifications v USING(report_id)
+                    JOIN documents d ON d.document_id = v.document_id
+                    WHERE c.symbol=$1 AND p.period_code = ANY($2::text[])
+                      AND v.status <> 'MISMATCH' AND d.source_url IS NOT NULL
+                    ORDER BY v.verified_at DESC
+                    """,
+                    company,
+                    query_periods,
+                )
+                pdf_by_period = {}
+                for pr in pdf_rows:
+                    pdf_by_period.setdefault(pr["period_code"], pr["source_url"])
+
+                # Parse all named metrics by period -> code -> {label, val, raw_num, unit, section, chunk}
+                parsed_by_period: dict[str, dict[str, dict[str, Any]]] = {}
+                useful_chunks: list[tuple[int, dict, dict]] = []
+
+                for raw_row, item in zip(rows, rebuilt):
+                    text = item["text"]
+                    loc = item["locator_json"]
+                    if isinstance(loc, str):
+                        loc = json.loads(loc)
+                    p_code = loc.get("period_code") or ""
+                    header = text.splitlines()[0] if text else ""
+                    sec = (
+                        "INCOME_STATEMENT"
+                        if "INCOME_STATEMENT" in header or "INCOME_STATEMENT" in raw_row["title"]
+                        else "BALANCE_SHEET"
+                        if "BALANCE_SHEET" in header or "BALANCE_SHEET" in raw_row["title"]
+                        else "CASH_FLOW"
+                        if "CASH_FLOW" in header or "CASH_FLOW" in raw_row["title"]
+                        else "RATIO"
+                    )
+                    key_hits = 0
+                    named_hits = 0
+                    for line in text.splitlines()[1:]:
+                        line_s = line.strip()
+                        if not line_s or _RAW_CODE_ROW_RE.match(line_s):
+                            continue
+                        m = _METRIC_LINE_RE.match(line_s)
+                        if not m:
+                            continue
+                        code = m.group("code")
+                        try:
+                            dec = Decimal(m.group("num").replace(",", ""))
+                        except InvalidOperation:
+                            continue
+                        named_hits += 1
+                        if code in KEY_FINANCIAL_CODES.get(sec, ()):
+                            key_hits += 3
+                        parsed_by_period.setdefault(p_code, {})[code] = {
+                            "label": m.group("label").strip(),
+                            "code": code,
+                            "value": dec,
+                            "raw_num": m.group("num"),
+                            "unit": m.group("unit").strip(),
+                            "section": sec,
+                            "chunk_id": item["chunk_id"],
+                        }
+                    if named_hits > 0:
+                        sec_rank = (
+                            section_priority.index(sec) if sec in section_priority else len(section_priority)
+                        )
+                        is_target_p = 0 if p_code in target_periods else 1
+                        score = (is_target_p, sec_rank, -key_hits, -named_hits)
+                        useful_chunks.append((score, dict(raw_row), item, loc, p_code))
+
+                useful_chunks.sort(key=lambda t: t[0])
+                selected_chunk_ids: set[str] = set()
+                for _, raw_row, item, loc, p_code in useful_chunks[:6]:
+                    cid_str = item["chunk_id"]
+                    if cid_str in selected_chunk_ids:
+                        continue
+                    selected_chunk_ids.add(cid_str)
+                    content_hash = hashlib.sha256(item["text"].encode("utf-8")).hexdigest()
+                    evidence_items.append(
+                        {
+                            "evidence_id": cid_str,
+                            "chunk_id": cid_str,
+                            "source_id": item["document_id"],
+                            "source_type": "BCTC",
+                            "title": raw_row["title"],
+                            "passage": item["text"],
+                            "source_url": raw_row["source_url"] or pdf_by_period.get(p_code),
+                            "source_sha256": str(raw_row["source_sha256"]).strip(),
+                            "content_sha256": content_hash,
+                            "source_verified": True,
+                            "locator": loc,
+                            "score": {"type": "RRF", "value": 1.0},
+                        }
+                    )
+
+                # Build exact Python-computed analytical digest for each target period
+                for tp in target_periods:
+                    p_metrics = parsed_by_period.get(tp) or {}
+                    if not p_metrics:
+                        continue
+                    prior_p = _prior_yoy_period(tp)
+                    prior_metrics = parsed_by_period.get(prior_p) or {} if prior_p else {}
+                    lines = [
+                        f"=== BẢNG TỔNG HỢP BCTC ĐÃ KIỂM TRA: {company} · Kỳ {tp}"
+                        + (f" (Đối chiếu cùng kỳ {prior_p})" if prior_metrics else "")
+                        + " ==="
+                    ]
+                    for sec in section_priority:
+                        sec_codes = [c for c in KEY_FINANCIAL_CODES.get(sec, ()) if c in p_metrics]
+                        # Also include any non-zero named rows if asking specifically about revenue deductions or details
+                        extra_codes = [
+                            c
+                            for c, info in p_metrics.items()
+                            if info["section"] == sec
+                            and c not in sec_codes
+                            and info["value"] != 0
+                            and len(sec_codes) < 18
+                        ][:6]
+                        all_codes = sec_codes + extra_codes
+                        if not all_codes:
+                            continue
+                        lines.append(f"[{sec}]")
+                        for code in all_codes:
+                            cur = p_metrics[code]
+                            val_str = f"{_fmt_vn_decimal(cur['value'], 2)} {cur['unit']}".strip()
+                            ty_str = _to_ty_vnd(cur["value"], cur["unit"])
+                            disp = f"{val_str} (≈ {ty_str})" if ty_str else val_str
+                            yoy_note = ""
+                            prv = prior_metrics.get(code)
+                            if prv and prv["unit"] == cur["unit"] and prv["value"] != 0:
+                                prv_ty = _to_ty_vnd(prv["value"], prv["unit"])
+                                prv_disp = (
+                                    f"{prv_ty}"
+                                    if prv_ty
+                                    else f"{_fmt_vn_decimal(prv['value'], 2)} {prv['unit']}".strip()
+                                )
+                                if prv["value"] > 0 and cur["value"] > 0:
+                                    pct = ((cur["value"] - prv["value"]) / prv["value"]) * Decimal("100")
+                                    sign = "+" if pct > 0 else ""
+                                    yoy_note = f" | Cùng kỳ {prior_p}: {prv_disp} ({sign}{_fmt_vn_decimal(pct, 2)}% YoY)"
+                                else:
+                                    yoy_note = f" | Cùng kỳ {prior_p}: {prv_disp}"
+                            lines.append(f"  - {cur['label']} ({code}): {disp}{yoy_note}")
+
+                    # Pre-compute exact margins & ratios in Python Decimal
+                    rev = (p_metrics.get("NET_REVENUE") or p_metrics.get("TOTAL_OPERATING_INCOME") or {}).get("value")
+                    rev_unit = (p_metrics.get("NET_REVENUE") or p_metrics.get("TOTAL_OPERATING_INCOME") or {}).get("unit")
+                    computed_lines: list[str] = []
+                    if rev and rev > 0:
+                        for m_label, m_code in (
+                            ("Biên lợi nhuận gộp", "GROSS_PROFIT"),
+                            ("Biên lợi nhuận từ HĐKD", "OPERATING_PROFIT"),
+                            ("Biên lợi nhuận trước thuế", "PROFIT_BEFORE_TAX"),
+                            ("Biên lợi nhuận sau thuế (ròng)", "PROFIT_AFTER_TAX"),
+                            ("Tỷ lệ LNST cổ đông công ty mẹ / Doanh thu thuần", "PARENT_NET_PROFIT"),
+                        ):
+                            item_m = p_metrics.get(m_code)
+                            if item_m and item_m["unit"] == rev_unit:
+                                ratio = (item_m["value"] / rev) * Decimal("100")
+                                computed_lines.append(f"  - {m_label} ({tp}): {_fmt_vn_decimal(ratio, 2)}%")
+                    gross_rev = (p_metrics.get("GROSS_REVENUE") or {}).get("value")
+                    net_rev = (p_metrics.get("NET_REVENUE") or {}).get("value")
+                    if (
+                        gross_rev
+                        and net_rev
+                        and p_metrics["GROSS_REVENUE"]["unit"] == p_metrics["NET_REVENUE"]["unit"]
+                        and gross_rev >= net_rev
+                    ):
+                        deduction = gross_rev - net_rev
+                        ded_ty = _to_ty_vnd(deduction, p_metrics["GROSS_REVENUE"]["unit"])
+                        ded_pct = (deduction / gross_rev) * Decimal("100") if gross_rev > 0 else Decimal("0")
+                        computed_lines.append(
+                            f"  - Khoản chênh lệch / giảm trừ doanh thu (Doanh thu gộp - Doanh thu thuần, {tp}): "
+                            f"{_fmt_vn_decimal(deduction, 2)} {p_metrics['GROSS_REVENUE']['unit']}"
+                            + (f" (≈ {ded_ty})" if ded_ty else "")
+                            + f", chiếm {_fmt_vn_decimal(ded_pct, 2)}% doanh thu gộp"
+                        )
+                    assets = (p_metrics.get("TOTAL_ASSETS") or {}).get("value")
+                    liab = (p_metrics.get("TOTAL_LIABILITIES") or {}).get("value")
+                    eq = (p_metrics.get("OWNERS_EQUITY") or p_metrics.get("TOTAL_EQUITY") or {}).get("value")
+                    if assets and assets > 0 and liab is not None and p_metrics["TOTAL_ASSETS"]["unit"] == p_metrics["TOTAL_LIABILITIES"]["unit"]:
+                        da = (liab / assets) * Decimal("100")
+                        computed_lines.append(f"  - Tỷ lệ Nợ phải trả / Tổng tài sản ({tp}): {_fmt_vn_decimal(da, 2)}%")
+                    if eq and eq > 0 and liab is not None:
+                        de = liab / eq
+                        computed_lines.append(f"  - Hệ số Nợ phải trả / Vốn chủ sở hữu D/E ({tp}): {_fmt_vn_decimal(de, 2)} lần")
+                    if computed_lines:
+                        lines.append("[CHỈ SỐ TÍNH TOÁN CHÍNH XÁC TỪ BCTC GỐC]")
+                        lines.extend(computed_lines)
+                    digest_blocks.append("\n".join(lines))
+
+    return evidence_items, digest_blocks
+
+
+async def _collect_bctn_bundle(
+    service,
+    companies: list[str],
+    periods: list[str],
+    question: str,
+    bctn_query: str,
+) -> list[dict]:
+    retriever = service.retriever
+    if not companies or not hasattr(retriever, "retrieve"):
+        return []
+    annual_years = [p[:4] for p in periods if re.match(r"^(?:19|20|21)\d{2}", p)] or ["LATEST_AVAILABLE_PERIOD"]
+    queries = [question]
+    if bctn_query and _fold(bctn_query) != _fold(question):
+        queries.insert(0, bctn_query)
+
+    items: list[dict] = []
+    seen: set[str] = set()
+    for company in companies[:2]:
+        for q in queries[:2]:
+            scope = {
+                "companies": [company],
+                "periods": annual_years[:1],
+                "source_type": "BCTN",
+                "metric_code": None,
+                "reporting_entity": "UNKNOWN",
+            }
+            try:
+                pack = await asyncio.wait_for(retriever.retrieve(q, scope), 12)
+            except Exception as exc:
+                logger.debug("ai_bctn_retrieve_skipped (%s)", type(exc).__name__)
+                continue
+            for it in (pack or {}).get("items") or []:
+                eid = it.get("evidence_id")
+                if eid and eid not in seen:
+                    seen.add(eid)
+                    items.append(it)
+                if len(items) >= 5:
+                    return items
+    return items
+
+
+async def _collect_graph_bundle(
+    service,
+    companies: list[str],
+    person_name: str,
+) -> tuple[list[dict], list[str]]:
+    """Query Neo4j verified relationships safely across roles, subsidiaries/associates, and events."""
+    hr = getattr(service, "hybrid_router", None)
+    graph_retriever = getattr(hr, "graph_retriever", None)
+    if graph_retriever is None or (not companies and not person_name):
+        return [], []
+
+    items_by_id: dict[str, dict] = {}
+    fact_lines: list[str] = []
+    seen_facts: set[tuple] = set()
+
+    relation_batches = (
+        ["HOLDS_ROLE"],
+        ["HAS_SUBSIDIARY", "HAS_ASSOCIATE"],
+        ["INVOLVES"],
+    )
+    for rel_types in relation_batches:
+        scope = SessionScope(
+            companies=tuple(companies[:2]),
+            person_name=person_name or None,
+            relation_types=list(rel_types),
+            periods=["LATEST_AVAILABLE_PERIOD"],
+        )
+        try:
+            pack, facts = await asyncio.wait_for(graph_retriever.retrieve(scope), 10)
+        except Exception as exc:
+            # If >30 backing chunks triggered GRAPH_EVIDENCE_LIMIT, still harvest the verified Neo4j facts cleanly!
+            logger.debug("ai_graph_batch_fallback rel=%s (%s)", rel_types, type(exc).__name__)
+            pack, facts = None, []
+            try:
+                corpus_meta = await graph_retriever.retriever._corpus()
+                cid_s = str(graph_retriever.retriever.corpus_version_id)
+                iid_s = str(corpus_meta["index_version_id"])
+                earlier_s = await graph_retriever._earlier_corpora(cid_s)
+                facts = await asyncio.to_thread(graph_retriever._query, scope, cid_s, iid_s, earlier_s)
+            except Exception:
+                facts = []
+        for it in (pack or {}).get("items") or []:
+            eid = it.get("evidence_id")
+            if eid and eid not in items_by_id and len(items_by_id) < 8:
+                items_by_id[eid] = it
+        for f in facts or []:
+            key = (f.get("relation_type"), f.get("subject"), f.get("object"), f.get("position"))
+            if key in seen_facts:
+                continue
+            seen_facts.add(key)
+            rtype = f.get("relation_type")
+            yr = f.get("source_report_year") or f.get("event_date") or ""
+            yr_note = f" (nguồn ghi nhận: {yr})" if yr else ""
+            eids = [e for e in (f.get("evidence_ids") or []) if e in items_by_id]
+            if rtype == "HOLDS_ROLE":
+                line = f"- Nhân sự: {f.get('subject')} giữ chức vụ '{f.get('position')}' tại {f.get('object')}{yr_note}"
+            elif rtype == "HAS_SUBSIDIARY":
+                line = f"- Công ty con: {f.get('subject')} có công ty con là {f.get('object')}{yr_note}"
+            elif rtype == "HAS_ASSOCIATE":
+                line = f"- Công ty liên kết: {f.get('subject')} có công ty liên kết là {f.get('object')}{yr_note}"
+            else:
+                line = f"- Sự kiện liên quan: {f.get('object')} — {f.get('subject')}{yr_note}"
+            fact_lines.append((line, eids))
+            if len(fact_lines) >= 35:
+                break
+
+    formatted_lines = [line for line, _ in fact_lines]
+    return list(items_by_id.values()), formatted_lines
+
+
+async def _collect_price_and_technical_bundle(
+    service,
+    companies: list[str],
+    question: str,
+    today: date,
+) -> tuple[list[dict], list[str]]:
+    if not companies:
+        return [], []
+    evidence_items: list[dict] = []
+    digest_blocks: list[str] = []
+
+    # 1. Exact historical price analytics if the question asks about specific historical dates/ranges/extremes
+    if service.prices is not None:
+        try:
+            exact_price = await asyncio.wait_for(service.prices.answer(question, today, context={"companies": companies}), 8)
+            if exact_price and (exact_price.get("answering") or {}).get("draft"):
+                digest_blocks.append("=== SỐ LIỆU LỊCHỬ GIÁ TÍNH CHÍNH XÁC TỪ KHO PRICE_BARS ===\n" + exact_price["answering"]["draft"])
+                for it in (exact_price.get("evidence_pack") or {}).get("items") or []:
+                    evidence_items.append(it)
+        except Exception:
+            pass
+
+    # 2. Full Market Lookup (ANALYSIS mode pulls QUOTE + PRICE_TREND + FINANCIAL_HEALTH snapshots with verified citations!)
+    if service.market is not None:
+        for sym in companies[:2]:
+            analysis_scope = {
+                "companies": [sym],
+                "source_type": "MARKET_ANALYSIS",
+                "metric_code": "LAST_PRICE",
+                "periods": [today.isoformat()],
+                "_market_request": {"kind": "ANALYSIS", "day": today.isoformat(), "action": "ANALYSIS", "focus": "STOCK"},
+            }
+            try:
+                mkt = await asyncio.wait_for(service.market.lookup(analysis_scope), 12)
+                pack = (mkt or {}).get("evidence_pack")
+                if pack and pack.get("items"):
+                    prepare_evidence(pack)
+                    for it in pack["items"]:
+                        if not any(e.get("evidence_id") == it.get("evidence_id") for e in evidence_items):
+                            evidence_items.append(it)
+            except Exception as exc:
+                logger.debug("ai_market_analysis_lookup_skipped (%s)", type(exc).__name__)
+
+            # Fallback intraday / stored quote if live quote wasn't in pack
+            has_price = any(it.get("source_type") == "PRICE" for it in evidence_items)
+            if not has_price and service.intraday_reader is not None:
+                try:
+                    bar = await asyncio.wait_for(service.intraday_reader(sym, today=today), 6)
+                    if bar is not None and service.prices is not None and hasattr(service.prices, "format_intraday_quote"):
+                        iq = service.prices.format_intraday_quote(bar)
+                        if (iq.get("answering") or {}).get("draft"):
+                            digest_blocks.append(f"=== GIÁ TRONG PHIÊN ({sym}) ===\n" + iq["answering"]["draft"])
+                except Exception:
+                    pass
+
+    return evidence_items, digest_blocks
+
+
+async def _collect_financial_health_bundle(service, companies: list[str]) -> list[dict]:
+    if not companies or service.market is None:
+        return []
+    health_reader = getattr(service.market, "health_reader", None)
+    if health_reader is None:
+        return []
+    from ..b1_answering.evidence.market_contract import feed_item
+
+    items: list[dict] = []
+    observed = datetime.now(timezone.utc).isoformat()
+    for sym in companies[:2]:
+        try:
+            health = await asyncio.wait_for(health_reader(sym), 10)
+        except Exception:
+            continue
+        if not health or not health.get("signals"):
+            continue
+        try:
+            items.append(
+                feed_item(
+                    {
+                        "kind": "FINANCIAL_HEALTH",
+                        "provider": "finmind_db",
+                        "symbol": sym,
+                        "observed_at": observed,
+                        "health": health,
+                    }
+                )
+            )
+        except Exception:
+            continue
+    return items
+
+
+async def _collect_news_bundle(
+    service,
+    companies: list[str],
+    question: str,
+    news_query: str,
+    today: date,
+) -> list[dict]:
+    from .stored_news import latest_news
+
+    retriever = service.retriever
+    items: list[dict] = []
+    seen_docs: set[str] = set()
+
+    scope = {
+        "companies": companies[:2],
+        "source_type": "NEWS",
+        "_market_request": {
+            "kind": "NEWS",
+            "action": "SUMMARY",
+            "day": today.isoformat(),
+            "market_wide": not bool(companies),
+        },
+    }
+    try:
+        pack = await asyncio.wait_for(latest_news(retriever, scope), 12)
+        for it in (pack or {}).get("items") or []:
+            doc_key = it.get("source_id") or it.get("evidence_id")
+            if doc_key and doc_key not in seen_docs:
+                seen_docs.add(doc_key)
+                items.append(it)
+            if len(items) >= 5:
+                break
+    except Exception as exc:
+        logger.debug("ai_latest_news_skipped (%s)", type(exc).__name__)
+
+    q_search = news_query or question
+    if companies and len(items) < 5 and hasattr(retriever, "retrieve"):
+        try:
+            pack2 = await asyncio.wait_for(
+                retriever.retrieve(
+                    q_search,
+                    {"companies": companies[:1], "periods": [None], "source_type": "NEWS"},
+                ),
+                10,
+            )
+            for it in (pack2 or {}).get("items") or []:
+                doc_key = it.get("source_id") or it.get("evidence_id")
+                if doc_key and doc_key not in seen_docs:
+                    seen_docs.add(doc_key)
+                    items.append(it)
+                if len(items) >= 5:
+                    break
+        except Exception:
+            pass
+
+    return items
+
+
+async def _collect_profile_bundle(service, companies: list[str]) -> list[dict]:
+    retriever = service.retriever
+    if not companies or not hasattr(retriever, "retrieve"):
+        return []
+    items: list[dict] = []
+    for sym in companies[:2]:
+        try:
+            pack = await asyncio.wait_for(
+                retriever.retrieve(
+                    f"Hồ sơ doanh nghiệp {sym}",
+                    {"companies": [sym], "periods": [], "source_type": "COMPANY_PROFILE"},
+                ),
+                8,
+            )
+            for it in (pack or {}).get("items") or []:
+                items.append(it)
+                break
+        except Exception:
+            continue
+    return items
+
+
+async def _collect_screening_digest(service) -> list[str]:
+    trend_reader = getattr(service.market, "trend_reader", None)
+    health_reader = getattr(service.market, "screening_health_reader", None)
+    if service.prices is None or trend_reader is None:
+        return []
+    symbols = sorted(await service.prices.symbols())
+    healths = {}
+    if health_reader is not None:
+        try:
+            healths = await asyncio.wait_for(health_reader(symbols), 10)
+        except Exception:
+            healths = {}
+    screen_syms = [s for s in symbols if s in healths] or symbols[:10]
+    trends = await asyncio.gather(*(trend_reader(s) for s in screen_syms), return_exceptions=True)
+    lines = ["=== DỮ LIỆU SÀNG LỌC TOÀN DANH MỤC FINMIND (BCTC & XU HƯỚNG GIÁ ĐÃ XÁC MINH) ==="]
+    for sym, tr in zip(screen_syms, trends):
+        h = healths.get(sym) or {}
+        sigs = h.get("signals") or {}
+        rev_yoy = (sigs.get("revenue_yoy_percent") or {}).get("value")
+        prof_yoy = (sigs.get("profit_yoy_percent") or {}).get("value")
+        roe = (sigs.get("roe_percent") or {}).get("value")
+        margin = (sigs.get("net_margin_percent") or sigs.get("nim_percent") or {}).get("value")
+        tr_short = ((tr.get("horizons") or {}).get("20") or {}).get("label") if isinstance(tr, dict) else None
+        close_p = tr.get("latest_close") if isinstance(tr, dict) else None
+        rsi = tr.get("rsi14") if isinstance(tr, dict) else None
+        lines.append(
+            f"- {sym} (Kỳ BCTC {h.get('period', 'N/A')}): Giá={close_p} | Xu hướng 20 phiên={tr_short} | RSI14={rsi} | "
+            f"Tăng trưởng DT YoY={rev_yoy}% | Tăng trưởng LNST YoY={prof_yoy}% | ROE={roe}% | Biên LN/NIM={margin}%"
+        )
+    return ["\n".join(lines)]
+
+
+async def collect_multi_source_bundle(
+    service,
+    plan: dict[str, Any],
+    question: str,
+    today: date,
+) -> tuple[list[dict], list[str]]:
+    """Run all planned FinMind data collectors concurrently and assemble verified evidence + precomputed digests."""
+    intent = plan["intent"]
+    companies = plan["companies"]
+    periods = plan["periods"]
+    sources = plan["sources"]
+
+    tasks: list[asyncio.Task] = []
+    kinds: list[str] = []
+
+    def schedule(kind: str, coro):
+        kinds.append(kind)
+        tasks.append(asyncio.create_task(coro))
+
+    if intent == "SCREENING":
+        schedule("SCREENING", _collect_screening_digest(service))
+    if intent == "SYSTEM_META":
+        from .system_help import _collect_inventory
+
+        schedule("SYSTEM_META", _collect_inventory(service.retriever, service.prices))
+
+    if "BCTC_DB" in sources and companies:
+        schedule("BCTC_DB", _collect_bctc_db_bundle(service, companies, periods, plan["metric_focus"]))
+    if "BCTN" in sources and companies:
+        schedule("BCTN", _collect_bctn_bundle(service, companies, periods, question, plan["bctn_query"]))
+    if "GRAPH" in sources and (companies or plan["person_name"]):
+        schedule("GRAPH", _collect_graph_bundle(service, companies, plan["person_name"]))
+    if "PRICE_AND_INDICATORS" in sources and companies:
+        schedule("PRICE", _collect_price_and_technical_bundle(service, companies, question, today))
+    if "FINANCIAL_HEALTH" in sources and companies:
+        schedule("HEALTH", _collect_financial_health_bundle(service, companies))
+    if "NEWS" in sources:
+        schedule("NEWS", _collect_news_bundle(service, companies, question, plan["news_query"], today))
+    if "COMPANY_PROFILE" in sources and companies:
+        schedule("PROFILE", _collect_profile_bundle(service, companies))
+
+    if not tasks:
+        return [], []
+
+    results = await asyncio.gather(*tasks, return_exceptions=True)
+
+    all_items: list[dict] = []
+    seen_ids: set[str] = set()
+    digests: list[str] = []
+
+    def add_items(items: list[dict]):
+        for it in items:
+            eid = it.get("evidence_id")
+            if not eid or eid in seen_ids:
+                continue
+            # Avoid duplicating FINANCIAL_HEALTH if MARKET_ANALYSIS already included one for the same symbol
+            if it.get("source_type") == "FINANCIAL_HEALTH" and any(
+                e.get("source_type") == "FINANCIAL_HEALTH" and e.get("source_id") == it.get("source_id")
+                for e in all_items
+            ):
+                continue
+            seen_ids.add(eid)
+            all_items.append(it)
+
+    for kind, res in zip(kinds, results):
+        if isinstance(res, BaseException):
+            logger.warning("ai_collector_%s_failed (%s)", kind, type(res).__name__)
+            continue
+        if kind in ("BCTC_DB", "PRICE"):
+            ev, dg = res
+            add_items(ev)
+            digests.extend(dg)
+        elif kind == "GRAPH":
+            ev, graph_lines = res
+            add_items(ev)
+            if graph_lines:
+                digests.append(
+                    "=== QUAN HỆ ĐỒ THỊ TRI THỨC NEO4J ĐÃ XÁC MINH ===\n" + "\n".join(graph_lines)
+                )
+        elif kind == "SCREENING":
+            digests.extend(res)
+        elif kind == "SYSTEM_META":
+            digests.append(
+                "=== THÔNG TIN HỆ THỐNG FINMIND ===\n"
+                f"- Các mã có đầy đủ BCTC, BCTN, Đồ thị tri thức & Giá lịch sử ({len(res.get('report_symbols') or FULL_DATA_TICKERS)} mã): "
+                f"{', '.join(res.get('report_symbols') or FULL_DATA_TICKERS)}\n"
+                "  + Nhóm Ngân hàng (5 mã): BID, CTG, MBB, TCB, VCB\n"
+                "  + Nhóm Công nghệ - Viễn thông (5 mã): CMG, ELC, FPT, ICT, ITD\n"
+                f"- Ngày dữ liệu giá lịch sử gần nhất trong DB: {res.get('latest_price_date')}\n"
+                "- Ngoài 10 mã chuyên sâu, FinMind còn hỗ trợ tra cứu giá trong phiên (Entrade) và tin tức thị trường từ FireAnt/CafeF."
+            )
+        else:
+            add_items(res)
+
+    return all_items[:14], digests
+
+
+def _rebind_source_citations(
+    markdown: str,
+    cited_tags: list[str],
+    tag_to_item: dict[str, dict],
+) -> tuple[str, list[dict]]:
+    """Convert `[S1]`, `[S2]` markers in markdown into sequential `[1]`, `[2]` UI citation buttons."""
+    # Normalize combined brackets like `[S1, S2]` or `[S1; S2]` into `[S1] [S2]`
+    def expand_multi(match: re.Match) -> str:
+        inner = match.group(1)
+        tags = re.findall(r"S\d+", inner)
+        return " ".join(f"[{t}]" for t in tags) if tags else match.group(0)
+
+    cleaned = re.sub(r"\[(S\d+(?:\s*[,;/]\s*S\d+)+)\]", expand_multi, markdown)
+
+    ordered_tags: list[str] = []
+    for m in re.finditer(r"\[(S\d+)\]", cleaned):
+        tag = m.group(1)
+        if tag in tag_to_item and tag not in ordered_tags:
+            ordered_tags.append(tag)
+    for tag in cited_tags or []:
+        if tag in tag_to_item and tag not in ordered_tags:
+            ordered_tags.append(tag)
+
+    tag_to_num = {tag: idx for idx, tag in enumerate(ordered_tags, 1)}
+
+    def replace_tag(match: re.Match) -> str:
+        tag = match.group(1)
+        if tag in tag_to_num:
+            return f"[{tag_to_num[tag]}]"
+        return ""
+
+    rendered = re.sub(r"\[(S\d+)\]", replace_tag, cleaned)
+    # If LLM forgot inline markers on any paragraph/end but reported valid cited_sources, append them neatly at the end
+    if ordered_tags and not re.search(r"\[\d+\]", rendered):
+        badges = " ".join(f"[{tag_to_num[t]}]" for t in ordered_tags[:4])
+        rendered = rendered.rstrip() + f" {badges}"
+
+    citations: list[dict] = []
+    for tag in ordered_tags:
+        item = tag_to_item[tag]
+        num = tag_to_num[tag]
+        cite = {
+            k: copy.deepcopy(item[k])
+            for k in (
+                "evidence_id",
+                "source_id",
+                "chunk_id",
+                "source_sha256",
+                "content_sha256",
+                "source_verified",
+                "source_type",
+                "title",
+                "locator",
+                "source_url",
+            )
+            if k in item
+        }
+        cite["citation_number"] = num
+        citations.append(cite)
+
+    return rendered.strip(), citations
+
+
+@stage("answer")
+async def synthesize_analyst_answer(
+    question: str,
+    plan: dict[str, Any],
+    evidence_items: list[dict],
+    digests: list[str],
+    context: dict | None,
+    *,
+    provider,
+    limits,
+    budget,
+    trace: list[dict],
+) -> dict[str, Any] | None:
+    """Synthesize a rich, cited financial answer from the collected multi-source bundle."""
+    if provider is None:
+        return None
+
+    tag_to_item: dict[str, dict] = {}
+    prompt_sources: list[dict] = []
+    for idx, item in enumerate(evidence_items, 1):
+        tag = f"S{idx}"
+        tag_to_item[tag] = item
+        loc = item.get("locator") or {}
+        prompt_sources.append(
+            {
+                "source_tag": tag,
+                "source_type": item.get("source_type"),
+                "title": item.get("title"),
+                "period": loc.get("period_code") or loc.get("reporting_year") or loc.get("published_at") or "",
+                "section": loc.get("section") or "",
+                "passage": str(item.get("passage") or "")[:4200],
+            }
+        )
+
+    recent_messages = (context or {}).get("_recent_messages") or []
+    compact_history = [
+        {"role": m.get("role", "user"), "text": str(m.get("content") or "")[:280]}
+        for m in recent_messages[-4:]
+        if isinstance(m, dict) and m.get("content")
+    ]
+    focus_code = ((context or {}).get("_investor_focus") or {}).get("focus")
+    user_payload = {
+        "question": question,
+        "intent": plan["intent"],
+        "companies": plan["companies"],
+        "requested_periods": plan["periods"],
+        "out_of_scope_kind": plan["out_of_scope_kind"],
+        "investor_focus": focus_code,
+        "recent_conversation": compact_history,
+        "financial_digest": "\n\n".join(digests)[:14000],
+        "sources": prompt_sources,
+    }
+
+    synth_limits = replace(
+        limits,
+        max_output_tokens=min(4096, limits.max_output_tokens),
+        read_timeout_seconds=min(45, int(limits.read_timeout_seconds)),
+    )
+    orig_limits = budget.limits
+    request = {
+        "systemInstruction": {"parts": [{"text": SYNTHESIS_SYSTEM_PROMPT}]},
+        "contents": [{"role": "user", "parts": [{"text": json.dumps(user_payload, ensure_ascii=False)}]}],
+        "generationConfig": {
+            "temperature": 0.1,
+            "candidateCount": 1,
+            "maxOutputTokens": synth_limits.max_output_tokens,
+            "responseMimeType": "application/json",
+            "responseJsonSchema": copy.deepcopy(SYNTHESIS_SCHEMA),
+        },
+    }
+    try:
+        budget.limits = synth_limits
+        scoped = _scoped_provider(provider, synth_limits)
+        generated = await generate_budgeted(scoped, request, budget, trace)
+    except (GeminiError, PolicyError, Exception) as exc:
+        logger.warning("ai_analyst_synthesis_failed (%s)", type(exc).__name__)
+        return None
+    finally:
+        budget.limits = orig_limits
+
+    payload = (generated or {}).get("payload")
+    if not isinstance(payload, dict):
+        return None
+    raw_md = str(payload.get("answer_markdown") or "").strip()
+    if not raw_md:
+        return None
+
+    cited_tags = [t for t in (payload.get("cited_sources") or []) if isinstance(t, str)]
+    rendered_md, citations = _rebind_source_citations(raw_md, cited_tags, tag_to_item)
+    used_provider = generated.get("provider", "gemini")
+
+    return {
+        "draft": rendered_md,
+        "citations": citations,
+        "provider_used": used_provider,
+        "model_returned": generated.get("model_version"),
+    }
+
+
+async def answer_with_ai_orchestrator(
+    service,
+    question: str,
+    session_id: str,
+    context: dict | None,
+    *,
+    previous_result: dict | None = None,
+    today: date,
+) -> dict[str, Any] | None:
+    """End-to-end AI-first turn handler. Returns None only on unexpected provider outage so caller can fall back."""
+    if service.provider is None:
+        return None
+
+    trace: list[dict] = []
+    plan = await plan_turn_with_ai(
+        question,
+        context,
+        provider=service.provider,
+        limits=service.limits,
+        budget=service.budget,
+        today=today,
+        trace=trace,
+    )
+    if plan is None:
+        return None
+
+    intent = plan["intent"]
+    companies = plan["companies"]
+
+    # Clean next-turn persistent scope (never persist _recent_messages)
+    base_context = {k: v for k, v in (context or {}).items() if not str(k).startswith("_") or k == "_investor_focus"}
+    next_scope: dict[str, Any] = copy.deepcopy(base_context)
+    if companies:
+        next_scope["companies"] = list(companies)
+    if plan["periods"]:
+        next_scope["periods"] = [p.removesuffix("-YEAR") for p in plan["periods"]]
+    source_type_map = {
+        "FINANCIAL_DEEP": "BCTC",
+        "SEGMENT_OR_REPORT": "BCTN",
+        "ORG_AND_GRAPH": "BCTN",
+        "PRICE_AND_TECHNICAL": "MARKET_ANALYSIS",
+        "NEWS_AND_EVENTS": "NEWS",
+        "COMPANY_OVERVIEW": "COMPANY_OVERVIEW",
+    }
+    if intent in source_type_map:
+        next_scope["source_type"] = source_type_map[intent]
+    next_scope.setdefault("reporting_entity", "UNKNOWN")
+
+    # 1. Pure non-finance out-of-scope refusal
+    if intent == "OUT_OF_SCOPE" and plan["out_of_scope_kind"] == "NON_FINANCE":
+        msg = (
+            "FinMind chuyên về phân tích dữ liệu tài chính, báo cáo doanh nghiệp, đồ thị quan hệ và thị trường chứng khoán Việt Nam. "
+            "Bạn có thể hỏi về kết quả kinh doanh, cơ cấu doanh thu, ban lãnh đạo, giá & chỉ báo kỹ thuật hoặc tin tức của doanh nghiệp (ví dụ: FPT, VCB, MBB, TCB...)."
+        )
+        return {
+            "request_id": str(uuid.uuid4()),
+            "query_id": None,
+            "execution_mode": "LIVE",
+            "b1_decision": "UNSUPPORTED",
+            "status": "UNSUPPORTED",
+            "reason_code": "INTENT_OUT_OF_SCOPE",
+            "message": msg,
+            "scope": next_scope,
+            "evidence_pack": None,
+            "errors": [],
+            "intent": {"label": "OUT_OF_SCOPE", "decision": "REFUSE", "source": "AI", "applied": True},
+        }
+
+    # 2. Genuine missing-company clarification (only when a company is strictly needed and completely absent)
+    if intent == "CLARIFY" and not companies:
+        clarify_msg = (
+            plan["clarify_question"]
+            or "Bạn muốn phân tích hay tra cứu thông tin cho mã doanh nghiệp nào (ví dụ: FPT, VCB, TCB, MBB, BID, CTG, CMG...)?"
+        )
+        return {
+            "request_id": str(uuid.uuid4()),
+            "query_id": None,
+            "execution_mode": "LIVE",
+            "b1_decision": "ASK_CLARIFICATION",
+            "status": "ASK_CLARIFICATION",
+            "reason_code": "MISSING_COMPANY",
+            "message": clarify_msg,
+            "clarification": clarify_msg,
+            "clarification_options": [],
+            "scope": next_scope,
+            "evidence_pack": None,
+            "errors": [],
+            "intent": {"label": "CLARIFY", "decision": "ASK_CLARIFICATION", "source": "AI", "applied": True},
+        }
+
+    # 3. Collect multi-source evidence & pre-computed digests in parallel
+    raw_evidence_items, digests = await collect_multi_source_bundle(service, plan, question, today)
+
+    corpus_id = None
+    index_id = None
+    try:
+        corpus_meta = await service.retriever._corpus()
+        corpus_id = str(service.retriever.corpus_version_id)
+        index_id = str(corpus_meta["index_version_id"])
+    except Exception:
+        corpus_id = None
+
+    # Validate & build strict schema-1.1 / 1.2 / 1.3 evidence packs BEFORE synthesis so [1],[2] match 1-to-1
+    from ..b1_answering.evidence.bundle import bundle_packs
+    from ..b1_answering.evidence.market_contract import feed_pack
+
+    corpus_items = [it for it in raw_evidence_items if it.get("verification_basis") != "FEED_SNAPSHOT_BINDING"]
+    feed_snapshots = [
+        it["snapshot"]
+        for it in raw_evidence_items
+        if it.get("verification_basis") == "FEED_SNAPSHOT_BINDING" and isinstance(it.get("snapshot"), dict)
+    ]
+    child_packs: list[dict] = []
+    if corpus_items and corpus_id and index_id:
+        c_pack = {
+            "schema_version": "1.1",
+            "query_id": str(uuid.uuid4()),
+            "corpus_version_id": corpus_id,
+            "data_version": {"kind": "INDEX", "id": index_id},
+            "items": corpus_items,
+            "retrieval_backend": "multi_source_ai",
+        }
+        try:
+            prepare_evidence(c_pack)
+            child_packs.append(c_pack)
+        except Exception as exc:
+            logger.debug("ai_corpus_pack_filtered (%s)", type(exc).__name__)
+            valid_c = []
+            for it in corpus_items:
+                try:
+                    prepare_evidence({**c_pack, "items": [it]})
+                    valid_c.append(it)
+                except Exception:
+                    continue
+            if valid_c:
+                c_pack["items"] = valid_c
+                child_packs.append(c_pack)
+
+    if feed_snapshots:
+        try:
+            m_pack = feed_pack(feed_snapshots[:10])
+            prepare_evidence(m_pack)
+            child_packs.append(m_pack)
+        except Exception as exc:
+            logger.debug("ai_feed_pack_skipped (%s)", type(exc).__name__)
+
+    pack = None
+    evidence_packs_out = None
+    if len(child_packs) > 1:
+        pack = bundle_packs(child_packs)
+        evidence_packs_out = pack["evidence_packs"]
+    elif len(child_packs) == 1:
+        pack = child_packs[0]
+        evidence_packs_out = child_packs
+
+    evidence_items = [it for p in child_packs for it in p.get("items") or []]
+
+    # Check if company is outside FinMind's 10-company BCTC corpus and yielded nothing
+    if (
+        not evidence_items
+        and not digests
+        and companies
+        and intent not in ("CONCEPT_EXPLANATION", "SYSTEM_META", "SCREENING")
+    ):
+        missing = [c for c in companies if c not in FULL_DATA_TICKERS]
+        if missing:
+            msg = (
+                f"Kho dữ liệu chuyên sâu của FinMind hiện chưa có báo cáo tài chính/thường niên đã kiểm chứng cho **{', '.join(missing)}**. "
+                f"Hiện hệ thống hỗ trợ đầy đủ BCTC, BCTN, Đồ thị tri thức và Lịch sử giá cho **10 mã**: {', '.join(FULL_DATA_TICKERS)}."
+            )
+            return {
+                "request_id": str(uuid.uuid4()),
+                "query_id": None,
+                "execution_mode": "LIVE",
+                "b1_decision": "NO_DATA",
+                "status": "NO_DATA",
+                "reason_code": "COMPANY_NOT_IN_CORPUS",
+                "message": msg,
+                "scope": next_scope,
+                "evidence_pack": None,
+                "errors": [],
+            }
+        return None  # Let legacy pipeline try if everything came back empty unexpectedly
+
+    # 4. Synthesize analyst-grade answer with citations
+    synthesized = await synthesize_analyst_answer(
+        question,
+        plan,
+        evidence_items,
+        digests,
+        context,
+        provider=service.provider,
+        limits=service.limits,
+        budget=service.budget,
+        trace=trace,
+    )
+    if synthesized is None:
+        return None
+
+    valid_eids = {it["evidence_id"]: it for it in evidence_items}
+    filtered_citations = [c for c in synthesized["citations"] if c["evidence_id"] in valid_eids]
+    bound_claims = []
+    for cite in filtered_citations:
+        src_item = valid_eids[cite["evidence_id"]]
+        first_line = next((ln.strip() for ln in str(src_item.get("passage") or "").splitlines() if ln.strip()), "")
+        if first_line and first_line in src_item["passage"]:
+            bound_claims.append({"text": first_line[:300], "evidence_ids": [cite["evidence_id"]]})
+
+    query_id = pack["query_id"] if pack else None
+
+    used_provider = synthesized["provider_used"]
+    snapshot = service.budget.snapshot()
+    trace.append(
+        {
+            "event": "ai_analyst_completed",
+            "intent": intent,
+            "sources_planned": plan["sources"],
+            "evidence_items": len(evidence_items),
+            "citations": len(filtered_citations),
+            **snapshot,
+        }
+    )
+
+    manifest = {
+        "mode": "B1",
+        "response_mode": "AI_ANALYST",
+        "config_version": service.limits.version,
+        "prompt_version": PROMPT_VERSION,
+        "model_requested": service.limits.model,
+        "model_returned": synthesized["model_returned"],
+        "provider_used": used_provider,
+        "retrieval_mode": "LIVE",
+        "retrieval_backend": "multi_source_ai",
+        "components": {
+            "gemini": used_provider == "gemini",
+            "openai": used_provider == "openai",
+            "citation_binding": bool(filtered_citations),
+            "support_quote_check": False,
+            "numeric_source_check": True,
+            "extractive_claim_check": False,
+            "b3_evidence_gate": False,
+            "b3_answer_verification": False,
+            "tools": False,
+        },
+    }
+
+    has_graph = "GRAPH" in plan["sources"]
+    has_vector = any(s in plan["sources"] for s in ("BCTC_DB", "BCTN", "NEWS", "COMPANY_PROFILE"))
+    route_label = "BOTH" if (has_graph and has_vector) else ("GRAPH" if has_graph else "VECTOR")
+
+    result: dict[str, Any] = {
+        "request_id": str(uuid.uuid4()),
+        "query_id": query_id,
+        "execution_mode": "LIVE",
+        "b1_decision": "SEARCH",
+        "status": "EVIDENCE_READY",
+        "reason_code": "AI_ANALYST_READY",
+        "message": synthesized["draft"],
+        "scope": next_scope,
+        "evidence_pack": pack,
+        "evidence_packs": evidence_packs_out,
+        "retrieval_backend": "multi_source_ai",
+        "presentation": {"sources": "USED_LINKS" if filtered_citations else "HIDDEN"},
+        "errors": [],
+        "intent": {
+            "label": intent,
+            "decision": "SEARCH",
+            "source": "AI",
+            "applied": True,
+        },
+        "hybrid_router": {
+            "route": route_label,
+            "tasks": [{"adapter": s} for s in plan["sources"]],
+            "graph_calls": 1 if has_graph else 0,
+            "vector_calls": 1 if has_vector else 0,
+        },
+        "answering": {
+            "status": "DRAFT_READY",
+            "reason_code": "SUCCESS",
+            "message": "Bản phân tích tổng hợp đa nguồn bởi AI, gắn trích dẫn trực tiếp.",
+            "draft": synthesized["draft"],
+            "claims": bound_claims,
+            "citations": filtered_citations,
+            "cautions": [],
+            "presentation": None,
+            "manifest": manifest,
+            "trace": trace,
+            "budget": snapshot,
+        },
+    }
+    return result
