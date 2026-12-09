@@ -434,3 +434,75 @@ def test_source_reference_followup_works_after_ai_analyst_turn():
     assert ref_res["answering"]["status"] == "DRAFT_READY"
     assert "[1]" in doc["messages"][-1]["content"]
 
+
+def test_ai_first_neutral_investment_evaluation_and_general_investing_never_blocked():
+    limits = Limits.load()
+    retriever = StubRetriever()
+    provider = MockAIProvider(
+        limits,
+        [
+            # Case 1: "có nên mua FPT lúc này không?" -> even if LLM tried OUT_OF_SCOPE/INVESTMENT_ADVICE, coerced to INVESTMENT_EVALUATION!
+            {
+                "intent": "OUT_OF_SCOPE",
+                "companies": ["FPT"],
+                "periods": [],
+                "sources": [],
+                "metric_focus": "ALL",
+                "bctn_query": "",
+                "news_query": "",
+                "person_name": "",
+                "out_of_scope_kind": "INVESTMENT_ADVICE",
+                "clarify_question": "",
+            },
+            {
+                "answer_markdown": (
+                    "FinMind đứng ở góc nhìn dữ liệu trung lập để cung cấp bức tranh 2 chiều từ dữ liệu đã xác minh thay vì ra lệnh mua/bán một chiều:\n\n"
+                    "- **Luận điểm tích cực:** FPT là doanh nghiệp công nghệ đầu ngành trên HOSE với mảng Công nghệ chiếm 62% doanh thu [S2] [S3].\n"
+                    "- **Yếu tố cần theo dõi:** Giá hiện tại ở mức **47.400 VND** (09/12/2026) [S1], nhà đầu tư cần cân nhắc khẩu vị dài hạn hay ngắn hạn."
+                ),
+                "cited_sources": ["S1", "S2", "S3"],
+            },
+            # Case 2: "tôi muốn đầu tư chứng khoán" (no ticker) -> coerced from CLARIFY/OUT_OF_SCOPE to INVESTMENT_EVALUATION overview!
+            {
+                "intent": "CLARIFY",
+                "companies": [],
+                "periods": [],
+                "sources": [],
+                "metric_focus": "ALL",
+                "bctn_query": "",
+                "news_query": "",
+                "person_name": "",
+                "out_of_scope_kind": "NONE",
+                "clarify_question": "Bạn muốn xem mã nào?",
+            },
+            {
+                "answer_markdown": (
+                    "### Tổng quan danh mục đầu tư trên FinMind\n"
+                    "Dữ liệu đã kiểm chứng trong Database của FinMind bao phủ 2 nhóm ngành trụ cột:\n"
+                    "- **Nhóm Ngân hàng (5 mã):** BID, CTG, MBB, TCB, VCB.\n"
+                    "- **Nhóm Công nghệ - Viễn thông (5 mã):** FPT, CMG, ELC, ITD, ICT."
+                ),
+                "cited_sources": [],
+            },
+        ],
+    )
+    service = LiveResearchService(
+        retriever,
+        provider=provider,
+        limits=limits,
+        market=StubMarket(),
+        ai_first=True,
+    )
+    buy_res = asyncio.run(service.answer("có nên mua FPT lúc này không?", "sess-buy", today=date(2026, 12, 9)))
+    assert buy_res["status"] == "EVIDENCE_READY"
+    assert buy_res["status"] != "UNSUPPORTED"
+    assert buy_res["intent"]["label"] == "INVESTMENT_EVALUATION"
+    assert "trung lập" in buy_res["answering"]["draft"]
+    assert "[1]" in buy_res["answering"]["draft"]
+
+    gen_res = asyncio.run(service.answer("tôi muốn đầu tư chứng khoán", "sess-inv", today=date(2026, 12, 9)))
+    assert gen_res["status"] == "EVIDENCE_READY"
+    assert gen_res["intent"]["label"] == "INVESTMENT_EVALUATION"
+    assert "Tổng quan danh mục" in gen_res["answering"]["draft"]
+
+

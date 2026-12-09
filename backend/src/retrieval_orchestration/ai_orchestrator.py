@@ -49,6 +49,7 @@ INTENT_ENUM = [
     "PRICE_AND_TECHNICAL",
     "NEWS_AND_EVENTS",
     "COMPANY_OVERVIEW",
+    "INVESTMENT_EVALUATION",
     "CONCEPT_EXPLANATION",
     "SCREENING",
     "SYSTEM_META",
@@ -126,10 +127,16 @@ PLANNER_SYSTEM_PROMPT = (
     "Chọn `sources=['NEWS', 'PRICE_AND_INDICATORS']`.\n"
     "   - `COMPANY_OVERVIEW`: hỏi giới thiệu/tóm tắt công ty, hoặc câu hỏi gộp nhiều vế (VD: 'Tóm tắt FPT và doanh thu đến từ mảng nào'). "
     "Chọn đủ các nguồn liên quan, ví dụ `['COMPANY_PROFILE', 'BCTC_DB', 'BCTN', 'GRAPH', 'PRICE_AND_INDICATORS']`.\n"
+    "   - `INVESTMENT_EVALUATION`: TUYỆT ĐỐI KHÔNG CHẶN khi người dùng nói 'tôi muốn đầu tư...', 'đầu tư dài hạn/ngắn hạn', "
+    "'có nên mua FPT không?', 'nên mua hay bán VCB?', 'giờ vào FPT được không?', 'mục tiêu giá bao nhiêu?':\n"
+    "     + Nếu có mã công ty (trong câu hỏi hoặc kế thừa từ hội thoại): chọn `intent='INVESTMENT_EVALUATION'`, điền `companies` "
+    "và chọn `sources=['BCTC_DB', 'FINANCIAL_HEALTH', 'PRICE_AND_INDICATORS', 'NEWS', 'BCTN']` để đứng ở góc nhìn TRUNG LẬP phân tích 2 chiều từ dữ liệu DB.\n"
+    "     + Nếu CHƯA có mã công ty cụ thể (VD: 'tôi muốn đầu tư', 'tôi có vốn muốn đầu tư chứng khoán', 'nên mua mã nào'): "
+    "chọn `intent='INVESTMENT_EVALUATION'`, `companies=[]`, `sources=['NEWS']` (hệ thống sẽ tự động lấy thêm bảng tổng quan sàng lọc toàn bộ 10 mã trong DB để giới thiệu bức tranh chung).\n"
     "   - `SCREENING`: hỏi lọc/so sánh toàn danh sách mã (VD: 'mã nào đang tăng trưởng tốt', 'ngân hàng nào ROE cao').\n"
     "   - `SYSTEM_META`: CHỈ dùng khi hỏi FinMind hỗ trợ bao nhiêu mã, nguồn dữ liệu của hệ thống FinMind là gì, FinMind làm được gì.\n"
-    "   - `OUT_OF_SCOPE`: hỏi khuyến nghị mua/bán, giá mục tiêu, dự báo giá tương lai (`out_of_scope_kind='INVESTMENT_ADVICE'`; nếu có mã công ty thì VẪN điền `companies` và `sources=['PRICE_AND_INDICATORS', 'FINANCIAL_HEALTH', 'NEWS']` để cung cấp dữ kiện khách quan), "
-    "hoặc hỏi ngoài tài chính (`out_of_scope_kind='NON_FINANCE'`).\n"
+    "   - `OUT_OF_SCOPE`: CHỈ dùng cho câu hỏi HOÀN TOÀN NGOÀI LĨNH VỰC TÀI CHÍNH - CHỨNG KHOÁN (`out_of_scope_kind='NON_FINANCE'`, VD: nấu ăn, thời tiết, bóng đá, viết code game). "
+    "Mọi câu hỏi về đầu tư, mua/bán, đánh giá cổ phiếu ĐỀU PHẢI đưa vào `INVESTMENT_EVALUATION` hoặc `SCREENING`, KHÔNG ĐƯỢC đưa vào `OUT_OF_SCOPE`!\n"
     "5. CHUẨN HÓA MÃ & KỲ:\n"
     "   - `companies`: mã chứng khoán viết hoa (VD: Vietcombank -> VCB, Techcombank -> TCB, VietinBank -> CTG, BIDV -> BID, MBBank -> MBB, CMC -> CMG, Elcom -> ELC, FPT -> FPT).\n"
     "   - `periods`: chuẩn hóa thành `'YYYY'` cho cả năm (VD `'2025'`) hoặc `'YYYY-Q1'..'YYYY-Q4'` cho quý (VD `'2026-Q2'`). Để mảng rỗng `[]` nếu hỏi kỳ mới nhất/hiện tại.\n"
@@ -173,8 +180,14 @@ SYNTHESIS_SYSTEM_PROMPT = (
     "     + Trình bày mạch lạc theo nhóm (HĐQT, Ban Tổng Giám đốc/Điều hành, Ban Kiểm soát, các khối kinh doanh & công ty con/liên kết) theo đúng tài liệu và dữ liệu đồ thị được dẫn, ghi rõ năm/thời điểm tài liệu ghi nhận.\n"
     "   - **Với câu hỏi Giải thích khái niệm (`CONCEPT_EXPLANATION`)**:\n"
     "     + Giải thích bản chất khái niệm và công thức/ý nghĩa dễ hiểu bằng tiếng Việt, sau đó lấy ngay số liệu thực tế của doanh nghiệp đang xem trong `sources`/`financial_digest` (nếu có) để minh họa trực quan.\n"
-    "4. KHÔNG ĐƯA KHUYẾN NGHỊ MUA/BÁN:\n"
-    "   - Không khuyên mua, bán, nắm giữ hay dự báo giá mục tiêu. Nếu người dùng hỏi có nên mua/bán không, hãy nêu rõ FinMind không khuyến nghị giao dịch rồi trình bày khách quan các điểm tích cực và rủi ro/áp lực từ dữ liệu giá, kỹ thuật và tài chính đã truy xuất."
+    "   - **Với câu hỏi Đầu tư / Có nên mua hay bán không (`INVESTMENT_EVALUATION` hoặc khi người dùng nói 'tôi muốn đầu tư...')**:\n"
+    "     + TUYỆT ĐỐI KHÔNG CHẶN hay từ chối cụt lủn! Hãy đứng ở **vị thế trung gian khách quan (Neutral Analyst)**.\n"
+    "     + **Trường hợp người dùng hỏi chung ('tôi muốn đầu tư', 'nên đầu tư gì/mã nào') chưa nêu mã cụ thể**: Đưa ra **Bức tranh tổng quan danh mục dữ liệu từ Database FinMind** (chia rõ 2 nhóm Ngân hàng & Công nghệ - Viễn thông kèm bảng chỉ số tăng trưởng BCTC, ROE, xu hướng giá, RSI14 hiện tại), phân tích góc nhìn theo 2 khẩu vị (Đầu tư cơ bản dài hạn vs Giao dịch theo xu hướng ngắn hạn) và gợi ý các mã tiêu biểu để người dùng chọn đào sâu.\n"
+    "     + **Trường hợp người dùng hỏi 'có nên mua/bán/đầu tư [MÃ] không?'**: Mở đầu bằng 1 câu nhẹ nhàng rằng FinMind đứng ở góc nhìn dữ liệu trung lập để cung cấp bức tranh 2 chiều thay vì ra lệnh mua/bán một chiều; sau đó trình bày:\n"
+    "       1. **Tổng quan hiện trạng & Bảng chỉ số cốt lõi từ DB** (Giá hiện tại, vị trí trong biên độ 52 tuần, xu hướng kỹ thuật, tăng trưởng Doanh thu & LNST YoY, ROE/Biên lợi nhuận).\n"
+    "       2. **Chiều tích cực / Luận điểm hỗ trợ** (những điểm sáng thực tế từ nền tảng tài chính BCTC, vị thế ngành hoặc tin tức hỗ trợ).\n"
+    "       3. **Chiều thận trọng / Rủi ro & Áp lực hiện hữu** (những tín hiệu bất lợi thực tế từ xu hướng giá SMA/RSI, sự sụt giảm tăng trưởng quý gần nhất hoặc biến động thị trường).\n"
+    "       4. **Góc nhìn tham khảo theo khẩu vị**: Nhà đầu tư dài hạn cần theo dõi điều kiện cơ bản nào, nhà đầu tư ngắn hạn cần chờ tín hiệu kỹ thuật nào xác nhận."
 )
 
 # Priority named metrics to highlight in the structured financial digest (filters out 200+ zero Vietstock ISA/BSA codes)
@@ -344,6 +357,17 @@ def _scoped_provider(provider, limits):
     return scoped
 
 
+async def _generate_with_retry(scoped_provider, request: dict, budget, trace: list[dict]):
+    """Run generate_budgeted with 1 short backoff retry on transient HTTP 503 high-demand spikes."""
+    try:
+        return await generate_budgeted(scoped_provider, request, budget, trace)
+    except GeminiError as exc:
+        if exc.code == "GEMINI_UNAVAILABLE":
+            await asyncio.sleep(2.0)
+            return await generate_budgeted(scoped_provider, request, budget, trace)
+        raise
+
+
 @stage("intent")
 async def plan_turn_with_ai(
     question: str,
@@ -395,7 +419,7 @@ async def plan_turn_with_ai(
     try:
         budget.limits = planner_limits
         scoped = _scoped_provider(provider, planner_limits)
-        generated = await generate_budgeted(scoped, request, budget, trace)
+        generated = await _generate_with_retry(scoped, request, budget, trace)
     except (GeminiError, PolicyError, Exception) as exc:
         logger.warning("ai_router_plan_failed (%s)", type(exc).__name__)
         return None
@@ -407,6 +431,14 @@ async def plan_turn_with_ai(
         return None
 
     intent = raw["intent"]
+    # Never hard-refuse investment / buy-sell questions: stand on neutral middle ground with full DB overview!
+    if intent == "OUT_OF_SCOPE" and (
+        raw.get("out_of_scope_kind") == "INVESTMENT_ADVICE"
+        or re.search(r"\b(?:dau tu|mua|ban|nam giu|co phieu|chung khoan|gia muc tieu|vao hang|xuong tien)\b", _fold(question))
+    ):
+        intent = "INVESTMENT_EVALUATION"
+    if intent == "CLARIFY" and re.search(r"\b(?:muon dau tu|dau tu gi|dau tu ma nao|nen mua ma nao|bat dau dau tu)\b", _fold(question)):
+        intent = "INVESTMENT_EVALUATION"
     # Guard against SYSTEM_META hallucination on contextual follow-ups ("có những ai")
     if intent == "SYSTEM_META" and compact_history and not re.search(
         r"\b(?:finmind|he thong|ho tro|bao nhieu ma|danh sach ma)\b", _fold(question)
@@ -416,7 +448,14 @@ async def plan_turn_with_ai(
 
     companies = (
         []
-        if intent in ("SYSTEM_META", "SCREENING")
+        if (
+            intent in ("SYSTEM_META", "SCREENING")
+            or (
+                intent == "INVESTMENT_EVALUATION"
+                and not (raw.get("companies") or [])
+                and re.search(r"\b(?:muon dau tu|dau tu chung khoan|dau tu ma nao|nen mua ma nao|chon ma nao)\b", _fold(question))
+            )
+        )
         and not re.search(r"\b(?:" + "|".join(s.lower() for s in FULL_DATA_TICKERS) + r")\b", _fold(question))
         else _canonicalize_companies(raw.get("companies") or [], question, context)
     )
@@ -450,6 +489,11 @@ async def plan_turn_with_ai(
         "PRICE_AND_TECHNICAL": ["PRICE_AND_INDICATORS", "FINANCIAL_HEALTH", "NEWS"],
         "NEWS_AND_EVENTS": ["NEWS", "PRICE_AND_INDICATORS"],
         "COMPANY_OVERVIEW": ["COMPANY_PROFILE", "BCTC_DB", "BCTN", "GRAPH", "PRICE_AND_INDICATORS"],
+        "INVESTMENT_EVALUATION": (
+            ["BCTC_DB", "FINANCIAL_HEALTH", "PRICE_AND_INDICATORS", "NEWS", "BCTN"]
+            if companies
+            else ["NEWS"]
+        ),
         "CONCEPT_EXPLANATION": ["BCTC_DB", "FINANCIAL_HEALTH"] if companies else [],
     }
     for req_src in defaults_by_intent.get(intent, []):
@@ -1108,9 +1152,9 @@ async def collect_multi_source_bundle(
         kinds.append(kind)
         tasks.append(asyncio.create_task(coro))
 
-    if intent == "SCREENING":
+    if intent == "SCREENING" or (intent == "INVESTMENT_EVALUATION" and not companies):
         schedule("SCREENING", _collect_screening_digest(service))
-    if intent == "SYSTEM_META":
+    if intent == "SYSTEM_META" or (intent == "INVESTMENT_EVALUATION" and not companies):
         from .system_help import _collect_inventory
 
         schedule("SYSTEM_META", _collect_inventory(service.retriever, service.prices))
@@ -1322,7 +1366,7 @@ async def synthesize_analyst_answer(
     try:
         budget.limits = synth_limits
         scoped = _scoped_provider(provider, synth_limits)
-        generated = await generate_budgeted(scoped, request, budget, trace)
+        generated = await _generate_with_retry(scoped, request, budget, trace)
     except (GeminiError, PolicyError, Exception) as exc:
         logger.warning("ai_analyst_synthesis_failed (%s)", type(exc).__name__)
         return None
@@ -1389,6 +1433,7 @@ async def answer_with_ai_orchestrator(
         "SEGMENT_OR_REPORT": "BCTN",
         "ORG_AND_GRAPH": "BCTN",
         "PRICE_AND_TECHNICAL": "MARKET_ANALYSIS",
+        "INVESTMENT_EVALUATION": "MARKET_ANALYSIS",
         "NEWS_AND_EVENTS": "NEWS",
         "COMPANY_OVERVIEW": "COMPANY_OVERVIEW",
     }
@@ -1510,7 +1555,7 @@ async def answer_with_ai_orchestrator(
         not evidence_items
         and not digests
         and companies
-        and intent not in ("CONCEPT_EXPLANATION", "SYSTEM_META", "SCREENING")
+        and intent not in ("CONCEPT_EXPLANATION", "SYSTEM_META", "SCREENING", "INVESTMENT_EVALUATION")
     ):
         missing = [c for c in companies if c not in FULL_DATA_TICKERS]
         if missing:

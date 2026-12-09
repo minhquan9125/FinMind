@@ -1572,7 +1572,7 @@ class LiveResearchService:
             context = {k: v for k, v in (context or {}).items() if k != '_investor_focus'}
             if stated != 'RESET':
                 context['_investor_focus'] = {'focus': stated, 'source': 'STATED'}
-            if not rest and (stated != 'RESET' or had_style):
+            if not rest and (stated != 'RESET' or had_style) and (not self.ai_first or stated == 'RESET'):
                 message = ('Đã bỏ hướng đầu tư đã ghi nhận; các phân tích sau sẽ trình bày chung.' if stated == 'RESET' else
                            f'Đã ghi nhận: các phân tích sau sẽ theo hướng {FOCUS_LABEL[stated]}. '
                            'Muốn đổi, hãy nói “phân tích theo hướng ngắn hạn” hoặc “phân tích chung”.')
@@ -1940,7 +1940,7 @@ class LiveResearchService:
             and not contains(router_normalize(without_metrics(_fold(interpreted))),GRAPH_TERMS))
         intent = None if structured_financial else await self._classify_intent(interpreted, context)
         early = intent_gate.decide(intent, interpreted) if intent is not None else None
-        if early is not None and early['decision'] == 'REFUSE':
+        if early is not None and early['decision'] == 'REFUSE' and not self.ai_first:
             # Rules found advice, prediction or a non-financial request: refuse before any price, graph or news search.
             return dict(request_id=str(uuid.uuid4()), query_id=None, execution_mode='LIVE',
                         b1_decision='UNSUPPORTED', status='UNSUPPORTED', reason_code='INTENT_OUT_OF_SCOPE',
@@ -2194,7 +2194,7 @@ class LiveResearchService:
 
     async def _answer_conditional_assessment(self, assessment, today):
         from .conditional_assessment import attach_assessment,recover_source_facts
-        if assessment['blocked']:
+        if assessment['blocked'] and not self.ai_first:
             reason_code=assessment.get('block_reason') or 'ASSESSMENT_LIMIT'
             message=('FinMind không đưa ra khuyến nghị mua/bán cá nhân. Tôi có thể tổng hợp dữ kiện tài chính, '
                      'biến động giá lịch sử và rủi ro có nguồn của mã này nếu bạn muốn phân tích.'
@@ -2204,6 +2204,10 @@ class LiveResearchService:
                 b1_decision='UNSUPPORTED',status='UNSUPPORTED',reason_code=reason_code,
                 message=message,
                 scope={'companies':assessment['companies']},evidence_pack=None,errors=[])
+        if self.ai_first and not assessment['companies']:
+            screened = await self._answer_screening('mã nào đang tăng trưởng', {})
+            if screened is not None:
+                return screened
         if len(assessment['companies'])!=1:
             return dict(request_id=str(uuid.uuid4()),query_id=None,execution_mode='LIVE',
                 b1_decision='ASK_CLARIFICATION',status='ASK_CLARIFICATION',reason_code='ASSESSMENT_COMPANY_REQUIRED',
