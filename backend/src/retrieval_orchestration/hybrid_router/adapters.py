@@ -211,7 +211,7 @@ class LiveContentAdapter:
         search_fn,  # async callable: (question, company, period, top_k) -> dict
         event_loop,  # asyncio.AbstractEventLoop - main event loop
         *,
-        top_k: int = 5,
+        top_k: int | None = None,
         scope_search_fn=None,
         price_search_fn=None,
     ) -> None:
@@ -221,6 +221,15 @@ class LiveContentAdapter:
         self._scope_search_fn = scope_search_fn
         self._price_search_fn = price_search_fn
         self.calls: list[dict] = []
+
+    def _effective_top_k(self) -> int:
+        if self._top_k is not None:
+            return self._top_k
+        try:
+            from ...documents.retrieval_runtime import runtime_retrieval_config
+            return int(runtime_retrieval_config()["values"]["vector_top_k"])
+        except Exception:
+            return 5
 
     def execute(
         self, task: RouterTask, *, dependency: AdapterResult | None = None
@@ -260,14 +269,15 @@ class LiveContentAdapter:
 
         try:
             import asyncio
+            top_k = self._effective_top_k()
             extra = {"doc_type": task.params["doc_type"]} if task.params.get("doc_type") else {}
             if task.operation == "find_price":
                 search = self._price_search_fn(question, company, period)
             elif self._scope_search_fn:
-                search = self._scope_search_fn(question, company, period, self._top_k,
+                search = self._scope_search_fn(question, company, period, top_k,
                     reporting_entity=reporting_entity, measure_basis=task.params.get("measure_basis"), **extra)
             else:
-                search = self._search_fn(question, company, period, self._top_k)
+                search = self._search_fn(question, company, period, top_k)
             future = asyncio.run_coroutine_threadsafe(
                 search,
                 self._loop,
@@ -462,9 +472,14 @@ class LiveGraphAdapter:
         if task.params.get("relation_types"):
             types = tuple(task.params["relation_types"])
         try:
+            try:
+                from ...documents.retrieval_runtime import runtime_retrieval_config
+                graph_limit = int(runtime_retrieval_config()["values"]["graph_relation_limit"])
+            except Exception:
+                graph_limit = 50
             paths = self._relations.query(entity_ids, graph_version_ids=self._versions,
                                           relation_types=types, start=start, end=end,
-                                          hops=hops, limit=50)
+                                          hops=hops, limit=graph_limit)
         except ValueError:
             return AdapterResult(task.id, "GRAPH", "SYSTEM_UNAVAILABLE",
                                  "GRAPH_UNSUPPORTED_SCOPE", provenance="LIVE/GRAPH")

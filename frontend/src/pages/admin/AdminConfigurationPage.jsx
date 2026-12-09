@@ -5,9 +5,65 @@ import AdminLimitsPanel from "./AdminLimitsPanel.jsx";
 import BudgetUsage, { money } from "./BudgetUsage.jsx";
 import { getOperations, localTime } from "./operationsApi.js";
 
-const READONLY_NOTES = [
-  ["Truy xuất & hợp nhất", "Số ứng viên Vector, quan hệ Graph và hợp nhất kết quả là hằng số trong mã truy xuất, chưa có cấu hình nên chưa sửa được trên giao diện."],
-];
+function RetrievalConfigCard() {
+  const [state, setState] = useState(null), [draft, setDraft] = useState(null);
+  const [busy, setBusy] = useState(false), [notice, setNotice] = useState(null);
+  useEffect(() => {
+    const abort = new AbortController();
+    getOperations("/retrieval-config", abort.signal).then(res => {
+      if (!abort.signal.aborted) { setState(res); setDraft({ ...res.values }); }
+    }).catch(() => {});
+    return () => abort.abort();
+  }, []);
+  async function save(values, reason) {
+    setBusy(true); setNotice(null);
+    try {
+      const updated = await getOperations("/retrieval-config", undefined, {
+        method: "PUT",
+        body: { vector_top_k: Number(values.vector_top_k), graph_relation_limit: Number(values.graph_relation_limit), reason },
+      });
+      setState(updated); setDraft({ ...updated.values });
+      setNotice({ ok: true, text: "Đã lưu và áp dụng từ câu hỏi kế tiếp (không cần khởi động lại)." });
+    } catch (e) {
+      setNotice({ ok: false, text: e.message || "Không thể lưu cấu hình truy xuất." });
+    } finally { setBusy(false); }
+  }
+  const topK = Number(draft?.vector_top_k), graphLimit = Number(draft?.graph_relation_limit);
+  const valid = Boolean(state && draft)
+    && Number.isInteger(topK) && topK >= state.bounds.vector_top_k.min && topK <= state.bounds.vector_top_k.max
+    && Number.isInteger(graphLimit) && graphLimit >= state.bounds.graph_relation_limit.min && graphLimit <= state.bounds.graph_relation_limit.max;
+  const unchanged = Boolean(state && draft) && topK === state.values.vector_top_k && graphLimit === state.values.graph_relation_limit;
+  const isDefault = Boolean(state) && state.values.vector_top_k === state.defaults.vector_top_k && state.values.graph_relation_limit === state.defaults.graph_relation_limit;
+  return (
+    <Card title="Truy xuất & hợp nhất"
+      action={state ? <StatusBadge tone={isDefault ? "neutral" : "success"}>{isDefault ? "Mặc định hệ thống" : "Đã tùy chỉnh"}</StatusBadge> : <StatusBadge>Đang tải</StatusBadge>}>
+      {!state || !draft ? <p className="text-sm text-slate-500">Đang tải thông số truy xuất...</p> : (
+        <form onSubmit={e => { e.preventDefault(); save(draft, "Cập nhật thông số truy xuất & hợp nhất"); }} className="space-y-4">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <label className="text-sm">Số đoạn văn bản Vector (Top-K)
+              <input type="number" min={state.bounds.vector_top_k.min} max={state.bounds.vector_top_k.max} step="1" required disabled={busy}
+                className="mt-1 block w-full rounded border p-2" value={draft.vector_top_k}
+                onChange={e => setDraft(d => ({ ...d, vector_top_k: e.target.value }))} />
+              <span className="mt-1 block text-xs text-slate-500">Khoảng {state.bounds.vector_top_k.min}–{state.bounds.vector_top_k.max} đoạn. Mặc định {state.defaults.vector_top_k}.</span>
+            </label>
+            <label className="text-sm">Số quan hệ Graph tối đa
+              <input type="number" min={state.bounds.graph_relation_limit.min} max={state.bounds.graph_relation_limit.max} step="1" required disabled={busy}
+                className="mt-1 block w-full rounded border p-2" value={draft.graph_relation_limit}
+                onChange={e => setDraft(d => ({ ...d, graph_relation_limit: e.target.value }))} />
+              <span className="mt-1 block text-xs text-slate-500">Khoảng {state.bounds.graph_relation_limit.min}–{state.bounds.graph_relation_limit.max} quan hệ. Mặc định {state.defaults.graph_relation_limit}.</span>
+            </label>
+          </div>
+          {notice && <p role={notice.ok ? "status" : "alert"} className={`rounded-lg border px-3 py-2 text-xs ${notice.ok ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-rose-200 bg-rose-50 text-rose-800"}`}>{notice.text}</p>}
+          <div className="flex flex-wrap items-center gap-3">
+            <Button type="submit" disabled={busy || !valid || unchanged}>{busy ? "Đang lưu..." : "Lưu & áp dụng"}</Button>
+            <Button variant="ghost" disabled={busy || isDefault} onClick={() => save(state.defaults, "Khôi phục cấu hình truy xuất về mặc định")}>Về mặc định</Button>
+          </div>
+          <p className="text-xs text-slate-500">Độ sâu Graph: {state.fixed.graph_hops} tầng tự động · Hợp nhất RRF: k = {state.fixed.rrf_k}.{state.updated_at ? ` Cập nhật: ${localTime(state.updated_at)}.` : ""}</p>
+        </form>
+      )}
+    </Card>
+  );
+}
 
 function B3ToggleCard() {
   const [state, setState] = useState(null), [busy, setBusy] = useState(false), [notice, setNotice] = useState(null);
@@ -99,7 +155,7 @@ export default function AdminConfigurationPage() {
         </fieldset>
       </form>
       <AdminLimitsPanel />
-      <section className="grid items-start gap-5 lg:grid-cols-2"><B3ToggleCard />{READONLY_NOTES.map(([title, text]) => <Card key={title} title={title} action={<StatusBadge>Chưa có cấu hình</StatusBadge>}><p className="text-sm text-slate-600">{text}</p></Card>)}</section>
+      <section className="grid items-start gap-5 lg:grid-cols-2"><B3ToggleCard /><RetrievalConfigCard /></section>
       <Card title="Lịch sử phiên bản cấu hình"><div className="space-y-3">{data.history.map((version, index) => <details key={version.id} className="rounded-lg border p-3"><summary className="cursor-pointer text-sm">{localTime(version.created_at)} · {index === 0 ? "Đang áp dụng" : "Đã thay thế"} · {({ free: "Miễn phí", paid: "Trả phí", unconfigured: "Chưa cấu hình" })[version.config.mode] || version.config.mode} · {money(version.config.limit_usd)}</summary><p className="mt-2 break-all text-xs text-slate-500">Người lưu: {version.actor}</p><p className="mt-2 text-sm">{version.reason}</p><pre className="mt-3 overflow-auto whitespace-pre-wrap text-xs">{JSON.stringify(version.config, null, 2)}</pre></details>)}{!data.history.length && <p className="text-sm text-slate-500">Chưa có phiên bản đã lưu.</p>}</div></Card>
     </>}
   </AdminLayout>;

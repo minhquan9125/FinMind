@@ -624,6 +624,41 @@ async def update_b3_status(payload: B3ConfigUpdate, principal=Depends(admin_only
     return await run_in_threadpool(lambda: operation(save))
 
 
+class RetrievalConfigUpdate(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    vector_top_k: int = Field(ge=1, le=20)
+    graph_relation_limit: int = Field(ge=10, le=200)
+    reason: str = Field(default='Cập nhật cấu hình truy xuất & hợp nhất', max_length=500)
+
+
+@router.get('/retrieval-config', dependencies=[Depends(admin_only)])
+async def retrieval_config():
+    from ...documents.retrieval_runtime import runtime_retrieval_config
+    return await run_in_threadpool(lambda: runtime_retrieval_config(get_settings().admin_ingestion_directory))
+
+
+@router.put('/retrieval-config')
+async def update_retrieval_config(payload: RetrievalConfigUpdate, principal=Depends(admin_only)):
+    """Save runtime Vector Top-K and Graph relation limit; applies from next question without restart."""
+    from ...documents.retrieval_runtime import save_runtime_retrieval_config
+    root = get_settings().admin_ingestion_directory
+
+    def save():
+        state = save_runtime_retrieval_config(
+            {'vector_top_k': payload.vector_top_k, 'graph_relation_limit': payload.graph_relation_limit},
+            actor=principal.user_id,
+            reason=payload.reason,
+            root=root,
+        )
+        queue().audit(
+            str(principal.user_id),
+            'RETRIEVAL_CONFIG',
+            f'top_k={payload.vector_top_k},graph_limit={payload.graph_relation_limit}',
+        )
+        return state
+    return await run_in_threadpool(lambda: operation(save))
+
+
 class EvaluationRun(BaseModel):
     model_config = ConfigDict(extra='forbid')
     question_ids: list[str] = Field(min_length=1, max_length=40)

@@ -47,6 +47,7 @@ export function overviewData(operations, journal = null) {
         AUTO_PIPELINE: "Chạy chuỗi tự động thu thập & nạp dữ liệu",
         DELETE_ARTICLE: "Xóa bài viết khỏi hàng đợi",
         B3_CONFIG: "Bật/tắt kiểm duyệt nâng cao B3",
+        RETRIEVAL_CONFIG: "Cập nhật cấu hình truy xuất & hợp nhất",
       })[e.action] || e.action}`,
       resource: e.resource })),
     activityDate: "Giờ Việt Nam",
