@@ -168,6 +168,7 @@ SYNTHESIS_SYSTEM_PROMPT = (
     "     + Cuối câu trả lời `CONCISE`, chỉ thêm **tối đa 1 dòng in nghiêng thật ngắn** gợi ý nếu người dùng muốn đào sâu (VD: *Gõ \"chi tiết hơn\" nếu bạn muốn xem phân tích kỹ thuật / cơ cấu chi tiết.*).\n\n"
     "   === TRƯỜNG HỢP B: `response_depth == 'STANDARD'` HOẶC `'DEEP'` (Hỏi phân tích, cơ cấu, nguyên nhân, so sánh, tư vấn đầu tư, hoặc yêu cầu 'chi tiết hơn') ===\n"
     "   - Mở đầu bằng **1 đoạn tóm tắt trọng tâm (2–3 câu)** trả lời thẳng câu hỏi kèm kết luận nổi bật.\n"
+    "   - **Tính nhất quán khi người dùng gõ 'chi tiết hơn'**: PHẢI giữ đầy đủ tất cả các kỳ và chỉ tiêu cốt lõi đã có trong `financial_digest` / câu trả lời liền trước (ví dụ cả Quý mới nhất lẫn Năm gần nhất kèm đầy đủ Doanh thu thuần, Lợi nhuận gộp, LNTT, LNST, LNST công ty mẹ và % YoY — TUYỆT ĐỐI KHÔNG để `*Chưa cập nhật*` khi số đã có trong `financial_digest`!), đồng thời **mở rộng sâu hơn** vào cơ cấu chi phí (chi phí giá vốn, bán hàng, QLDN, tài chính), diễn biến biên lợi nhuận các tầng, dòng tiền HĐKD và thuyết minh mảng kinh doanh (nếu có).\n"
     "   - **Phân tích tài chính / cơ cấu mảng**: Lập **Bảng Markdown đối chiếu đầy đủ** (giá trị quy đổi tỷ VND, cùng kỳ, % YoY, biên lợi nhuận), bóc tách động lực tăng trưởng/sụt giảm từ từng mảng hoặc cấu trúc chi phí.\n"
     "   - **Phân tích giá / kỹ thuật chuyên sâu**: Trình bày giá, vị trí biên độ 52 tuần, đánh giá xu hướng Ngắn hạn (SMA20) / Trung hạn (SMA60) / Dài hạn (SMA200), RSI14, thanh khoản và bối cảnh tin tức liên quan.\n"
     "   - **Giải thích khái niệm (`CONCEPT_EXPLANATION`)**: Giải thích bản chất & ý nghĩa dễ hiểu, kèm ví dụ minh họa từ số liệu thực tế của mã đang xem (nếu có).\n"
@@ -364,7 +365,7 @@ _COMPANY_PRONOUN_RE = re.compile(
 )
 _DETAIL_FOLLOWUP_ONLY_RE = re.compile(
     r"^(?:cho\s+(?:toi|minh|xem)\s+)?(?:phan tich\s+|noi\s+|giai thich\s+|xem\s+)?"
-    r"(?:chi tiet|ro|ky|cu the|sau)(?:\s+(?:hon|them))?"
+    r"(?:chi tiet|ro|ky|cu the|sau)(?:\s+(?:hon|ho|them|nua))?"
     r"(?:\s+(?:ve|cho|cua)?\s*[a-z]{3})?(?:\s+(?:di|nhe|nha|xem|nao|a))?$"
 )
 _TECHNICAL_KEYWORDS_RE = re.compile(
@@ -433,7 +434,7 @@ def _calibrate_response_depth(raw_depth: str | None, question: str, intent: str,
     if is_detail_followup:
         return "DEEP"
     folded_q = _fold(question).strip(" .?!,~")
-    if re.search(r"\b(?:chi tiet|chuyen sau|toan dien|day du|phan tich ky|ky hon|ro hon)\b", folded_q):
+    if re.search(r"\b(?:chi tiet|chuyen sau|toan dien|day du|phan tich ky|ky hon|ky ho|ro hon|ro ho|sau hon|sau ho)\b", folded_q):
         return "DEEP"
     if intent in ("INVESTMENT_EVALUATION", "SCREENING", "COMPANY_OVERVIEW", "SEGMENT_OR_REPORT", "CONCEPT_EXPLANATION"):
         return "DEEP" if raw_depth == "DEEP" else "STANDARD"
@@ -683,10 +684,19 @@ async def plan_turn_with_ai(
 
     metric_focus = raw.get("metric_focus") if raw.get("metric_focus") in METRIC_FOCUS_ENUM else "ALL"
     if intent == "FINANCIAL_DEEP" and metric_focus == "ALL":
-        if re.search(r"\b(?:loi nhuan|lai|lnst|lntt|eps)\b", folded_q) and not re.search(r"\b(?:tai san|no|dong tien)\b", folded_q):
+        focus_probe = f"{folded_q} {_fold(last_user_question)}" if is_detail_followup else folded_q
+        if re.search(r"\b(?:loi nhuan|lai|lnst|lntt|eps|bien loi nhuan)\b", focus_probe) and not re.search(
+            r"\b(?:tai san|no phai tra|can doi)\b", focus_probe
+        ):
             metric_focus = "PROFIT"
-        elif re.search(r"\b(?:doanh thu)\b", folded_q) and not re.search(r"\b(?:loi nhuan|tai san|no)\b", folded_q):
+        elif re.search(r"\b(?:doanh thu)\b", focus_probe) and not re.search(r"\b(?:loi nhuan|tai san|no)\b", focus_probe):
             metric_focus = "REVENUE"
+        elif re.search(r"\b(?:tai san|no phai tra|von chu|can doi)\b", focus_probe):
+            metric_focus = "BALANCE_SHEET"
+        elif re.search(r"\b(?:dong tien|luu chuyen tien)\b", focus_probe):
+            metric_focus = "CASH_FLOW"
+        elif re.search(r"\b(?:roe|roa|nim|casa|npl|ty so)\b", focus_probe):
+            metric_focus = "RATIOS"
 
     return {
         "intent": intent,
@@ -895,8 +905,34 @@ async def _collect_bctc_db_bundle(
                         useful_chunks.append((score, dict(raw_row), item, loc, p_code))
 
                 useful_chunks.sort(key=lambda t: t[0])
+                # Round-robin across target_periods so multi-period comparisons (e.g. Q2/2026 + Year 2025)
+                # ALWAYS keep top statement chunks for EVERY period instead of letting one period hog all slots!
+                chunks_by_period: dict[str, list[tuple]] = {}
+                period_order: list[str] = []
+                for entry in useful_chunks:
+                    p_key = entry[4] or "_OTHER"
+                    if p_key not in chunks_by_period:
+                        chunks_by_period[p_key] = []
+                        period_order.append(p_key)
+                    chunks_by_period[p_key].append(entry)
+
+                prioritized_entries: list[tuple] = []
+                round_idx = 0
+                max_bctc_chunks = 4
+                while len(prioritized_entries) < max_bctc_chunks:
+                    progressed = False
+                    for p_key in period_order:
+                        if round_idx < len(chunks_by_period[p_key]):
+                            prioritized_entries.append(chunks_by_period[p_key][round_idx])
+                            progressed = True
+                            if len(prioritized_entries) >= max_bctc_chunks:
+                                break
+                    if not progressed:
+                        break
+                    round_idx += 1
+
                 selected_chunk_ids: set[str] = set()
-                for _, raw_row, item, loc, p_code in useful_chunks[:3]:
+                for _, raw_row, item, loc, p_code in prioritized_entries:
                     cid_str = item["chunk_id"]
                     if cid_str in selected_chunk_ids:
                         continue
@@ -938,18 +974,17 @@ async def _collect_bctc_db_bundle(
                             else KEY_FINANCIAL_CODES.get(sec, ())
                         )
                         sec_codes = [c for c in allowed_codes if c in p_metrics]
-                        # Only include extra non-headline rows on STANDARD/DEEP queries, never on CONCISE lookups
+                        # Only fall back to extra rows when curated KEY_FINANCIAL_CODES matched < 3 lines (prevents bloating 1st period & truncating 2nd period!)
                         extra_codes = (
                             []
-                            if concise
+                            if (concise or len(sec_codes) >= 3)
                             else [
                                 c
                                 for c, info in p_metrics.items()
                                 if info["section"] == sec
                                 and c not in sec_codes
                                 and info["value"] != 0
-                                and len(sec_codes) < 18
-                            ][:6]
+                            ][:4]
                         )
                         all_codes = sec_codes + extra_codes
                         if not all_codes:
@@ -1362,9 +1397,14 @@ async def _collect_screening_digest(service) -> list[str]:
         tr_short = ((tr.get("horizons") or {}).get("20") or {}).get("label") if isinstance(tr, dict) else None
         close_p = tr.get("latest_close") if isinstance(tr, dict) else None
         rsi = tr.get("rsi14") if isinstance(tr, dict) else None
+        def _pct_s(v):
+            return f"{v}%" if v is not None else "—"
+
         lines.append(
-            f"- {sym} (Kỳ BCTC {h.get('period', 'N/A')}): Giá={close_p} | Xu hướng 20 phiên={tr_short} | RSI14={rsi} | "
-            f"Tăng trưởng DT YoY={rev_yoy}% | Tăng trưởng LNST YoY={prof_yoy}% | ROE={roe}% | Biên LN/NIM={margin}%"
+            f"- {sym} (Kỳ BCTC {h.get('period', 'N/A')}): Giá={close_p if close_p is not None else '—'} | "
+            f"Xu hướng 20 phiên={tr_short or '—'} | RSI14={rsi if rsi is not None else '—'} | "
+            f"Tăng trưởng DT YoY={_pct_s(rev_yoy)} | Tăng trưởng LNST YoY={_pct_s(prof_yoy)} | "
+            f"ROE={_pct_s(roe)} | Biên LN/NIM={_pct_s(margin)}"
         )
     return ["\n".join(lines)]
 
@@ -1482,8 +1522,21 @@ async def collect_multi_source_bundle(
 MAX_PROMPT_SOURCES = 8
 MAX_PROMPT_PASSAGE_CHARS = 1800
 MAX_BCTC_PROMPT_CHARS = 600
-MAX_DIGEST_CHARS = 5500
+MAX_DIGEST_CHARS = 9500
 _ZERO_VALUE_ROW_RE = re.compile(r":\s*[-+]?0(?:\.0+)?(?:\s|$)")
+
+
+def _join_digests_fairly(digests: list[str], *, max_chars: int = MAX_DIGEST_CHARS) -> str:
+    """Join digest blocks without ever letting block 0 starve later period/graph blocks."""
+    non_empty = [d.strip() for d in digests if d and d.strip()]
+    if not non_empty:
+        return ""
+    joined = "\n\n".join(non_empty)
+    if len(joined) <= max_chars:
+        return joined
+    per_block = max(1200, (max_chars - 2 * max(0, len(non_empty) - 1)) // len(non_empty))
+    trimmed = [blk[:per_block] for blk in non_empty]
+    return "\n\n".join(trimmed)[:max_chars]
 
 
 def _select_diverse_sources(items: list[dict], *, max_items: int = MAX_PROMPT_SOURCES) -> list[dict]:
@@ -1651,7 +1704,7 @@ async def synthesize_analyst_answer(
         "out_of_scope_kind": plan["out_of_scope_kind"],
         "investor_focus": focus_code,
         "recent_conversation": compact_history,
-        "financial_digest": "\n\n".join(digests)[:MAX_DIGEST_CHARS],
+        "financial_digest": _join_digests_fairly(digests, max_chars=MAX_DIGEST_CHARS),
         "sources": prompt_sources,
     }
 

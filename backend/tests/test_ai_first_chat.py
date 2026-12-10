@@ -688,5 +688,65 @@ def test_zero_token_fast_path_for_english_how_are_you_gibberish_and_trivial_math
     assert len(provider.calls) == 0
 
 
+def test_chi_tiet_ho_typo_inherits_profit_focus_and_fair_digest_never_drops_second_period():
+    from src.retrieval_orchestration.ai_orchestrator import _join_digests_fairly, plan_turn_with_ai
+    from src.b1_answering.core.policy import Budget
+
+    block_q2 = "=== BẢNG TỔNG HỢP BCTC ĐÃ KIỂM TRA: FPT · Kỳ 2026-Q2 ===\n" + ("Dòng chỉ tiêu Q2\n" * 350)
+    block_2025 = (
+        "=== BẢNG TỔNG HỢP BCTC ĐÃ KIỂM TRA: FPT · Kỳ 2025-YEAR ===\n"
+        "  - Doanh thu thuần (NET_REVENUE): 70.112,83 tỷ VND | +11,56% YoY\n"
+        "  - Lợi nhuận gộp (GROSS_PROFIT): 25.888,53 tỷ VND | +9,24% YoY"
+    )
+    joined = _join_digests_fairly([block_q2, block_2025], max_chars=5500)
+    assert "Kỳ 2026-Q2" in joined
+    assert "Kỳ 2025-YEAR" in joined
+    assert "70.112,83 tỷ VND" in joined
+    assert "25.888,53 tỷ VND" in joined
+
+    limits = Limits.load()
+    provider = MockAIProvider(
+        limits,
+        [
+            {
+                "intent": "FINANCIAL_DEEP",
+                "response_depth": "STANDARD",
+                "companies": ["FPT"],
+                "periods": [],
+                "sources": ["BCTC_DB"],
+                "metric_focus": "ALL",
+                "bctn_query": "",
+                "news_query": "",
+                "person_name": "",
+                "out_of_scope_kind": "NONE",
+                "clarify_question": "",
+            }
+        ],
+    )
+    plan = asyncio.run(
+        plan_turn_with_ai(
+            "chi tiết hơ",
+            {
+                "companies": ["FPT"],
+                "source_type": "BCTC",
+                "_recent_messages": [
+                    {"role": "user", "content": "vậy lời nhuận của fpt là bao nhiêu"},
+                    {"role": "assistant", "content": "Kết quả kinh doanh của FPT..."},
+                ],
+            },
+            provider=provider,
+            limits=limits,
+            budget=Budget(limits),
+            today=date(2026, 12, 10),
+            trace=[],
+        )
+    )
+    assert plan is not None
+    assert plan["intent"] == "FINANCIAL_DEEP"
+    assert plan["response_depth"] == "DEEP"
+    assert plan["metric_focus"] == "PROFIT"
+
+
+
 
 
