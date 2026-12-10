@@ -71,7 +71,8 @@ _KIND_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         'HOW_ARE_YOU',
         re.compile(
-            rf'^(?:ban khoe khong|khoe khong|ban on khong|dao nay ban the nao|ban the nao|how are you)'
+            rf'^(?:ban khoe khong|khoe khong|ban on khong|dao nay ban the nao|ban the nao|'
+            rf'how are you(?:\s+(?:doing|today|to\s+day|right\s+now))?)'
             rf'(?:\s+{_FILLER})*$'
         ),
     ),

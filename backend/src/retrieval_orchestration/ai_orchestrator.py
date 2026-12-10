@@ -38,7 +38,7 @@ from .retrieval_flow.intent import TICKERS, _fold
 
 logger = logging.getLogger(__name__)
 
-PROMPT_VERSION = "ai-analyst-v1"
+PROMPT_VERSION = "ai-analyst-v2"
 
 FULL_DATA_TICKERS = ("BID", "CMG", "CTG", "ELC", "FPT", "ICT", "ITD", "MBB", "TCB", "VCB")
 
@@ -67,6 +67,7 @@ SOURCE_ENUM = [
     "COMPANY_PROFILE",
 ]
 
+RESPONSE_DEPTH_ENUM = ["CONCISE", "STANDARD", "DEEP"]
 METRIC_FOCUS_ENUM = ["ALL", "REVENUE", "PROFIT", "BALANCE_SHEET", "CASH_FLOW", "RATIOS"]
 OUT_OF_SCOPE_ENUM = ["NONE", "INVESTMENT_ADVICE", "NON_FINANCE"]
 
@@ -74,6 +75,7 @@ PLANNER_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
         "intent": {"type": "string", "enum": INTENT_ENUM},
+        "response_depth": {"type": "string", "enum": RESPONSE_DEPTH_ENUM},
         "companies": {"type": "array", "items": {"type": "string"}},
         "periods": {"type": "array", "items": {"type": "string"}},
         "sources": {"type": "array", "items": {"type": "string", "enum": SOURCE_ENUM}},
@@ -86,6 +88,7 @@ PLANNER_SCHEMA: dict[str, Any] = {
     },
     "required": [
         "intent",
+        "response_depth",
         "companies",
         "periods",
         "sources",
@@ -103,44 +106,36 @@ PLANNER_SYSTEM_PROMPT = (
     "Bạn là AI Router & Query Planner cho nền tảng phân tích tài chính FinMind (chứng khoán Việt Nam).\n"
     "Nhiệm vụ: Đọc câu hỏi hiện tại + lịch sử hội thoại gần nhất và lập kế hoạch truy xuất dữ liệu JSON.\n\n"
     "QUY TẮC QUAN TRỌNG:\n"
-    "1. KHÔNG HỎI LẠI CỨNG NHẮC (`CLARIFY`) khi người dùng hỏi nhóm chỉ tiêu rộng như 'lợi nhuận FPT 2025', "
-    "'doanh thu FPT 2025', 'tài sản VCB', 'nợ MBB', 'tình hình FPT': hãy chọn `FINANCIAL_DEEP` (hoặc `COMPANY_OVERVIEW`) "
-    "và lấy trọn bộ dữ liệu để phân tích đầy đủ các tầng doanh thu/lợi nhuận/biên lợi nhuận.\n"
-    "2. CHỈ chọn `CLARIFY` khi câu hỏi cần tra cứu một doanh nghiệp cụ thể nhưng KHÔNG có tên/mã công ty nào trong câu hỏi "
-    "VÀ cũng KHÔNG kế thừa được từ lịch sử hội thoại (ví dụ mới vào chat đã hỏi 'lợi nhuận năm 2025 bao nhiêu?').\n"
-    "3. KẾ THỪA NGỮ CẢNH HỘI THOẠI: Với câu hỏi nối tiếp như 'có những ai', 'chi tiết hơn', 'còn năm 2024 thì sao', "
-    "'mảng nào lớn nhất', 'doanh thu giảm trừ là gì', PHẢI nhìn `recent_messages` và `active_companies`:\n"
-    "   - Ví dụ câu trước hỏi 'cơ cấu tổ chức FPT', câu sau hỏi 'có những ai' -> `intent='ORG_AND_GRAPH'`, `companies=['FPT']`, "
-    "`sources=['GRAPH', 'BCTN', 'COMPANY_PROFILE']` (TUYỆT ĐỐI KHÔNG phân loại thành `SYSTEM_META`).\n"
-    "   - Ví dụ câu hỏi 'Doanh thu giảm trừ là gì', 'NIM là gì', 'ROE khác gì ROA' -> `intent='CONCEPT_EXPLANATION'`; "
-    "nếu trong hội thoại đang xem một mã (VD: FPT) thì giữ `companies=['FPT']` và `sources=['BCTC_DB']` để lấy số thực tế minh họa.\n"
-    "4. PHÂN LOẠI `intent` & CHỌN `sources` ĐA NGUỒN:\n"
-    "   - `FINANCIAL_DEEP`: hỏi doanh thu, lợi nhuận, chi phí, tài sản, nợ, vốn chủ, dòng tiền, ROE/ROA/EPS/NIM/NPL, so sánh qua các kỳ/công ty. "
-    "Luôn chọn `sources` gồm `['BCTC_DB', 'FINANCIAL_HEALTH']`, thêm `'BCTN'` nếu hỏi năm hoặc hỏi nguyên nhân/chi tiết.\n"
-    "   - `SEGMENT_OR_REPORT`: hỏi doanh thu/lợi nhuận đến từ mảng nào, cơ cấu theo khối/thị trường, thuyết minh, chiến lược, kế hoạch, rủi ro, kiểm toán. "
-    "Chọn `sources=['BCTN', 'BCTC_DB']` và viết `bctn_query` giàu từ khóa (VD: 'cơ cấu doanh thu lợi nhuận theo khối lĩnh vực kinh doanh công nghệ viễn thông giáo dục').\n"
-    "   - `ORG_AND_GRAPH`: hỏi cơ cấu tổ chức, ban lãnh đạo, HĐQT, chủ tịch, tổng giám đốc, cổ đông, công ty con, công ty liên kết, đối tác, sự kiện liên quan. "
-    "Chọn `sources=['GRAPH', 'BCTN', 'COMPANY_PROFILE']`.\n"
-    "   - `PRICE_AND_TECHNICAL`: hỏi giá cổ phiếu hiện tại/lịch sử, biến động giá, phân tích giá, phân tích kỹ thuật (RSI, SMA, xu hướng, thanh khoản, khối ngoại). "
-    "Chọn `sources=['PRICE_AND_INDICATORS', 'NEWS', 'FINANCIAL_HEALTH']`.\n"
-    "   - `NEWS_AND_EVENTS`: hỏi tin tức mới nhất, sự kiện đáng chú ý, tóm tắt tin doanh nghiệp hoặc thị trường. "
-    "Chọn `sources=['NEWS', 'PRICE_AND_INDICATORS']`.\n"
-    "   - `COMPANY_OVERVIEW`: hỏi giới thiệu/tóm tắt công ty, hoặc câu hỏi gộp nhiều vế (VD: 'Tóm tắt FPT và doanh thu đến từ mảng nào'). "
-    "Chọn đủ các nguồn liên quan, ví dụ `['COMPANY_PROFILE', 'BCTC_DB', 'BCTN', 'GRAPH', 'PRICE_AND_INDICATORS']`.\n"
-    "   - `INVESTMENT_EVALUATION`: TUYỆT ĐỐI KHÔNG CHẶN khi người dùng nói 'tôi muốn đầu tư...', 'đầu tư dài hạn/ngắn hạn', "
-    "'có nên mua FPT không?', 'nên mua hay bán VCB?', 'giờ vào FPT được không?', 'mục tiêu giá bao nhiêu?':\n"
-    "     + Nếu có mã công ty (trong câu hỏi hoặc kế thừa từ hội thoại): chọn `intent='INVESTMENT_EVALUATION'`, điền `companies` "
-    "và chọn `sources=['BCTC_DB', 'FINANCIAL_HEALTH', 'PRICE_AND_INDICATORS', 'NEWS', 'BCTN']` để đứng ở góc nhìn TRUNG LẬP phân tích 2 chiều từ dữ liệu DB.\n"
-    "     + Nếu CHƯA có mã công ty cụ thể (VD: 'tôi muốn đầu tư', 'tôi có vốn muốn đầu tư chứng khoán', 'nên mua mã nào'): "
-    "chọn `intent='INVESTMENT_EVALUATION'`, `companies=[]`, `sources=['NEWS']` (hệ thống sẽ tự động lấy thêm bảng tổng quan sàng lọc toàn bộ 10 mã trong DB để giới thiệu bức tranh chung).\n"
-    "   - `SCREENING`: hỏi lọc/so sánh toàn danh sách mã (VD: 'mã nào đang tăng trưởng tốt', 'ngân hàng nào ROE cao').\n"
-    "   - `SYSTEM_META`: CHỈ dùng khi hỏi FinMind hỗ trợ bao nhiêu mã, nguồn dữ liệu của hệ thống FinMind là gì, FinMind làm được gì.\n"
-    "   - `OUT_OF_SCOPE`: CHỈ dùng cho câu hỏi HOÀN TOÀN NGOÀI LĨNH VỰC TÀI CHÍNH - CHỨNG KHOÁN (`out_of_scope_kind='NON_FINANCE'`, VD: nấu ăn, thời tiết, bóng đá, viết code game). "
-    "Mọi câu hỏi về đầu tư, mua/bán, đánh giá cổ phiếu ĐỀU PHẢI đưa vào `INVESTMENT_EVALUATION` hoặc `SCREENING`, KHÔNG ĐƯỢC đưa vào `OUT_OF_SCOPE`!\n"
+    "1. ĐỘ SÂU PHẢN HỒI (`response_depth`) — ĐÚNG TRỌNG TÂM, KHÔNG LẤY DƯ NGUỒN:\n"
+    "   - `'CONCISE'`: Dùng cho câu hỏi NGẮN GỌN, tra cứu thẳng 1 thông tin / 1 chỉ tiêu / 1 nhóm chỉ tiêu cơ bản mà KHÔNG yêu cầu phân tích sâu "
+    "(VD: 'Giá FPT hiện tại', 'FPT giá bao nhiêu', 'lợi nhuận của FPT', 'doanh thu VCB 2025', 'Chủ tịch FPT là ai', 'EPS FPT', 'tin mới FPT'). "
+    "Khi chọn `'CONCISE'`, CHỈ lấy tối thiểu 1–2 nguồn trực tiếp nhất (VD hỏi giá -> `['PRICE_AND_INDICATORS']`; hỏi lợi nhuận/doanh thu ngắn -> `['BCTC_DB']`; "
+    "hỏi lãnh đạo -> `['GRAPH', 'BCTN']`; hỏi tin mới -> `['NEWS']`). TUYỆT ĐỐI KHÔNG kéo thêm nguồn phụ không được hỏi!\n"
+    "   - `'STANDARD'`: Dùng cho câu hỏi nhiều vế, hỏi nguyên nhân ('vì sao'), cơ cấu ('đến từ mảng nào'), phân tích ('phân tích giá FPT'), so sánh 2 mã, hoặc hỏi góc nhìn đầu tư ('có nên mua FPT không').\n"
+    "   - `'DEEP'`: Dùng khi người dùng yêu cầu phân tích chuyên sâu/chi tiết ('phân tích chi tiết...', 'báo cáo đầy đủ...') HOẶC gõ câu nối tiếp yêu cầu đào sâu ('chi tiết hơn', 'rõ hơn', 'phân tích kỹ hơn').\n"
+    "2. KHÔNG HỎI LẠI CỨNG NHẮC (`CLARIFY`) khi người dùng hỏi nhóm chỉ tiêu rộng như 'lợi nhuận FPT', 'doanh thu FPT 2025', 'tài sản VCB': "
+    "chọn `FINANCIAL_DEEP` để trả lời luôn. CHỈ chọn `CLARIFY` khi câu hỏi cần một doanh nghiệp cụ thể nhưng hoàn toàn không có tên/mã công ty cả trong câu hỏi lẫn ngữ cảnh hội thoại.\n"
+    "3. KẾ THỪA ĐÚNG NGỮ CẢNH CÂU LIỀN TRƯỚC & KHÔNG KẾ THỪA NHẦM SANG CÂU TOÀN THỊ TRƯỜNG:\n"
+    "   - Khi người dùng gõ 'chi tiết hơn', 'rõ hơn', 'kỹ hơn': PHẢI bám vào ĐÚNG chủ đề của `last_user_question` / `active_topic` ngay liền trước (VD câu liền trước hỏi 'Giá FPT hiện tại', câu này gõ 'chi tiết hơn' -> giữ `intent='PRICE_AND_TECHNICAL'`, `response_depth='DEEP'`, `companies=['FPT']`, KHÔNG quay lại câu BCTC cũ trước đó!).\n"
+    "   - Khi câu trước hỏi 'cơ cấu tổ chức FPT', câu sau hỏi 'có những ai' -> `intent='ORG_AND_GRAPH'`, `companies=['FPT']`.\n"
+    "   - NGƯỢC LẠI, khi người dùng hỏi chọn mã / chọn ngành trên toàn thị trường ('mã nào ngon', 'mã ngành nào ngon', 'ngành nào triển vọng', 'cổ phiếu nào tăng trưởng tốt', 'nên đầu tư mã nào'): "
+    "TUYỆT ĐỐI KHÔNG kế thừa `active_companies` cũ! Phải để `companies=[]` và chọn `intent='INVESTMENT_EVALUATION'` hoặc `'SCREENING'` để so sánh toàn bộ danh mục 10 mã & 2 nhóm ngành trong DB.\n"
+    "4. PHÂN LOẠI `intent` & CHỌN `sources`:\n"
+    "   - `FINANCIAL_DEEP`: doanh thu, lợi nhuận, chi phí, tài sản, nợ, vốn chủ, dòng tiền, ROE/ROA/EPS/NIM. (`CONCISE`: `['BCTC_DB']`; `STANDARD`/`DEEP`: `['BCTC_DB', 'FINANCIAL_HEALTH', 'BCTN']`).\n"
+    "   - `SEGMENT_OR_REPORT`: doanh thu/lợi nhuận đến từ mảng nào, cơ cấu theo khối/thị trường, thuyết minh, chiến lược, kế hoạch, rủi ro. (`sources=['BCTN', 'BCTC_DB']`, viết `bctn_query` sát chủ đề).\n"
+    "   - `ORG_AND_GRAPH`: cơ cấu tổ chức, HĐQT, chủ tịch, TGĐ, cổ đông, công ty con/liên kết. (`sources=['GRAPH', 'BCTN']`).\n"
+    "   - `PRICE_AND_TECHNICAL`: giá cổ phiếu (`CONCISE`: `['PRICE_AND_INDICATORS']`) hoặc phân tích giá / kỹ thuật RSI, SMA, MACD, xu hướng (`STANDARD`/`DEEP`: `['PRICE_AND_INDICATORS', 'NEWS']`).\n"
+    "   - `NEWS_AND_EVENTS`: tin tức, sự kiện doanh nghiệp/thị trường. (`CONCISE`: `['NEWS']`; `STANDARD`/`DEEP`: `['NEWS', 'PRICE_AND_INDICATORS']`).\n"
+    "   - `COMPANY_OVERVIEW`: giới thiệu/tóm tắt tổng quan công ty hoặc câu gộp nhiều mảng.\n"
+    "   - `INVESTMENT_EVALUATION`: mọi câu hỏi 'tôi muốn đầu tư...', 'có nên mua/bán [MÃ] không?', 'mã ngành nào ngon', 'đánh giá triển vọng đầu tư'. KHÔNG ĐƯỢC CHẶN vào `OUT_OF_SCOPE`!\n"
+    "   - `CONCEPT_EXPLANATION`: giải thích khái niệm tài chính ('Doanh thu giảm trừ là gì', 'NIM là gì').\n"
+    "   - `SCREENING`: lọc/xếp hạng các mã theo tiêu chí cụ thể ('ngân hàng nào ROE cao nhất').\n"
+    "   - `SYSTEM_META`: hỏi FinMind hỗ trợ bao nhiêu mã, nguồn dữ liệu của hệ thống FinMind.\n"
+    "   - `OUT_OF_SCOPE`: CHỈ dùng cho câu hỏi hoàn toàn ngoài tài chính - chứng khoán (`out_of_scope_kind='NON_FINANCE'`, VD: nấu ăn, thời tiết, bóng đá).\n"
     "5. CHUẨN HÓA MÃ & KỲ:\n"
-    "   - `companies`: mã chứng khoán viết hoa (VD: Vietcombank -> VCB, Techcombank -> TCB, VietinBank -> CTG, BIDV -> BID, MBBank -> MBB, CMC -> CMG, Elcom -> ELC, FPT -> FPT).\n"
-    "   - `periods`: chuẩn hóa thành `'YYYY'` cho cả năm (VD `'2025'`) hoặc `'YYYY-Q1'..'YYYY-Q4'` cho quý (VD `'2026-Q2'`). Để mảng rỗng `[]` nếu hỏi kỳ mới nhất/hiện tại.\n"
-    "   - 10 mã có dữ liệu BCTC/BCTN/Graph sâu của FinMind: BID, CMG, CTG, ELC, FPT, ICT, ITD, MBB, TCB, VCB."
+    "   - `companies`: mã chứng khoán viết hoa (Vietcombank -> VCB, Techcombank -> TCB, VietinBank -> CTG, BIDV -> BID, MBBank -> MBB, CMC -> CMG, Elcom -> ELC, FPT -> FPT).\n"
+    "   - `periods`: `'YYYY'` cho cả năm (VD `'2025'`) hoặc `'YYYY-Q1'..'YYYY-Q4'` cho quý. Để `[]` nếu không nêu kỳ cụ thể.\n"
+    "   - 10 mã có dữ liệu BCTC/BCTN/Graph chuyên sâu: BID, CMG, CTG, ELC, FPT, ICT, ITD, MBB, TCB, VCB."
 )
 
 SYNTHESIS_SCHEMA: dict[str, Any] = {
@@ -154,40 +149,32 @@ SYNTHESIS_SCHEMA: dict[str, Any] = {
 }
 
 SYNTHESIS_SYSTEM_PROMPT = (
-    "Bạn là Chuyên gia Phân tích Tài chính & Chứng khoán cao cấp của FinMind.\n"
-    "Nhiệm vụ: Trả lời câu hỏi của người dùng dựa trên gói bằng chứng đã xác minh (`sources` và `financial_digest`) "
-    "với chiều sâu phân tích sắc sảo, rõ ràng, dễ hiểu hơn hẳn việc chỉ đọc bảng số thô trên web tài chính.\n\n"
+    "Bạn là Chuyên gia Phân tích Tài chính & Chứng khoán của FinMind.\n"
+    "Nhiệm vụ: Trả lời câu hỏi dựa trên bằng chứng xác minh (`sources` và `financial_digest`) với độ dài và phạm vi KHỚP CHÍNH XÁC với `response_depth`.\n\n"
     "NGUYÊN TẮC BẮT BUỘC VỀ ĐỘ CHÍNH XÁC & TRÍCH DẪN:\n"
     "1. TRUNG THỰC TUYỆT ĐỐI VỚI SỐ LIỆU NGUỒN:\n"
-    "   - Mọi con số tài chính, giá, tỷ lệ %, tên nhân sự, tên công ty con, sự kiện PHẢI lấy từ `sources` hoặc `financial_digest`.\n"
-    "   - TUYỆT ĐỐI KHÔNG tự bịa số liệu, không ước đoán số không có trong nguồn. Nếu nguồn thiếu một phần thông tin (ví dụ thiếu thuyết minh chi tiết từng mảng hoặc thiếu một kỳ), hãy trả lời đầy đủ phần có dữ liệu và nêu rõ giới hạn phần chưa có trong kho.\n"
-    "   - Sử dụng trực tiếp các số đã quy đổi tỷ VND, % tăng trưởng YoY và biên lợi nhuận đã tính sẵn trong `financial_digest` để đảm bảo chính xác 100%.\n"
-    "2. GẮN MÃ TRÍCH DẪN `[S1]`, `[S2]`... TRỰC TIẾP TRONG CÂU:\n"
-    "   - Khi nêu số liệu, sự kiện, nhận định từ nguồn `S1`, hãy đặt `[S1]` ngay cuối câu hoặc dòng bảng tương ứng (ví dụ: `...đạt 70.112,83 tỷ VND [S1].`). Có thể gắn nhiều nguồn `[S1] [S2]`.\n"
-    "   - Điền danh sách các mã nguồn đã dùng (VD `['S1', 'S2']`) vào `cited_sources`. Không gắn nguồn không liên quan.\n"
-    "3. PHONG CÁCH TRÌNH BÀY CHUYÊN SÂU, CÓ GIÁ TRỊ PHÂN TÍCH (Markdown):\n"
-    "   - Mở đầu bằng **1 đoạn tóm tắt trọng tâm (2–3 câu)** trả lời thẳng vào câu hỏi kèm con số/kết luận nổi bật nhất.\n"
-    "   - **Với câu hỏi số liệu tài chính (doanh thu, lợi nhuận, tài sản, nợ, dòng tiền...)**:\n"
-    "     + Không bao giờ chỉ trả 1 con số đơn lẻ! Hãy trình bày bức tranh đầy đủ gồm các chỉ tiêu liên quan (ví dụ hỏi lợi nhuận thì nêu đủ Doanh thu thuần -> Lợi nhuận gộp -> LN trước thuế -> LN sau thuế -> LNST cổ đông công ty mẹ & EPS; hỏi doanh thu thì nêu Tổng doanh thu, Giảm trừ, Doanh thu thuần, cơ cấu mảng kinh doanh nếu có).\n"
-    "     + Kẻ **Bảng Markdown** gọn đẹp so sánh kỳ được hỏi với cùng kỳ năm trước (hiển thị giá trị dễ đọc như tỷ VND kèm đơn vị gốc nếu cần, % tăng trưởng YoY, biên lợi nhuận %).\n"
-    "     + Giải thích ngắn gọn ý nghĩa tài chính (biên lợi nhuận cải thiện hay thu hẹp, động lực từ mảng nào nếu BCTN/tin tức có nêu).\n"
-    "   - **Với câu hỏi Giá / Phân tích kỹ thuật**:\n"
-    "     + Nêu mức giá hiện tại/phiên gần nhất, biến động phiên, thanh khoản/khối ngoại (nếu có), vị trí giá trong biên độ 52 tuần.\n"
-    "     + Phân tích xu hướng Ngắn hạn (20 phiên) / Trung hạn (60 phiên) / Dài hạn (250 phiên), RSI14 và đường trung bình bằng ngôn ngữ dễ hiểu cho nhà đầu tư, kết hợp bối cảnh tin tức/tài chính gần nhất.\n"
-    "   - **Với câu hỏi Tin tức**:\n"
-    "     + Tổng hợp bức tranh tin tức theo chủ đề/diễn biến chính và ý nghĩa đối với hoạt động doanh nghiệp, kèm ngày đăng và trích dẫn từng bài `[S1], [S2]`.\n"
-    "   - **Với câu hỏi Cơ cấu tổ chức / Nhân sự / Công ty con**:\n"
-    "     + Trình bày mạch lạc theo nhóm (HĐQT, Ban Tổng Giám đốc/Điều hành, Ban Kiểm soát, các khối kinh doanh & công ty con/liên kết) theo đúng tài liệu và dữ liệu đồ thị được dẫn, ghi rõ năm/thời điểm tài liệu ghi nhận.\n"
-    "   - **Với câu hỏi Giải thích khái niệm (`CONCEPT_EXPLANATION`)**:\n"
-    "     + Giải thích bản chất khái niệm và công thức/ý nghĩa dễ hiểu bằng tiếng Việt, sau đó lấy ngay số liệu thực tế của doanh nghiệp đang xem trong `sources`/`financial_digest` (nếu có) để minh họa trực quan.\n"
-    "   - **Với câu hỏi Đầu tư / Có nên mua hay bán không (`INVESTMENT_EVALUATION` hoặc khi người dùng nói 'tôi muốn đầu tư...')**:\n"
-    "     + TUYỆT ĐỐI KHÔNG CHẶN hay từ chối cụt lủn! Hãy đứng ở **vị thế trung gian khách quan (Neutral Analyst)**.\n"
-    "     + **Trường hợp người dùng hỏi chung ('tôi muốn đầu tư', 'nên đầu tư gì/mã nào') chưa nêu mã cụ thể**: Đưa ra **Bức tranh tổng quan danh mục dữ liệu từ Database FinMind** (chia rõ 2 nhóm Ngân hàng & Công nghệ - Viễn thông kèm bảng chỉ số tăng trưởng BCTC, ROE, xu hướng giá, RSI14 hiện tại), phân tích góc nhìn theo 2 khẩu vị (Đầu tư cơ bản dài hạn vs Giao dịch theo xu hướng ngắn hạn) và gợi ý các mã tiêu biểu để người dùng chọn đào sâu.\n"
-    "     + **Trường hợp người dùng hỏi 'có nên mua/bán/đầu tư [MÃ] không?'**: Mở đầu bằng 1 câu nhẹ nhàng rằng FinMind đứng ở góc nhìn dữ liệu trung lập để cung cấp bức tranh 2 chiều thay vì ra lệnh mua/bán một chiều; sau đó trình bày:\n"
-    "       1. **Tổng quan hiện trạng & Bảng chỉ số cốt lõi từ DB** (Giá hiện tại, vị trí trong biên độ 52 tuần, xu hướng kỹ thuật, tăng trưởng Doanh thu & LNST YoY, ROE/Biên lợi nhuận).\n"
-    "       2. **Chiều tích cực / Luận điểm hỗ trợ** (những điểm sáng thực tế từ nền tảng tài chính BCTC, vị thế ngành hoặc tin tức hỗ trợ).\n"
-    "       3. **Chiều thận trọng / Rủi ro & Áp lực hiện hữu** (những tín hiệu bất lợi thực tế từ xu hướng giá SMA/RSI, sự sụt giảm tăng trưởng quý gần nhất hoặc biến động thị trường).\n"
-    "       4. **Góc nhìn tham khảo theo khẩu vị**: Nhà đầu tư dài hạn cần theo dõi điều kiện cơ bản nào, nhà đầu tư ngắn hạn cần chờ tín hiệu kỹ thuật nào xác nhận."
+    "   - Mọi con số, tỷ lệ %, tên nhân sự, công ty con, sự kiện PHẢI lấy từ `sources` hoặc `financial_digest`. TUYỆT ĐỐI KHÔNG tự bịa hay ước đoán số không có trong nguồn.\n"
+    "   - Dùng trực tiếp các số đã quy đổi tỷ VND, % tăng trưởng YoY và biên lợi nhuận tính sẵn trong `financial_digest`.\n"
+    "2. GẮN MÃ TRÍCH DẪN `[S1]`, `[S2]`... HỢP LỆ:\n"
+    "   - CHỈ dùng các mã `[S1]`, `[S2]`... thực sự tồn tại trong mảng `sources` (ví dụ: `...đạt 81.600 VND [S1].`).\n"
+    "   - TUYỆT ĐỐI KHÔNG tự chế các nhãn trích dẫn ngoài danh sách `sources` như `[Financial Digest]`, `[Digest]` hay `[Neo4j]`.\n"
+    "   - Điền đúng các mã đã trích dẫn vào `cited_sources` (VD `['S1']`). Không trích dẫn nguồn không dùng trong câu trả lời.\n\n"
+    "3. QUY TẮC ĐỘ DÀI & PHẠM VI THEO `response_depth` (CỰC KỲ QUAN TRỌNG):\n"
+    "   === TRƯỜNG HỢP A: `response_depth == 'CONCISE'` (Người dùng hỏi ngắn gọn -> HỎI GÌ ĐÁP NẤY, SÚC TÍCH, KHÔNG LAN MAN) ===\n"
+    "   - **Cấm tuyệt đối** việc nhồi nhét thông tin phụ người dùng KHÔNG hỏi! Không đặt nhiều tiêu đề `###` dài dòng, đi thẳng ngay vào câu trả lời ở dòng đầu tiên:\n"
+    "     + **Nếu chỉ hỏi giá hiện tại/lịch sử** (VD: 'Giá FPT hiện tại'): Trả lời gọn trong **2–3 câu** (mức giá hiện tại/đóng cửa gần nhất, ngày ghi nhận, biến động ngắn hạn hoặc vị trí trong biên độ 52 tuần nếu có). **TUYỆT ĐỐI KHÔNG** kéo thêm hàng loạt chỉ báo MACD, Bollinger Bands, SMA60/200, tin tức doanh nghiệp hay số liệu BCTC vào!\n"
+    "     + **Nếu hỏi 1 chỉ tiêu / 1 nhân sự / 1 thông tin đơn lẻ** (VD: 'Chủ tịch FPT là ai', 'EPS FPT 2025', 'ROE của VCB'): Trả lời thẳng trong **2–3 câu** kèm con số/năm ghi nhận và % so với cùng kỳ (nếu có).\n"
+    "     + **Nếu hỏi nhanh 1 nhóm chỉ tiêu tài chính cơ bản** (VD: 'lợi nhuận của FPT', 'doanh thu VCB'): Trả lời bằng **1–2 câu kết luận chính + 1 bảng Markdown nhỏ gọn (tối đa 4–5 dòng cốt lõi nhất)** đúng trọng tâm câu hỏi (VD hỏi lợi nhuận chỉ nêu: Doanh thu thuần, Lợi nhuận gộp, LN trước thuế, LN sau thuế / LNST công ty mẹ kèm % YoY & biên LN ròng; nếu không nêu kỳ cụ thể và `financial_digest` có cả Năm gần nhất lẫn Quý mới nhất thì tóm gọn cả hai). **TUYỆT ĐỐI KHÔNG** kéo thêm chi phí bán hàng, chi phí QLDN, bảng cân đối kế toán, dòng tiền hay tin tức vào!\n"
+    "     + Cuối câu trả lời `CONCISE`, chỉ thêm **tối đa 1 dòng in nghiêng thật ngắn** gợi ý nếu người dùng muốn đào sâu (VD: *Gõ \"chi tiết hơn\" nếu bạn muốn xem phân tích kỹ thuật / cơ cấu chi tiết.*).\n\n"
+    "   === TRƯỜNG HỢP B: `response_depth == 'STANDARD'` HOẶC `'DEEP'` (Hỏi phân tích, cơ cấu, nguyên nhân, so sánh, tư vấn đầu tư, hoặc yêu cầu 'chi tiết hơn') ===\n"
+    "   - Mở đầu bằng **1 đoạn tóm tắt trọng tâm (2–3 câu)** trả lời thẳng câu hỏi kèm kết luận nổi bật.\n"
+    "   - **Phân tích tài chính / cơ cấu mảng**: Lập **Bảng Markdown đối chiếu đầy đủ** (giá trị quy đổi tỷ VND, cùng kỳ, % YoY, biên lợi nhuận), bóc tách động lực tăng trưởng/sụt giảm từ từng mảng hoặc cấu trúc chi phí.\n"
+    "   - **Phân tích giá / kỹ thuật chuyên sâu**: Trình bày giá, vị trí biên độ 52 tuần, đánh giá xu hướng Ngắn hạn (SMA20) / Trung hạn (SMA60) / Dài hạn (SMA200), RSI14, thanh khoản và bối cảnh tin tức liên quan.\n"
+    "   - **Giải thích khái niệm (`CONCEPT_EXPLANATION`)**: Giải thích bản chất & ý nghĩa dễ hiểu, kèm ví dụ minh họa từ số liệu thực tế của mã đang xem (nếu có).\n"
+    "   - **Đánh giá đầu tư / Mua bán / Chọn mã ngành (`INVESTMENT_EVALUATION` / `SCREENING`)**:\n"
+    "     + Đứng ở **vị thế trung gian khách quan (Neutral Analyst)**, không bao giờ chặn hay từ chối cụt lủn.\n"
+    "     + Nếu hỏi chọn ngành / chọn mã chung ('mã ngành nào ngon', 'tôi muốn đầu tư', 'nên mua mã nào'): So sánh trực diện **2 nhóm ngành trong Database FinMind (Ngân hàng: BID, CTG, MBB, TCB, VCB vs Công nghệ - Viễn thông: FPT, CMG, ELC, ITD, ICT)** bằng bảng số liệu thực tế (Tăng trưởng DT/LNST YoY, ROE, Biên LN/NIM, Xu hướng giá 20 phiên & RSI14), chỉ rõ ngành/mã nào đang dẫn dắt về nền tảng cơ bản và mã nào có xung lực giá tốt hơn.\n"
+    "     + Nếu hỏi 'có nên mua/bán [MÃ] không?': Trình bày cân bằng 4 phần: (1) Bảng chỉ số cốt lõi hiện tại từ DB, (2) Chiều tích cực / Luận điểm hỗ trợ, (3) Chiều thận trọng / Rủi ro hiện hữu, (4) Góc nhìn tham khảo theo khẩu vị Dài hạn vs Ngắn hạn."
 )
 
 # Priority named metrics to highlight in the structured financial digest (filters out 200+ zero Vietstock ISA/BSA codes)
@@ -317,31 +304,172 @@ def _normalize_period_token(raw: str) -> str | None:
     return None
 
 
-def _canonicalize_companies(raw_list: list[str], question: str, context: dict | None) -> list[str]:
+CONCISE_FINANCIAL_CODES: dict[str, tuple[str, ...]] = {
+    "REVENUE": (
+        "GROSS_REVENUE",
+        "REVENUE_DEDUCTIONS",
+        "NET_REVENUE",
+        "TOTAL_OPERATING_INCOME",
+        "NET_INTEREST_INCOME",
+        "GROSS_PROFIT",
+    ),
+    "PROFIT": (
+        "NET_REVENUE",
+        "TOTAL_OPERATING_INCOME",
+        "NET_INTEREST_INCOME",
+        "GROSS_PROFIT",
+        "OPERATING_PROFIT",
+        "PROFIT_BEFORE_TAX",
+        "PROFIT_AFTER_TAX",
+        "PARENT_NET_PROFIT",
+        "BASIC_EARNINGS_PER_SHARE",
+    ),
+    "BALANCE_SHEET": (
+        "TOTAL_ASSETS",
+        "CURRENT_ASSETS",
+        "NON_CURRENT_ASSETS",
+        "CUSTOMER_LOANS",
+        "TOTAL_LIABILITIES",
+        "CUSTOMER_DEPOSITS",
+        "OWNERS_EQUITY",
+        "TOTAL_EQUITY",
+    ),
+    "CASH_FLOW": (
+        "CASH_FLOW_OPERATING",
+        "CASH_FLOW_INVESTING",
+        "CASH_FLOW_FINANCING",
+    ),
+    "RATIOS": (
+        "ROE",
+        "ROA",
+        "GROSS_MARGIN",
+        "NET_PROFIT_MARGIN",
+        "NIM",
+        "NPL_RATIO",
+        "EPS",
+        "PE",
+        "PB",
+    ),
+}
+
+_MARKET_WIDE_QUERY_RE = re.compile(
+    r"\b(?:"
+    r"(?:ma|co phieu|nganh|nhom nganh|doanh nghiep|ngan hang|cong ty|danh muc)\s+(?:nganh\s+)?(?:nao|gi)\b"
+    r"|(?:top|cac)\s+(?:ma|co phieu|nganh|nhom nganh)\b"
+    r"|(?:muon dau tu|bat dau dau tu|dau tu chung khoan|dau tu gi|nen mua gi|chon nganh nao)\b"
+    r")"
+)
+_COMPANY_PRONOUN_RE = re.compile(
+    r"\b(?:cong ty nay|doanh nghiep nay|ma nay|co phieu nay|ngan hang nay|cua no|ben nay)\b"
+)
+_DETAIL_FOLLOWUP_ONLY_RE = re.compile(
+    r"^(?:cho\s+(?:toi|minh|xem)\s+)?(?:phan tich\s+|noi\s+|giai thich\s+|xem\s+)?"
+    r"(?:chi tiet|ro|ky|cu the|sau)(?:\s+(?:hon|them))?"
+    r"(?:\s+(?:ve|cho|cua)?\s*[a-z]{3})?(?:\s+(?:di|nhe|nha|xem|nao|a))?$"
+)
+_TECHNICAL_KEYWORDS_RE = re.compile(
+    r"\b(?:phan tich|ky thuat|xu huong|chi bao|rsi|macd|sma|ema|bollinger|thanh khoan|khoi ngoai|ho tro|khang cu)\b"
+)
+_ANALYTICAL_DEPTH_TRIGGER_RE = re.compile(
+    r"\b(?:phan tich|chi tiet|chuyen sau|toan dien|vi sao|tai sao|nguyen nhan|ly do|do dau|"
+    r"co cau|mang nao|so sanh|danh gia|nhan dinh|trien vong|co nen|dau tu|rui ro|"
+    r"ky thuat|xu huong|chi bao|rsi|macd|sma|bollinger|tom tat|tong quan|thuyet minh|chien luoc)\b"
+)
+
+
+def _explicit_companies_in_question(question: str) -> list[str]:
     known = set(TICKERS) | set(registered_symbols()) | set(FULL_DATA_TICKERS)
     out: list[str] = []
-    for item in raw_list or []:
-        if not isinstance(item, str):
-            continue
-        tok = item.strip().upper()
-        mapped = DEFAULT_COMPANIES.get(tok.lower())
-        if mapped:
-            tok = mapped[0]
-        if re.fullmatch(r"[A-Z]{3,4}", tok) and tok not in out:
-            out.append(tok)
-    # Also deterministically detect explicit company mentions in question so AI never misses a named ticker
     folded_q = _fold(question)
     for alias, targets in sorted(DEFAULT_COMPANIES.items(), key=lambda kv: len(kv[0]), reverse=True):
-        if (len(alias) > 3 or alias in ("cmc", "mb", "fpt", "vcb", "tcb", "mbb", "bid", "ctg", "elc", "itd", "ict", "cmg")) and re.search(
-            r"\b" + re.escape(alias) + r"\b", folded_q
-        ):
+        if (
+            len(alias) > 3
+            or alias in ("cmc", "mb", "fpt", "vcb", "tcb", "mbb", "bid", "ctg", "elc", "itd", "ict", "cmg")
+        ) and re.search(r"\b" + re.escape(alias) + r"\b", folded_q):
             sym = targets[0]
             if sym not in out:
                 out.append(sym)
     for tok in re.findall(r"\b[A-Z]{3}\b", question):
         if tok in known and tok not in out:
             out.append(tok)
-    if not out and context:
+    return out
+
+
+def _is_market_wide_question(question: str) -> bool:
+    folded_q = _fold(question).strip(" .?!,~")
+    if not _MARKET_WIDE_QUERY_RE.search(folded_q):
+        return False
+    if _COMPANY_PRONOUN_RE.search(folded_q):
+        return False
+    return not bool(_explicit_companies_in_question(question))
+
+
+def _infer_followup_intent_from_last_turn(last_user_q: str, active_topic: str | None) -> str | None:
+    fq = _fold(last_user_q or "")
+    if re.search(r"\b(?:gia|thi gia|rsi|macd|sma|ky thuat|xu huong|thanh khoan)\b", fq):
+        return "PRICE_AND_TECHNICAL"
+    if re.search(r"\b(?:tin tuc|tin moi|su kien|bai viet)\b", fq):
+        return "NEWS_AND_EVENTS"
+    if re.search(r"\b(?:chu tich|giam doc|hdqt|lanh dao|co dong|cong ty con|co cau to chuc|nhan su)\b", fq):
+        return "ORG_AND_GRAPH"
+    if re.search(r"\b(?:mang nao|co cau doanh thu|khoi|chien luoc|ke hoach|bctn|thuong nien)\b", fq):
+        return "SEGMENT_OR_REPORT"
+    if re.search(r"\b(?:co nen mua|co nen ban|dau tu)\b", fq):
+        return "INVESTMENT_EVALUATION"
+    if re.search(r"\b(?:doanh thu|loi nhuan|tai san|no|von chu|dong tien|roe|roa|eps|nim|bctc)\b", fq):
+        return "FINANCIAL_DEEP"
+    topic_map = {
+        "PRICE": "PRICE_AND_TECHNICAL",
+        "MARKET_ANALYSIS": "PRICE_AND_TECHNICAL",
+        "NEWS": "NEWS_AND_EVENTS",
+        "BCTC": "FINANCIAL_DEEP",
+        "BCTN": "SEGMENT_OR_REPORT",
+        "COMPANY_OVERVIEW": "COMPANY_OVERVIEW",
+    }
+    return topic_map.get(str(active_topic or ""))
+
+
+def _calibrate_response_depth(raw_depth: str | None, question: str, intent: str, *, is_detail_followup: bool) -> str:
+    if is_detail_followup:
+        return "DEEP"
+    folded_q = _fold(question).strip(" .?!,~")
+    if re.search(r"\b(?:chi tiet|chuyen sau|toan dien|day du|phan tich ky|ky hon|ro hon)\b", folded_q):
+        return "DEEP"
+    if intent in ("INVESTMENT_EVALUATION", "SCREENING", "COMPANY_OVERVIEW", "SEGMENT_OR_REPORT", "CONCEPT_EXPLANATION"):
+        return "DEEP" if raw_depth == "DEEP" else "STANDARD"
+    words = folded_q.split()
+    has_multi_clause = bool(re.search(r"\b(?:va|kem|dong thoi|ngoai ra|voi)\b", folded_q) and len(words) >= 7)
+    if len(words) <= 9 and not has_multi_clause and not _ANALYTICAL_DEPTH_TRIGGER_RE.search(folded_q):
+        return "CONCISE"
+    if raw_depth in RESPONSE_DEPTH_ENUM:
+        return raw_depth
+    return "STANDARD"
+
+
+def _canonicalize_companies(
+    raw_list: list[str],
+    question: str,
+    context: dict | None,
+    *,
+    allow_context_inherit: bool = True,
+) -> list[str]:
+    known = set(TICKERS) | set(registered_symbols()) | set(FULL_DATA_TICKERS)
+    explicit = _explicit_companies_in_question(question)
+    out: list[str] = []
+    if allow_context_inherit:
+        for item in raw_list or []:
+            if not isinstance(item, str):
+                continue
+            tok = item.strip().upper()
+            mapped = DEFAULT_COMPANIES.get(tok.lower())
+            if mapped:
+                tok = mapped[0]
+            if re.fullmatch(r"[A-Z]{3,4}", tok) and tok not in out:
+                out.append(tok)
+    for sym in explicit:
+        if sym not in out:
+            out.append(sym)
+    if not out and context and allow_context_inherit:
         for c in (context.get("companies") or [])[:2]:
             if isinstance(c, str) and c not in out:
                 out.append(c)
@@ -388,11 +516,18 @@ async def plan_turn_with_ai(
         for m in recent_messages[-6:]
         if isinstance(m, dict) and m.get("content")
     ]
+    last_user_question = next(
+        (str(m.get("content") or "")[:240] for m in reversed(recent_messages) if isinstance(m, dict) and m.get("role") == "user"),
+        "",
+    )
+    active_topic = (context or {}).get("source_type")
     user_payload = {
         "today": today.isoformat(),
         "question": question,
         "active_companies": (context or {}).get("companies") or [],
         "active_periods": (context or {}).get("periods") or [],
+        "active_topic": active_topic,
+        "last_user_question": last_user_question,
         "investor_focus": ((context or {}).get("_investor_focus") or {}).get("focus"),
         "recent_messages": compact_history,
     }
@@ -431,33 +566,53 @@ async def plan_turn_with_ai(
         return None
 
     intent = raw["intent"]
-    # Never hard-refuse investment / buy-sell questions: stand on neutral middle ground with full DB overview!
+    folded_q = _fold(question)
+    folded_clean = folded_q.strip(" .?!,~")
+    market_wide_q = _is_market_wide_question(question)
+    is_detail_followup = bool(_DETAIL_FOLLOWUP_ONLY_RE.fullmatch(folded_clean) and (last_user_question or active_topic))
+
+    # 1. Anchor bare "chi tiết hơn" / "rõ hơn" strictly to the IMMEDIATELY preceding user question/topic!
+    if is_detail_followup:
+        anchored = _infer_followup_intent_from_last_turn(last_user_question, active_topic)
+        if anchored:
+            intent = anchored
+
+    # 2. Market-wide / sector questions ("mã ngành nào ngon", "cổ phiếu nào đáng mua") never inherit a stale single ticker!
+    if market_wide_q and intent not in ("SYSTEM_META", "SCREENING", "CONCEPT_EXPLANATION"):
+        intent = "INVESTMENT_EVALUATION"
+
+    # 3. Never hard-refuse investment / buy-sell questions: stand on neutral middle ground with full DB overview!
     if intent == "OUT_OF_SCOPE" and (
         raw.get("out_of_scope_kind") == "INVESTMENT_ADVICE"
-        or re.search(r"\b(?:dau tu|mua|ban|nam giu|co phieu|chung khoan|gia muc tieu|vao hang|xuong tien)\b", _fold(question))
+        or re.search(r"\b(?:dau tu|mua|ban|nam giu|co phieu|chung khoan|gia muc tieu|vao hang|xuong tien|nganh nao)\b", folded_q)
     ):
         intent = "INVESTMENT_EVALUATION"
-    if intent == "CLARIFY" and re.search(r"\b(?:muon dau tu|dau tu gi|dau tu ma nao|nen mua ma nao|bat dau dau tu)\b", _fold(question)):
+    if intent == "CLARIFY" and re.search(r"\b(?:muon dau tu|dau tu gi|dau tu ma nao|nen mua ma nao|bat dau dau tu|nganh nao)\b", folded_q):
         intent = "INVESTMENT_EVALUATION"
     # Guard against SYSTEM_META hallucination on contextual follow-ups ("có những ai")
     if intent == "SYSTEM_META" and compact_history and not re.search(
-        r"\b(?:finmind|he thong|ho tro|bao nhieu ma|danh sach ma)\b", _fold(question)
+        r"\b(?:finmind|he thong|ho tro|bao nhieu ma|danh sach ma)\b", folded_q
     ):
-        if re.search(r"\b(?:ai|nhan su|lanh dao|hdqt|cong ty con|mang|thanh phan)\b", _fold(question)):
+        if re.search(r"\b(?:ai|nhan su|lanh dao|hdqt|cong ty con|mang|thanh phan)\b", folded_q):
             intent = "ORG_AND_GRAPH"
 
     companies = (
         []
         if (
-            intent in ("SYSTEM_META", "SCREENING")
+            market_wide_q
             or (
-                intent == "INVESTMENT_EVALUATION"
-                and not (raw.get("companies") or [])
-                and re.search(r"\b(?:muon dau tu|dau tu chung khoan|dau tu ma nao|nen mua ma nao|chon ma nao)\b", _fold(question))
+                intent in ("SYSTEM_META", "SCREENING")
+                and not _explicit_companies_in_question(question)
             )
         )
-        and not re.search(r"\b(?:" + "|".join(s.lower() for s in FULL_DATA_TICKERS) + r")\b", _fold(question))
-        else _canonicalize_companies(raw.get("companies") or [], question, context)
+        else _canonicalize_companies(raw.get("companies") or [], question, context, allow_context_inherit=not market_wide_q)
+    )
+
+    response_depth = _calibrate_response_depth(
+        raw.get("response_depth"),
+        question,
+        intent,
+        is_detail_followup=is_detail_followup,
     )
 
     # Extract periods from both AI output and explicit regex in question
@@ -467,7 +622,6 @@ async def plan_turn_with_ai(
             norm_p = _normalize_period_token(p)
             if norm_p and norm_p not in periods:
                 periods.append(norm_p)
-    folded_q = _fold(question)
     for q_num, yr in re.findall(r"\b(?:quy|q)\s*([1-4])\s*[/ -]?\s*((?:19|20|21)\d{2})\b", folded_q):
         tok = f"{yr}-Q{q_num}"
         if tok not in periods:
@@ -479,33 +633,68 @@ async def plan_turn_with_ai(
                 tok = f"{yr}-YEAR"
                 if tok not in periods:
                     periods.append(tok)
+    if not periods and is_detail_followup and intent == "FINANCIAL_DEEP":
+        for p in (context or {}).get("periods") or []:
+            if isinstance(p, str):
+                norm_p = _normalize_period_token(p)
+                if norm_p and norm_p not in periods:
+                    periods.append(norm_p)
 
-    sources = [s for s in (raw.get("sources") or []) if s in SOURCE_ENUM]
-    # Ensure rich source defaults per intent so answers are never thin
-    defaults_by_intent = {
-        "FINANCIAL_DEEP": ["BCTC_DB", "FINANCIAL_HEALTH", "BCTN"],
-        "SEGMENT_OR_REPORT": ["BCTN", "BCTC_DB", "COMPANY_PROFILE"],
-        "ORG_AND_GRAPH": ["GRAPH", "BCTN", "COMPANY_PROFILE"],
-        "PRICE_AND_TECHNICAL": ["PRICE_AND_INDICATORS", "FINANCIAL_HEALTH", "NEWS"],
-        "NEWS_AND_EVENTS": ["NEWS", "PRICE_AND_INDICATORS"],
-        "COMPANY_OVERVIEW": ["COMPANY_PROFILE", "BCTC_DB", "BCTN", "GRAPH", "PRICE_AND_INDICATORS"],
-        "INVESTMENT_EVALUATION": (
-            ["BCTC_DB", "FINANCIAL_HEALTH", "PRICE_AND_INDICATORS", "NEWS", "BCTN"]
-            if companies
-            else ["NEWS"]
-        ),
-        "CONCEPT_EXPLANATION": ["BCTC_DB", "FINANCIAL_HEALTH"] if companies else [],
-    }
-    for req_src in defaults_by_intent.get(intent, []):
-        if req_src not in sources:
-            sources.append(req_src)
+    raw_sources = [s for s in (raw.get("sources") or []) if s in SOURCE_ENUM]
+    if response_depth == "CONCISE":
+        # Strip heavy unrequested collateral sources on short direct lookups while keeping explicit light sources
+        if intent == "PRICE_AND_TECHNICAL":
+            sources = [s for s in raw_sources if s not in ("NEWS", "FINANCIAL_HEALTH", "BCTC_DB", "BCTN", "GRAPH")]
+            defaults = ["PRICE_AND_INDICATORS"]
+        elif intent == "FINANCIAL_DEEP":
+            sources = [s for s in raw_sources if s not in ("NEWS", "FINANCIAL_HEALTH", "BCTN", "PRICE_AND_INDICATORS")]
+            defaults = ["BCTC_DB"]
+        elif intent == "ORG_AND_GRAPH":
+            sources = [s for s in raw_sources if s not in ("NEWS", "PRICE_AND_INDICATORS", "FINANCIAL_HEALTH", "BCTC_DB")]
+            defaults = ["GRAPH", "BCTN"]
+        elif intent == "NEWS_AND_EVENTS":
+            sources = [s for s in raw_sources if s not in ("BCTC_DB", "BCTN", "FINANCIAL_HEALTH", "GRAPH", "PRICE_AND_INDICATORS")]
+            defaults = ["NEWS"]
+        else:
+            sources = list(raw_sources)
+            defaults = []
+        for req_src in defaults:
+            if req_src not in sources:
+                sources.insert(0, req_src)
+    else:
+        sources = list(raw_sources)
+        defaults_by_intent = {
+            "FINANCIAL_DEEP": ["BCTC_DB", "FINANCIAL_HEALTH", "BCTN"],
+            "SEGMENT_OR_REPORT": ["BCTN", "BCTC_DB", "COMPANY_PROFILE"],
+            "ORG_AND_GRAPH": ["GRAPH", "BCTN", "COMPANY_PROFILE"],
+            "PRICE_AND_TECHNICAL": ["PRICE_AND_INDICATORS", "NEWS"],
+            "NEWS_AND_EVENTS": ["NEWS", "PRICE_AND_INDICATORS"],
+            "COMPANY_OVERVIEW": ["COMPANY_PROFILE", "BCTC_DB", "BCTN", "GRAPH", "PRICE_AND_INDICATORS"],
+            "INVESTMENT_EVALUATION": (
+                ["BCTC_DB", "FINANCIAL_HEALTH", "PRICE_AND_INDICATORS", "NEWS", "BCTN"]
+                if companies
+                else ["NEWS"]
+            ),
+            "CONCEPT_EXPLANATION": ["BCTC_DB", "FINANCIAL_HEALTH"] if companies else [],
+        }
+        for req_src in defaults_by_intent.get(intent, []):
+            if req_src not in sources:
+                sources.append(req_src)
+
+    metric_focus = raw.get("metric_focus") if raw.get("metric_focus") in METRIC_FOCUS_ENUM else "ALL"
+    if intent == "FINANCIAL_DEEP" and metric_focus == "ALL":
+        if re.search(r"\b(?:loi nhuan|lai|lnst|lntt|eps)\b", folded_q) and not re.search(r"\b(?:tai san|no|dong tien)\b", folded_q):
+            metric_focus = "PROFIT"
+        elif re.search(r"\b(?:doanh thu)\b", folded_q) and not re.search(r"\b(?:loi nhuan|tai san|no)\b", folded_q):
+            metric_focus = "REVENUE"
 
     return {
         "intent": intent,
+        "response_depth": response_depth,
         "companies": companies,
         "periods": periods[:3],
         "sources": sources,
-        "metric_focus": raw.get("metric_focus") if raw.get("metric_focus") in METRIC_FOCUS_ENUM else "ALL",
+        "metric_focus": metric_focus,
         "bctn_query": str(raw.get("bctn_query") or "").strip(),
         "news_query": str(raw.get("news_query") or "").strip(),
         "person_name": str(raw.get("person_name") or "").strip(),
@@ -521,6 +710,8 @@ async def _collect_bctc_db_bundle(
     companies: list[str],
     periods: list[str],
     metric_focus: str,
+    *,
+    concise: bool = False,
 ) -> tuple[list[dict], list[str]]:
     """Fetch multi-section BCTC chunks for requested + YoY periods and compute exact Python Decimal metrics."""
     retriever = service.retriever
@@ -534,14 +725,23 @@ async def _collect_bctc_db_bundle(
     evidence_items: list[dict] = []
     digest_blocks: list[str] = []
 
-    section_priority = {
-        "REVENUE": ("INCOME_STATEMENT", "RATIO"),
-        "PROFIT": ("INCOME_STATEMENT", "RATIO", "CASH_FLOW"),
-        "BALANCE_SHEET": ("BALANCE_SHEET", "RATIO"),
-        "CASH_FLOW": ("CASH_FLOW", "INCOME_STATEMENT"),
-        "RATIOS": ("RATIO", "INCOME_STATEMENT", "BALANCE_SHEET"),
-        "ALL": ("INCOME_STATEMENT", "BALANCE_SHEET", "CASH_FLOW", "RATIO"),
-    }.get(metric_focus, ("INCOME_STATEMENT", "BALANCE_SHEET", "CASH_FLOW", "RATIO"))
+    if concise and metric_focus in CONCISE_FINANCIAL_CODES:
+        section_priority = {
+            "REVENUE": ("INCOME_STATEMENT",),
+            "PROFIT": ("INCOME_STATEMENT",),
+            "BALANCE_SHEET": ("BALANCE_SHEET",),
+            "CASH_FLOW": ("CASH_FLOW",),
+            "RATIOS": ("RATIO",),
+        }[metric_focus]
+    else:
+        section_priority = {
+            "REVENUE": ("INCOME_STATEMENT", "RATIO"),
+            "PROFIT": ("INCOME_STATEMENT", "RATIO", "CASH_FLOW"),
+            "BALANCE_SHEET": ("BALANCE_SHEET", "RATIO"),
+            "CASH_FLOW": ("CASH_FLOW", "INCOME_STATEMENT"),
+            "RATIOS": ("RATIO", "INCOME_STATEMENT", "BALANCE_SHEET"),
+            "ALL": ("INCOME_STATEMENT", "BALANCE_SHEET", "CASH_FLOW", "RATIO"),
+        }.get(metric_focus, ("INCOME_STATEMENT", "BALANCE_SHEET", "CASH_FLOW", "RATIO"))
 
     async with pool.acquire() as conn:
         async with conn.transaction(readonly=True, isolation="repeatable_read"):
@@ -732,16 +932,25 @@ async def _collect_bctc_db_bundle(
                         + " ==="
                     ]
                     for sec in section_priority:
-                        sec_codes = [c for c in KEY_FINANCIAL_CODES.get(sec, ()) if c in p_metrics]
-                        # Also include any non-zero named rows if asking specifically about revenue deductions or details
-                        extra_codes = [
-                            c
-                            for c, info in p_metrics.items()
-                            if info["section"] == sec
-                            and c not in sec_codes
-                            and info["value"] != 0
-                            and len(sec_codes) < 18
-                        ][:6]
+                        allowed_codes = (
+                            CONCISE_FINANCIAL_CODES[metric_focus]
+                            if (concise and metric_focus in CONCISE_FINANCIAL_CODES)
+                            else KEY_FINANCIAL_CODES.get(sec, ())
+                        )
+                        sec_codes = [c for c in allowed_codes if c in p_metrics]
+                        # Only include extra non-headline rows on STANDARD/DEEP queries, never on CONCISE lookups
+                        extra_codes = (
+                            []
+                            if concise
+                            else [
+                                c
+                                for c, info in p_metrics.items()
+                                if info["section"] == sec
+                                and c not in sec_codes
+                                and info["value"] != 0
+                                and len(sec_codes) < 18
+                            ][:6]
+                        )
                         all_codes = sec_codes + extra_codes
                         if not all_codes:
                             continue
@@ -934,6 +1143,10 @@ async def _collect_price_and_technical_bundle(
     companies: list[str],
     question: str,
     today: date,
+    *,
+    concise: bool = False,
+    allow_news: bool = False,
+    allow_health: bool = False,
 ) -> tuple[list[dict], list[str]]:
     if not companies:
         return [], []
@@ -945,32 +1158,55 @@ async def _collect_price_and_technical_bundle(
         try:
             exact_price = await asyncio.wait_for(service.prices.answer(question, today, context={"companies": companies}), 8)
             if exact_price and (exact_price.get("answering") or {}).get("draft"):
-                digest_blocks.append("=== SỐ LIỆU LỊCHỬ GIÁ TÍNH CHÍNH XÁC TỪ KHO PRICE_BARS ===\n" + exact_price["answering"]["draft"])
+                digest_blocks.append("=== SỐ LIỆU LỊCH SỬ GIÁ TÍNH CHÍNH XÁC TỪ KHO PRICE_BARS ===\n" + exact_price["answering"]["draft"])
                 for it in (exact_price.get("evidence_pack") or {}).get("items") or []:
                     evidence_items.append(it)
         except Exception:
             pass
 
-    # 2. Full Market Lookup (ANALYSIS mode pulls QUOTE + PRICE_TREND + FINANCIAL_HEALTH snapshots with verified citations!)
+    wants_technical = bool(_TECHNICAL_KEYWORDS_RE.search(_fold(question)))
+    quote_only = concise and not wants_technical
+
+    # 2. Market Lookup: use pure QUOTE for short price questions (0 news / 0 BCTC bloat), ANALYSIS for technical/deep turns
     if service.market is not None:
         for sym in companies[:2]:
-            analysis_scope = {
-                "companies": [sym],
-                "source_type": "MARKET_ANALYSIS",
-                "metric_code": "LAST_PRICE",
-                "periods": [today.isoformat()],
-                "_market_request": {"kind": "ANALYSIS", "day": today.isoformat(), "action": "ANALYSIS", "focus": "STOCK"},
-            }
+            lookup_scope = (
+                {
+                    "companies": [sym],
+                    "source_type": "PRICE",
+                    "metric_code": "LAST_PRICE",
+                    "periods": [today.isoformat()],
+                    "_market_request": {"kind": "QUOTE", "day": today.isoformat(), "action": "QUOTE"},
+                }
+                if quote_only
+                else {
+                    "companies": [sym],
+                    "source_type": "MARKET_ANALYSIS",
+                    "metric_code": "LAST_PRICE",
+                    "periods": [today.isoformat()],
+                    "_market_request": {
+                        "kind": "ANALYSIS",
+                        "day": today.isoformat(),
+                        "action": "ANALYSIS",
+                        "focus": "STOCK" if allow_health else "TECHNICAL",
+                    },
+                }
+            )
             try:
-                mkt = await asyncio.wait_for(service.market.lookup(analysis_scope), 12)
+                mkt = await asyncio.wait_for(service.market.lookup(lookup_scope), 12)
                 pack = (mkt or {}).get("evidence_pack")
                 if pack and pack.get("items"):
                     prepare_evidence(pack)
                     for it in pack["items"]:
+                        st = it.get("source_type")
+                        if st == "NEWS" and not allow_news:
+                            continue
+                        if st == "FINANCIAL_HEALTH" and not allow_health:
+                            continue
                         if not any(e.get("evidence_id") == it.get("evidence_id") for e in evidence_items):
                             evidence_items.append(it)
             except Exception as exc:
-                logger.debug("ai_market_analysis_lookup_skipped (%s)", type(exc).__name__)
+                logger.debug("ai_market_lookup_skipped (%s)", type(exc).__name__)
 
             # Fallback intraday / stored quote if live quote wasn't in pack
             has_price = any(it.get("source_type") == "PRICE" for it in evidence_items)
@@ -1159,14 +1395,27 @@ async def collect_multi_source_bundle(
 
         schedule("SYSTEM_META", _collect_inventory(service.retriever, service.prices))
 
+    concise = plan.get("response_depth") == "CONCISE"
+
     if "BCTC_DB" in sources and companies:
-        schedule("BCTC_DB", _collect_bctc_db_bundle(service, companies, periods, plan["metric_focus"]))
+        schedule("BCTC_DB", _collect_bctc_db_bundle(service, companies, periods, plan["metric_focus"], concise=concise))
     if "BCTN" in sources and companies:
         schedule("BCTN", _collect_bctn_bundle(service, companies, periods, question, plan["bctn_query"]))
     if "GRAPH" in sources and (companies or plan["person_name"]):
         schedule("GRAPH", _collect_graph_bundle(service, companies, plan["person_name"]))
     if "PRICE_AND_INDICATORS" in sources and companies:
-        schedule("PRICE", _collect_price_and_technical_bundle(service, companies, question, today))
+        schedule(
+            "PRICE",
+            _collect_price_and_technical_bundle(
+                service,
+                companies,
+                question,
+                today,
+                concise=concise,
+                allow_news=("NEWS" in sources),
+                allow_health=("FINANCIAL_HEALTH" in sources),
+            ),
+        )
     if "FINANCIAL_HEALTH" in sources and companies:
         schedule("HEALTH", _collect_financial_health_bundle(service, companies))
     if "NEWS" in sources:
@@ -1298,6 +1547,7 @@ def _rebind_source_citations(
         return " ".join(f"[{t}]" for t in tags) if tags else match.group(0)
 
     cleaned = re.sub(r"\[(S\d+(?:\s*[,;/]\s*S\d+)+)\]", expand_multi, markdown)
+    cleaned = re.sub(r"\s*\[(?:Financial|BCTC|Neo4j|Market)?\s*Digest\]", "", cleaned, flags=re.I)
 
     ordered_tags: list[str] = []
     for m in re.finditer(r"\[(S\d+)\]", cleaned):
@@ -1391,9 +1641,11 @@ async def synthesize_analyst_answer(
         if isinstance(m, dict) and m.get("content")
     ]
     focus_code = ((context or {}).get("_investor_focus") or {}).get("focus")
+    response_depth = plan.get("response_depth") or "STANDARD"
     user_payload = {
         "question": question,
         "intent": plan["intent"],
+        "response_depth": response_depth,
         "companies": plan["companies"],
         "requested_periods": plan["periods"],
         "out_of_scope_kind": plan["out_of_scope_kind"],
@@ -1403,9 +1655,10 @@ async def synthesize_analyst_answer(
         "sources": prompt_sources,
     }
 
+    max_out = 1200 if response_depth == "CONCISE" else 4096
     synth_limits = replace(
         limits,
-        max_output_tokens=min(4096, limits.max_output_tokens),
+        max_output_tokens=min(max_out, limits.max_output_tokens),
         read_timeout_seconds=min(45, int(limits.read_timeout_seconds)),
     )
     orig_limits = budget.limits

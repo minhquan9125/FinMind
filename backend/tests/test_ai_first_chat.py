@@ -543,4 +543,150 @@ def test_prompt_token_optimization_compacts_bctc_and_caps_sources_while_preservi
     assert len(selected) == MAX_PROMPT_SOURCES
 
 
+def test_short_question_concise_depth_strips_unrequested_sources_and_anchors_chi_tiet_hon_followup():
+    limits = Limits.load()
+    retriever = StubRetriever()
+
+    class RecordingMarket(StubMarket):
+        def __init__(self):
+            self.seen_scopes: list[dict] = []
+
+        async def lookup(self, scope, previous_pack=None):
+            self.seen_scopes.append(dict(scope))
+            return await super().lookup(scope, previous_pack=previous_pack)
+
+    market = RecordingMarket()
+    provider = MockAIProvider(
+        limits,
+        [
+            # Turn 1: "Giá FPT hiện tại" -> even if LLM tried to over-request NEWS & FINANCIAL_HEALTH with STANDARD depth,
+            # deterministic calibration forces CONCISE + pure PRICE quote lookup!
+            {
+                "intent": "PRICE_AND_TECHNICAL",
+                "response_depth": "STANDARD",
+                "companies": ["FPT"],
+                "periods": [],
+                "sources": ["PRICE_AND_INDICATORS", "NEWS", "FINANCIAL_HEALTH"],
+                "metric_focus": "ALL",
+                "bctn_query": "",
+                "news_query": "",
+                "person_name": "",
+                "out_of_scope_kind": "NONE",
+                "clarify_question": "",
+            },
+            {
+                "answer_markdown": (
+                    "**FPT** hiện giao dịch ở mức **47.400 VND** (ngày 09/12/2026) [S1] [Financial Digest].\n"
+                    "*Gõ \"chi tiết hơn\" nếu bạn muốn xem phân tích kỹ thuật.*"
+                ),
+                "cited_sources": ["S1"],
+            },
+            # Turn 2: "chi tiết hơn" -> even if LLM drifted back to FINANCIAL_DEEP, anchor keeps PRICE_AND_TECHNICAL + DEEP!
+            {
+                "intent": "FINANCIAL_DEEP",
+                "response_depth": "STANDARD",
+                "companies": ["FPT"],
+                "periods": [],
+                "sources": ["BCTC_DB"],
+                "metric_focus": "PROFIT",
+                "bctn_query": "",
+                "news_query": "",
+                "person_name": "",
+                "out_of_scope_kind": "NONE",
+                "clarify_question": "",
+            },
+            {
+                "answer_markdown": (
+                    "### Phân tích chi tiết giá & xu hướng FPT\n"
+                    "Giá hiện tại **47.400 VND** [S1], kết hợp diễn biến xu hướng ngắn - trung - dài hạn."
+                ),
+                "cited_sources": ["S1"],
+            },
+            # Turn 3: "mã ngành nào ngon" while active_companies=['FPT'] -> MUST NOT inherit FPT!
+            {
+                "intent": "FINANCIAL_DEEP",
+                "response_depth": "STANDARD",
+                "companies": ["FPT"],
+                "periods": [],
+                "sources": ["BCTC_DB"],
+                "metric_focus": "ALL",
+                "bctn_query": "",
+                "news_query": "",
+                "person_name": "",
+                "out_of_scope_kind": "NONE",
+                "clarify_question": "",
+            },
+            {
+                "answer_markdown": (
+                    "### So sánh 2 nhóm ngành trong Database FinMind\n"
+                    "- **Nhóm Ngân hàng (VCB, BID, CTG, TCB, MBB)** và **Nhóm Công nghệ (FPT, CMG, ELC, ITD, ICT)**."
+                ),
+                "cited_sources": [],
+            },
+        ],
+    )
+    service = LiveResearchService(
+        retriever,
+        provider=provider,
+        limits=limits,
+        market=market,
+        ai_first=True,
+    )
+    owner = str(uuid.uuid4())
+    doc = new_document(owner, str(uuid.uuid4()))
+    doc["metadata"]["execution_mode"] = "LIVE"
+    # Pre-seed an older BCTC turn in history to test that "chi tiết hơn" after price does NOT drift back to BCTC
+    doc["messages"].append({"role": "user", "content": "lợi nhuận của fpt"})
+    doc["messages"].append({"role": "assistant", "content": "Lợi nhuận sau thuế FPT đạt 11.232 tỷ VND."})
+    doc["metadata"]["live_context"] = {"companies": ["FPT"], "source_type": "BCTC"}
+
+    # Turn 1: Short price question
+    doc = asyncio.run(append_turn(doc, "Giá FPT hiện tại", service))
+    t1_reply = doc["messages"][-1]["content"]
+    t1_synth_req = json.loads(provider.calls[1]["contents"][0]["parts"][0]["text"])
+    assert t1_synth_req["response_depth"] == "CONCISE"
+    assert market.seen_scopes[0]["source_type"] == "PRICE"
+    assert "[Financial Digest]" not in t1_reply
+    assert "[1]" in t1_reply
+
+    # Turn 2: "chi tiết hơn" stays on PRICE_AND_TECHNICAL with DEEP depth!
+    doc = asyncio.run(append_turn(doc, "chi tiết hơn", service))
+    t2_res = doc["messages"][-1]["result"]
+    t2_synth_req = json.loads(provider.calls[3]["contents"][0]["parts"][0]["text"])
+    assert t2_res["intent"]["label"] == "PRICE_AND_TECHNICAL"
+    assert t2_synth_req["response_depth"] == "DEEP"
+    assert market.seen_scopes[1]["source_type"] == "MARKET_ANALYSIS"
+
+    # Turn 3: "mã ngành nào ngon" drops stale ['FPT'] and routes to market-wide INVESTMENT_EVALUATION!
+    doc = asyncio.run(append_turn(doc, "mã ngành nào ngon", service))
+    t3_res = doc["messages"][-1]["result"]
+    t3_synth_req = json.loads(provider.calls[5]["contents"][0]["parts"][0]["text"])
+    assert t3_res["intent"]["label"] == "INVESTMENT_EVALUATION"
+    assert t3_synth_req["companies"] == []
+
+
+def test_zero_token_fast_path_for_english_how_are_you_gibberish_and_trivial_math():
+    limits = Limits.load()
+    retriever = StubRetriever()
+    provider = MockAIProvider(limits, [])
+    service = LiveResearchService(
+        retriever,
+        provider=provider,
+        limits=limits,
+        market=StubMarket(),
+        ai_first=True,
+    )
+    r_how = asyncio.run(service.answer("how are you to day", "sess-st", today=date(2026, 12, 9)))
+    assert r_how["status"] == "GREETING"
+
+    r_gib = asyncio.run(service.answer("suighsfhdfg", "sess-st", today=date(2026, 12, 9)))
+    assert r_gib["reason_code"] == "UNRECOGNIZED_QUESTION"
+
+    r_math = asyncio.run(service.answer("1+1 =", "sess-st", today=date(2026, 12, 9)))
+    assert r_math["status"] == "UNSUPPORTED"
+    # Zero LLM tokens spent on all three!
+    assert len(provider.calls) == 0
+
+
+
 

@@ -1802,7 +1802,43 @@ class LiveResearchService:
                     and re.search(r'https?://(?:www\.)?(?:fireant\.vn/bai-viet/|cafef\.vn/[^\s<>"\']+\.chn)', question)
                 )
                 is_greeting = bool(_GREETING.fullmatch(norm_check))
-                if not is_reset and not is_source_ref and not is_direct_url and not is_greeting:
+                if is_reset or is_source_ref or is_direct_url or is_greeting:
+                    pass
+                elif re.fullmatch(r'\d+\s*[+\-*/]\s*\d+\s*=?', norm_check):
+                    return dict(
+                        request_id=str(uuid.uuid4()),
+                        query_id=None,
+                        execution_mode='LIVE',
+                        b1_decision='UNSUPPORTED',
+                        status='UNSUPPORTED',
+                        reason_code='INTENT_OUT_OF_SCOPE',
+                        message='FinMind là trợ lý phân tích dữ liệu tài chính & chứng khoán Việt Nam (ví dụ: giá, BCTC, ban lãnh đạo, tin tức của FPT, VCB, MBB...), không hỗ trợ giải toán thông thường.',
+                        scope=copy.deepcopy(context or {}),
+                        evidence_pack=None,
+                        errors=[],
+                    )
+                else:
+                    from .context_policy import unrecognized_input
+                    norm_tokens = re.findall(r'\w+', norm_check)
+                    if (
+                        len(norm_tokens) <= 2
+                        and not any(ch.isdigit() for ch in norm_check)
+                        and unrecognized_input(question, context)
+                    ):
+                        return dict(
+                            request_id=str(uuid.uuid4()),
+                            query_id=None,
+                            execution_mode='LIVE',
+                            b1_decision='ASK_CLARIFICATION',
+                            status='ASK_CLARIFICATION',
+                            reason_code='UNRECOGNIZED_QUESTION',
+                            message='Chưa hiểu nội dung bạn vừa gửi. Bạn nhập lại mã cổ phiếu hoặc câu hỏi tài chính giúp mình nhé (ví dụ: "Giá FPT hiện tại", "Lợi nhuận VCB 2025").',
+                            scope=copy.deepcopy(context or {}),
+                            evidence_pack=None,
+                            errors=[],
+                            clarification_options=[],
+                            presentation={'sources': 'HIDDEN'},
+                        )
                     from .ai_orchestrator import answer_with_ai_orchestrator
                     ai_res = await answer_with_ai_orchestrator(
                         self,
