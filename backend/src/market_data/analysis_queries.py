@@ -87,23 +87,18 @@ async def get_price_trend(pool, symbol, as_of=None, *, supplement: bool = False)
     price_list = [dict(row) for row in prices]
     index_list = [dict(row) for row in index]
     if supplement:
-        from .entrade_daily import fetch_index_daily_bars, supplement_db_price_rows
+        from .entrade_daily import (compute_wilder_rsi14, supplement_db_benchmark_rows,
+                                    supplement_db_price_rows)
         supplemented = await asyncio.to_thread(supplement_db_price_rows, symbol, price_list, as_of=as_of, max_rows=MAX_SESSIONS)
-        if len(supplemented) != len(price_list) or supplemented[-1]["trade_date"] != days[-1]:
+        if supplemented is not price_list:
             price_list = supplemented
-            rsi14 = None
-            bench_sym = BENCHMARK.get(exchange)
-            if bench_sym:
-                idx_daily = await asyncio.to_thread(fetch_index_daily_bars, bench_sym, days=380)
-                if idx_daily and idx_daily.get("bars"):
-                    from decimal import Decimal
-                    existing_idx = {r["trade_date"]: r for r in index_list}
-                    wanted_days = {r["trade_date"] for r in price_list}
-                    for b in idx_daily["bars"]:
-                        d = date.fromisoformat(b["date"])
-                        if d in wanted_days and d not in existing_idx:
-                            existing_idx[d] = {"trade_date": d, "close": Decimal(b["close"])}
-                    index_list = [existing_idx[d] for d in sorted(existing_idx)]
+            # The stored RSI belongs to the stored (possibly unadjusted) series; recompute on the series used.
+            rsi14 = compute_wilder_rsi14(price_list)
+        bench_sym = BENCHMARK.get(exchange)
+        if bench_sym:
+            index_list = await asyncio.to_thread(
+                supplement_db_benchmark_rows, index_list, {r["trade_date"] for r in price_list},
+                index_symbol=bench_sym, days=460)
     return analyze_trend(price_list, index_list, exchange=exchange, rsi14=rsi14)
 
 
@@ -155,38 +150,21 @@ async def get_price_analysis(pool, symbol, as_of=None, *, supplement: bool = Fal
                     ORDER BY t.trade_date""", [row["trade_date"] for row in prices])
     price_list = [dict(row) for row in prices]
     bench_list = [dict(row) for row in benchmark]
+    activity_list = [dict(row) for row in activity]
     if supplement:
-        from .entrade_daily import fetch_index_daily_bars, supplement_db_price_rows
+        from .entrade_daily import (supplement_db_activity_rows, supplement_db_benchmark_rows,
+                                    supplement_db_price_rows)
         supplemented = await asyncio.to_thread(supplement_db_price_rows, symbol, price_list, as_of=as_of, max_rows=SESSIONS)
-        if supplemented != price_list:
-            price_list = supplemented[-SESSIONS:]
-            idx_daily = await asyncio.to_thread(fetch_index_daily_bars, "VNINDEX", days=90)
-            if idx_daily and idx_daily.get("bars"):
-                from decimal import Decimal
-                existing_b = {r["trade_date"]: r for r in bench_list}
-                tmpl = bench_list[-1] if bench_list else {
-                    "index_symbol": "VNINDEX",
-                    "payload_id": "vci-daily:VNINDEX",
-                    "source_id": "vci-public-1d",
-                    "source_name": "vnstock_js_vci",
-                    "approval_status": "APPROVED",
-                }
-                wanted = {r["trade_date"] for r in price_list}
-                for b in idx_daily["bars"]:
-                    d = date.fromisoformat(b["date"])
-                    if d in wanted and d not in existing_b:
-                        existing_b[d] = {
-                            "index_symbol": "VNINDEX",
-                            "trade_date": d,
-                            "close": Decimal(b["close"]),
-                            "payload_id": tmpl.get("payload_id") or "vci-daily:VNINDEX",
-                            "source_id": tmpl.get("source_id"),
-                            "source_name": tmpl.get("source_name") or "vnstock_js_vci",
-                            "approval_status": tmpl.get("approval_status") or "APPROVED",
-                        }
-                bench_list = [existing_b[d] for d in sorted(existing_b) if d in wanted]
+        if supplemented is not price_list:
+            price_list = sorted(supplemented, key=lambda r: r["trade_date"])[-SESSIONS:]
+        # One single-source VNINDEX row for every stock date, or the comparison stays unavailable.
+        bench_list = await asyncio.to_thread(
+            supplement_db_benchmark_rows, bench_list, {r["trade_date"] for r in price_list},
+            index_symbol="VNINDEX", days=150)
+        activity_list = await asyncio.to_thread(
+            supplement_db_activity_rows, symbol, activity_list, price_list, as_of=as_of)
     try:
-        result = analyze_series(price_list, [dict(row) for row in activity],
+        result = analyze_series(price_list, activity_list,
                                 bench_list,
                                 symbol=symbol, requested_as_of=as_of, today=today)
     except ValueError as exc:

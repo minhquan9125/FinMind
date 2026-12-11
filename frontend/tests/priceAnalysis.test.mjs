@@ -87,10 +87,13 @@ test("analysis renders supplied metrics, incomplete windows and pending snapshot
     const html = renderToStaticMarkup(React.createElement(PriceAnalysisResult, { data }));
     for (const text of [
       "Dữ liệu đến phiên", "2026-10-29", "Quan sát ngày", "2026-11-11", "Cách ngày hiện tại 13 ngày",
-      "20,0000%", "2,0000 lần", "VNINDEX", "10,0000%", "Chưa đủ dữ liệu", "Trong phiên", "Chờ đối soát",
-      "raw-1", "vnstock_kbs", "Chưa phê duyệt", "105.048.970.000,0000 VND",
+      "20,0000%", "2,0000 lần", "VNINDEX", "10,0000%", "Trong phiên", "Chờ đối soát",
+      "vnstock_kbs", "105.048.970.000,0000 VND",
       "Giá trị khối ngoại ròng", "-2.340.000 VND", "-3.250 cổ phiếu",
     ]) assert.ok(html.includes(text), text);
+    for (const omitted of ["Chưa đủ dữ liệu", "raw-1", "Chưa phê duyệt", "Thiếu ngày 2026-10-29"]) {
+      assert.ok(!html.includes(omitted), `should omit empty/debug text: ${omitted}`);
+    }
     const priceSection = html.split("</section>")[0];
     const [headline, details] = priceSection.split("<details");
     assert.equal((headline.match(/<dt/g) || []).length, 5);
@@ -104,12 +107,22 @@ test("analysis renders supplied metrics, incomplete windows and pending snapshot
     assert.ok(!loading.includes("120000"));
     const empty = renderToStaticMarkup(React.createElement(PriceAnalysisResult, { data: { symbol: "FPT", status: "no_data" } }));
     assert.ok(empty.includes("Chưa có dữ liệu"));
-    const pendingAuxiliary = renderToStaticMarkup(React.createElement(PriceAnalysisResult, { data: {
-      ...data, sources: { ...data.sources, prices: data.sources.prices.map(row => ({ ...row, approval_status: "APPROVED" })) },
-      warnings: ["activity_source_not_approved:2026-11-11", "benchmark_source_not_approved:2026-11-11"],
+    const allIncomplete = renderToStaticMarkup(React.createElement(PriceAnalysisResult, { data: {
+      ...data,
+      activity: {
+        ...data.activity,
+        windows: {
+          "1": { required_sessions: 1, available_sessions: 0, missing_dates: ["2026-10-29"], status: "incomplete", total_value_vnd: null, foreign_net_value_vnd: null },
+          "5": { required_sessions: 5, available_sessions: 0, missing_dates: ["2026-10-29"], status: "incomplete", total_value_vnd: null, foreign_net_value_vnd: null },
+        },
+      },
+      benchmark: {
+        index_symbol: "VNINDEX",
+        windows: { "20": { required_sessions: 21, available_sessions: 2, missing_dates: ["2026-10-29"], return_percent: null, difference_percentage_points: null, status: "incomplete" } },
+      },
     } }));
-    assert.ok(pendingAuxiliary.includes("Nguồn khối ngoại chưa được phê duyệt."));
-    assert.ok(pendingAuxiliary.includes("Nguồn VNINDEX chưa được phê duyệt."));
+    assert.ok(!allIncomplete.includes("So sánh với VNINDEX"));
+    assert.ok(!allIncomplete.includes("Tổng hợp lũy kế"));
     const withTrend = renderToStaticMarkup(React.createElement(PriceAnalysisResult, { data: {
       ...data, trend: { as_of: data.as_of, benchmark: "VNINDEX", horizons: { "20": trendHorizon("UP") } },
     } }));
@@ -141,18 +154,29 @@ test("trend renders three horizons, labels, reasons and disclaimer", async () =>
     assert.doesNotMatch(html.split("<details")[0], /VNINDEX|Độ dốc|Biên độ/);
     assert.ok(!html.includes("null") && !html.includes("undefined"));
     const missing = renderToStaticMarkup(React.createElement(TrendSection, { trend: null }));
-    assert.ok(missing.includes("Chưa tính được xu hướng giá"));
+    assert.equal(missing, "");
+    const partialHorizons = renderToStaticMarkup(React.createElement(TrendSection, { trend: {
+      ...trend,
+      horizons: {
+        "20": trendHorizon("DOWN"),
+        "60": { label: "INSUFFICIENT_DATA", return_percent: null, close_vs_sma_percent: null, reasons: [] },
+        "200": { label: "UNCLEAR", return_percent: null, close_vs_sma_percent: null, reasons: [] },
+      },
+    } }));
+    assert.ok(partialHorizons.includes("Ngắn hạn"));
+    assert.ok(!partialHorizons.includes("Trung hạn"));
+    assert.ok(!partialHorizons.includes("Dài hạn"));
   } finally { await server.close(); }
 });
 
-test("missing trend shows unavailable note without breaking metrics", async () => {
+test("missing trend omits trend block without breaking metrics", async () => {
   const server = await createServer(serverOptions);
   try {
     const { PriceAnalysisResult } = await server.ssrLoadModule("/src/pages/companies/PriceAnalysis.jsx");
     const html = renderToStaticMarkup(React.createElement(PriceAnalysisResult, { data: {
       symbol: "FPT", status: "partial", requested_as_of: "2026-11-11", as_of: "2026-11-11", first_date: "2026-10-14", session_count: 21,
       metrics: { close_vnd: "50900.0000", is_adjusted: false }, warnings: ["trend_unavailable"], trend: null } }));
-    assert.ok(html.includes("Chưa tính được xu hướng giá"));
+    assert.ok(!html.includes("Xu hướng giá"));
     assert.ok(html.includes("50.900"));
   } finally { await server.close(); }
 });

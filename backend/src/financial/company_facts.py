@@ -70,6 +70,14 @@ def _number(value):
     return float(value) if isinstance(value, Decimal) else value
 
 
+# Vietcap money tagged SOURCE_NATIVE is dong, continuous with the VND-verified periods.
+_DONG_UNITS = {'VND', 'SOURCE_NATIVE'}
+
+
+def _same_money_unit(a, b):
+    return a == b or (a in _DONG_UNITS and b in _DONG_UNITS)
+
+
 def build_periods(rows, industry_type):
     """Group fact rows by period, newest first, and add revenue growth against the same period a year earlier."""
     revenue_code = 'TOTAL_OPERATING_INCOME' if industry_type == 'BANK' else 'NET_REVENUE'
@@ -96,7 +104,7 @@ def build_periods(rows, industry_type):
                      else f"{period['year'] - 1}-Q{period['quarter']}" if period['quarter'] else None)
         now, before = period['facts'].get('revenue'), periods.get(prev_code, {}).get('facts', {}).get('revenue')
         # growth only between values in the same unit, never across a unit change
-        if now and before and before['value'] and now['unit'] == before['unit']:
+        if now and before and before['value'] and _same_money_unit(now['unit'], before['unit']):
             period['facts']['revenueYoy'] = dict(
                 value=(now['value'] - before['value']) / abs(before['value']), unit='RATIO', status=None)
     return sorted(periods.values(), key=lambda p: (p['endDate'] or '', p['type'] == 'YEAR'), reverse=True)

@@ -534,28 +534,21 @@ export default function CompanyDetailPage() {
                               ["Tên doanh nghiệp", company.name],
                               ["Mã chứng khoán", company.id],
                               ["Ngành", company.sector],
-                              [
-                                "Sàn giao dịch",
-                                company.exchange || "Chưa có dữ liệu",
-                              ],
-                              ["Website", "Chưa có dữ liệu"],
-                              ["Người đứng đầu / lãnh đạo", "Chưa có dữ liệu"],
-                            ].map(([label, value]) => (
-                              <div
-                                key={label}
-                                className="border-b border-slate-100 pb-3"
-                              >
-                                <dt className="text-xs text-slate-500">
-                                  {label}
-                                </dt>
-                                <dd className="mt-1 font-medium">{value}</dd>
-                              </div>
-                            ))}
+                              company.exchange ? ["Sàn giao dịch", company.exchange] : null,
+                            ]
+                              .filter(Boolean)
+                              .map(([label, value]) => (
+                                <div
+                                  key={label}
+                                  className="border-b border-slate-100 pb-3"
+                                >
+                                  <dt className="text-xs text-slate-500">
+                                    {label}
+                                  </dt>
+                                  <dd className="mt-1 font-medium">{value}</dd>
+                                </div>
+                              ))}
                           </dl>
-                          <p className="mt-4 rounded-lg bg-slate-50 p-3 text-xs text-slate-500">
-                            Mô tả doanh nghiệp sẽ hiển thị khi có nguồn công bố
-                            được phê duyệt.
-                          </p>
                         </Card>
                         <div className="grid gap-3 sm:grid-cols-3">
                           <Stat label="Ngành" value={company.sector} />
@@ -630,12 +623,17 @@ export default function CompanyDetailPage() {
                               </div>
                               {selectedFinancial.status === "PARTIAL" && (
                                 <p className="mt-1.5 text-[11px] text-amber-900">
-                                  ⚠ Lưu ý đối chiếu: Một phần chỉ tiêu kỳ này lấy từ nguồn dữ liệu tổng hợp, chưa đối chiếu đủ toàn bộ với BCTC PDF gốc (các dòng liên quan được đánh dấu màu vàng bên dưới).
+                                  ⚠ Lưu ý đối chiếu: Một phần chỉ tiêu kỳ này lấy từ nguồn dữ liệu tổng hợp, chưa đối chiếu đủ toàn bộ với BCTC PDF gốc.
                                 </p>
                               )}
                             </div>
                             <div className="grid gap-4 lg:grid-cols-2">
-                              {FACT_GROUPS.map((group) => (
+                              {FACT_GROUPS.map((group) => {
+                                const visibleKeys = group.keys.filter(
+                                  (key) => factNumericValue(selectedFinancial.facts[key]) !== null,
+                                );
+                                if (!visibleKeys.length) return null;
+                                return (
                                 <section
                                   key={group.title}
                                   className="overflow-hidden rounded-xl border border-slate-200 bg-white"
@@ -644,7 +642,7 @@ export default function CompanyDetailPage() {
                                     {group.title}
                                   </h3>
                                   <dl className="divide-y divide-slate-100">
-                                    {group.keys.map((key) => {
+                                    {visibleKeys.map((key) => {
                                       const fact = FACTS.find(
                                         (item) => item.key === key,
                                       );
@@ -690,17 +688,11 @@ export default function CompanyDetailPage() {
                                                 <span className="rounded bg-emerald-50 px-1.5 py-0.5 font-medium text-emerald-700">
                                                   ✓ {state.label}
                                                 </span>
-                                              ) : (
-                                                <span className="text-slate-400">{state.label}</span>
-                                              )}
+                                              ) : null}
                                             </span>
                                           </dt>
                                           <dd className="shrink-0 text-right tabular-nums">
-                                            {numeric === null ? (
-                                              <span className="inline-block rounded bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-500">
-                                                {isGrowth ? "Chưa có số cùng kỳ" : "Chưa có dữ liệu"}
-                                              </span>
-                                            ) : isGrowth ? (
+                                            {isGrowth ? (
                                               <span
                                                 className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-sm font-bold ${
                                                   numeric > 0
@@ -725,7 +717,8 @@ export default function CompanyDetailPage() {
                                     })}
                                   </dl>
                                 </section>
-                              ))}
+                                );
+                              })}
                             </div>
                             {selectedFinancial.status === "MISMATCH" && (
                               <p
@@ -826,22 +819,24 @@ export default function CompanyDetailPage() {
                             )}
                           </dd>
                         </div>
-                        {["revenue", "netProfit", "roe", "roa"].map((key) => {
-                          const fact = FACTS.find((item) => item.key === key);
-                          const entry = selectedFinancial?.facts?.[key];
-                          return (
-                            <div key={key}>
-                              <dt className="font-medium text-slate-700">
-                                {key === "revenue"
-                                  ? "Doanh thu / TNHĐ"
-                                  : fact.label}
-                              </dt>
-                              <dd className={`tabular-nums ${factValueClass(key, entry)}`}>
-                                {formatFact(entry, fact.kind)}
-                              </dd>
-                            </div>
-                          );
-                        })}
+                        {["revenue", "netProfit", "roe", "roa"]
+                          .filter((key) => factNumericValue(selectedFinancial?.facts?.[key]) !== null)
+                          .map((key) => {
+                            const fact = FACTS.find((item) => item.key === key);
+                            const entry = selectedFinancial?.facts?.[key];
+                            return (
+                              <div key={key}>
+                                <dt className="font-medium text-slate-700">
+                                  {key === "revenue"
+                                    ? "Doanh thu / TNHĐ"
+                                    : fact.label}
+                                </dt>
+                                <dd className={`tabular-nums ${factValueClass(key, entry)}`}>
+                                  {formatFact(entry, fact.kind)}
+                                </dd>
+                              </div>
+                            );
+                          })}
                       </dl>
                       <p>
                         Kiểm tra kỳ báo cáo, đơn vị và nguồn trước khi sử dụng

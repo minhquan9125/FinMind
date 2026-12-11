@@ -24,13 +24,8 @@ function FinancialTrend({ periods, metric, title, selectedPeriod, teal = false }
     width = 300 / Math.max(1, periods.length);
   return (
     <section className={`approved-financial-trend ${teal ? "teal" : ""}`}>
-      <div className="flex items-center justify-between gap-2">
-        <h3>{title}</h3>
-        <span className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
-          Đơn vị: Tỷ đồng
-        </span>
-      </div>
-      <p>Theo kỳ báo cáo · Cột đậm là kỳ đang chọn, cột đỏ là giá trị âm</p>
+      <h3>{title}</h3>
+      <p>Theo kỳ báo cáo · Tỷ đồng</p>
       {actual.length ? (
         <svg
           viewBox="0 0 340 160"
@@ -129,8 +124,10 @@ export default function CompanyFinancialSummary({ company, selected }) {
   return (
     <>
       <div className="approved-financial-kpis">
-        {["revenue", "netProfit", "totalAssets", "roe"].map((key) => {
-          const fact = FACTS.find((item) => item.key === key);
+        {["revenue", "netProfit", "totalAssets", "roe"]
+          .filter((key) => numVal(selected.facts?.[key]) !== null)
+          .map((key) => {
+            const fact = FACTS.find((item) => item.key === key);
           const rawEntry = selected.facts?.[key];
           const numeric = numVal(rawEntry);
           const isSignedMetric = key === "netProfit" || key === "roe";

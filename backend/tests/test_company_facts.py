@@ -15,7 +15,7 @@ def row(period, code, value, unit='VND', status='VERIFIED', ptype='YEAR', year=2
                 published_at=date(2026, 3, 20), code=code, value=Decimal(value), unit=unit, v_status=status)
 
 
-def test_bank_revenue_is_operating_income_and_growth_needs_same_unit():
+def test_bank_revenue_is_operating_income_and_growth_needs_same_money_unit():
     rows = [row('2025-YEAR', 'TOTAL_OPERATING_INCOME', '120'), row('2025-YEAR', 'NET_REVENUE', '999'),
             row('2024-YEAR', 'TOTAL_OPERATING_INCOME', '100', year=2024, end=date(2024, 12, 31)),
             row('2026-Q1', 'TOTAL_OPERATING_INCOME', '50', unit='SOURCE_NATIVE', ptype='QUARTER', year=2026, quarter=1, end=date(2026, 3, 31)),
@@ -23,8 +23,16 @@ def test_bank_revenue_is_operating_income_and_growth_needs_same_unit():
     periods = {p['period']: p for p in build_periods(rows, 'BANK')}
     assert periods['2025-YEAR']['facts']['revenue']['value'] == 120
     assert abs(periods['2025-YEAR']['facts']['revenueYoy']['value'] - 0.2) < 1e-9
-    assert 'revenueYoy' not in periods['2026-Q1']['facts']  # VND vs unconfirmed unit: no growth
+    # SOURCE_NATIVE money is dong, so it compares with VND: (50 - 40) / 40 = 25%
+    assert abs(periods['2026-Q1']['facts']['revenueYoy']['value'] - 0.25) < 1e-9
     assert periods['2025-YEAR']['label'] == 'Năm 2025' and periods['2026-Q1']['label'] == 'Quý 1/2026'
+
+
+def test_growth_is_never_computed_across_different_money_scales():
+    rows = [row('2025-YEAR', 'NET_REVENUE', '120', unit='tỷ VND'),
+            row('2024-YEAR', 'NET_REVENUE', '100', year=2024, end=date(2024, 12, 31))]
+    periods = {p['period']: p for p in build_periods(rows, 'TECH')}
+    assert 'revenueYoy' not in periods['2025-YEAR']['facts']
 
 
 def test_periods_are_newest_first_with_year_before_q4():

@@ -8,7 +8,10 @@ from unittest.mock import patch
 
 from backend.scripts.refresh_market_prices import detect_corporate_action_adjustment
 from backend.src.market_data.entrade_daily import (
+    compute_wilder_rsi14,
     fallback_price_analysis,
+    supplement_db_activity_rows,
+    supplement_db_benchmark_rows,
     supplement_db_price_rows,
     supplement_ohlcv,
 )
@@ -141,6 +144,76 @@ class EntradeDailySupplementTests(unittest.TestCase):
             self.assertEqual(res["status"], "PRICE_READY")
             self.assertIn("46,800 VND", res["draft"])
             self.assertIn("04/12/2026", res["draft"])
+
+    def test_unadjusted_dividend_cliff_switches_to_uniform_adjusted_entrade_series(self):
+        # Mirrors BID's 2026-12-08 ex-dividend cliff (~30.0 -> 24.5) in unadjusted DB rows.
+        db_rows = [
+            {
+                "price_id": f"p-{i}",
+                "trade_date": date(2026, 11, 10 + i),
+                "open": Decimal("30.0"), "high": Decimal("30.5"),
+                "low": Decimal("29.5"), "close": Decimal("30.0"),
+                "volume": 5000000, "price_scale": 1000, "is_adjusted": False,
+                "payload_id": "pay-1", "source_id": "src-1",
+                "source_name": "ENTRADE", "approval_status": "APPROVED",
+            }
+            for i in range(19)
+        ] + [
+            {
+                "price_id": "p-cliff",
+                "trade_date": date(2026, 12, 4),
+                "open": Decimal("24.6"), "high": Decimal("25.0"),
+                "low": Decimal("24.4"), "close": Decimal("24.5"),
+                "volume": 5000000, "price_scale": 1000, "is_adjusted": False,
+                "payload_id": "pay-1", "source_id": "src-1",
+                "source_name": "ENTRADE", "approval_status": "APPROVED",
+            }
+        ]
+        with patch("backend.src.market_data.entrade_daily.fetch_entrade_daily_bars", return_value=self.sample_daily):
+            rows = supplement_db_price_rows("BID", db_rows, as_of=date(2026, 12, 4), max_rows=21, now=self.now)
+        self.assertTrue(all(r["is_adjusted"] for r in rows))
+        self.assertEqual(rows[-1]["close"], Decimal("46.8"))
+        self.assertIsNotNone(compute_wilder_rsi14(rows))
+
+    def test_benchmark_and_activity_supplements_fill_missing_or_mixed_db_windows(self):
+        wanted = {date(2026, 12, 2), date(2026, 12, 3), date(2026, 12, 4)}
+        # DB only has 1 of 3 dates -> supplement fills all 3 on a single uniform source
+        db_bench = [{
+            "index_symbol": "VNINDEX", "trade_date": date(2026, 12, 2),
+            "close": Decimal("1650"), "payload_id": "old", "source_id": "kbs",
+            "source_name": "vnstock_kbs", "approval_status": "APPROVED",
+        }]
+        idx_payload = {
+            "symbol": "VNINDEX",
+            "bars": [
+                {"date": "2026-12-02", "close": "1650"},
+                {"date": "2026-12-03", "close": "1660"},
+                {"date": "2026-12-04", "close": "1670"},
+            ],
+        }
+        with patch("backend.src.market_data.entrade_daily.fetch_index_daily_bars", return_value=idx_payload):
+            filled = supplement_db_benchmark_rows(db_bench, wanted, index_symbol="VNINDEX", now=self.now)
+        self.assertEqual([r["trade_date"] for r in filled], sorted(wanted))
+        self.assertEqual({r["source_name"] for r in filled}, {"vnstock_js_vci"})
+
+        stock_rows = [{"trade_date": d} for d in sorted(wanted)]
+        fa_rows = [
+            {
+                "symbol": "BID", "trade_date": d, "volume": 1000, "total_value_vnd": Decimal("25000000.0000"),
+                "foreign_buy_volume": 300, "foreign_sell_volume": 100,
+                "foreign_buy_value_vnd": Decimal("7500000.0000"), "foreign_sell_value_vnd": Decimal("2500000.0000"),
+                "volume_basis": "total", "value_basis": "total",
+                "observation_status": "after_close", "quality_status": "validated",
+                "source_updated_at": self.now, "fetched_at": self.now,
+                "payload_id": f"fa-{d}", "field_payload_ids": {},
+                "source_id": "fireant-historical-1d", "source_name": "fireant", "approval_status": "APPROVED",
+            }
+            for d in sorted(wanted)
+        ]
+        with patch("backend.src.market_data.entrade_daily.fetch_fireant_daily_activity", return_value=fa_rows):
+            act = supplement_db_activity_rows("BID", [], stock_rows, as_of=date(2026, 12, 4), now=self.now)
+        self.assertEqual(len(act), 3)
+        self.assertEqual(act[-1]["foreign_buy_volume"], 300)
 
 
 if __name__ == "__main__":
