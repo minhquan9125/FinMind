@@ -135,7 +135,9 @@ test("trend renders three horizons, labels, reasons and disclaimer", async () =>
       warnings: ["prices_source_not_approved", "unadjusted_prices", "possible_corporate_action:2026-06-12"] };
     const html = renderToStaticMarkup(React.createElement(TrendSection, { trend }));
     for (const text of ["Xu hướng giá", "Ngắn hạn", "Trung hạn", "Dài hạn", "Giảm", "Đi ngang/tích lũy", "Chưa rõ xu hướng",
-      "-10,86%", "Chi tiết xu hướng", "VNINDEX", "2,47%", "2026-06-12", "68.000", "30,99", "2026-11-11", "không phải khuyến nghị"]) assert.ok(html.includes(text), text);
+      "-10,86%", "Chi tiết xu hướng", "VNINDEX", "2,47%", "2026-06-12", "68.000", "30,99", "2026-11-11", "không phải khuyến nghị",
+      "text-rose-700", "text-emerald-700", "Cảnh báo biến động giá bất thường",
+      "Đang thấp hơn giá trung bình", "Đường giá bình quân đang dốc xuống"]) assert.ok(html.includes(text), text);
     assert.doesNotMatch(html.split("<details")[0], /VNINDEX|Độ dốc|Biên độ/);
     assert.ok(!html.includes("null") && !html.includes("undefined"));
     const missing = renderToStaticMarkup(React.createElement(TrendSection, { trend: null }));

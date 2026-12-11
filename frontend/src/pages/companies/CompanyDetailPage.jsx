@@ -67,6 +67,22 @@ const FACT_GROUPS = [
     keys: ["totalAssets", "liabilities", "equity"],
   },
 ];
+const KEY_FINANCIAL_FACTS = new Set(["revenue", "netProfit", "roe", "totalAssets", "equity"]);
+const SIGNED_FINANCIAL_FACTS = new Set(["revenueYoy", "netProfit", "roe", "roa"]);
+
+function factNumericValue(entry) {
+  if (!entry || entry.value == null || !Number.isFinite(Number(entry.value))) return null;
+  return Number(entry.value);
+}
+
+function factValueClass(key, entry) {
+  const n = factNumericValue(entry);
+  if (n === null) return "text-slate-400";
+  if (n < 0) return "text-rose-700";
+  if (SIGNED_FINANCIAL_FACTS.has(key) && n > 0 && key !== "roa") return "text-emerald-700";
+  if (key === "roa" && n > 0) return "text-emerald-700";
+  return "text-slate-900";
+}
 const localTime = (value) =>
   value
     ? new Date(value).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })
@@ -584,30 +600,47 @@ export default function CompanyDetailPage() {
                               company={company}
                               selected={selectedFinancial}
                             />
-                            <div className="mb-4 flex flex-wrap items-center gap-2 text-xs text-slate-500">
-                              <StatusBadge tone={periodStatus.tone}>
-                                {periodStatus.label}
-                              </StatusBadge>
-                              <span>
-                                Kỳ: {selectedFinancial.label}
-                                {selectedFinancial.endDate
-                                  ? ` · Kết thúc ${new Date(selectedFinancial.endDate).toLocaleDateString("vi-VN")}`
-                                  : ""}
-                                {selectedFinancial.publishedAt
-                                  ? ` · Công bố ${new Date(selectedFinancial.publishedAt).toLocaleDateString("vi-VN")}`
-                                  : ""}
-                                {visibleCompanySources.length
-                                  ? ` · Nguồn số liệu: ${visibleCompanySources.join(", ")}`
-                                  : ""}
-                              </span>
+                            <div
+                              className={`mb-4 rounded-xl border px-3.5 py-2.5 text-xs ${
+                                selectedFinancial.status === "MISMATCH"
+                                  ? "border-rose-300 bg-rose-50 text-rose-950"
+                                  : selectedFinancial.status === "PARTIAL"
+                                    ? "border-amber-300 bg-amber-50/90 text-amber-950"
+                                    : selectedFinancial.status === "VERIFIED"
+                                      ? "border-emerald-200 bg-emerald-50/70 text-emerald-950"
+                                      : "border-slate-200 bg-slate-50 text-slate-700"
+                              }`}
+                            >
+                              <div className="flex flex-wrap items-center gap-2">
+                                <StatusBadge tone={periodStatus.tone}>
+                                  {periodStatus.label}
+                                </StatusBadge>
+                                <span className="font-medium">
+                                  Kỳ: {selectedFinancial.label}
+                                  {selectedFinancial.endDate
+                                    ? ` · Kết thúc ${new Date(selectedFinancial.endDate).toLocaleDateString("vi-VN")}`
+                                    : ""}
+                                  {selectedFinancial.publishedAt
+                                    ? ` · Công bố ${new Date(selectedFinancial.publishedAt).toLocaleDateString("vi-VN")}`
+                                    : ""}
+                                  {visibleCompanySources.length
+                                    ? ` · Nguồn số liệu: ${visibleCompanySources.join(", ")}`
+                                    : ""}
+                                </span>
+                              </div>
+                              {selectedFinancial.status === "PARTIAL" && (
+                                <p className="mt-1.5 text-[11px] text-amber-900">
+                                  ⚠ Lưu ý đối chiếu: Một phần chỉ tiêu kỳ này lấy từ nguồn dữ liệu tổng hợp, chưa đối chiếu đủ toàn bộ với BCTC PDF gốc (các dòng liên quan được đánh dấu màu vàng bên dưới).
+                                </p>
+                              )}
                             </div>
                             <div className="grid gap-4 lg:grid-cols-2">
                               {FACT_GROUPS.map((group) => (
                                 <section
                                   key={group.title}
-                                  className="overflow-hidden rounded-lg border border-slate-200"
+                                  className="overflow-hidden rounded-xl border border-slate-200 bg-white"
                                 >
-                                  <h3 className="border-b border-slate-100 bg-slate-50 px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                                  <h3 className="border-b border-slate-200 bg-slate-50 px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-slate-600">
                                     {group.title}
                                   </h3>
                                   <dl className="divide-y divide-slate-100">
@@ -615,30 +648,76 @@ export default function CompanyDetailPage() {
                                       const fact = FACTS.find(
                                         (item) => item.key === key,
                                       );
-                                      const note =
-                                        key === "roe" || key === "roa"
-                                          ? "Chỉ số từ nguồn dữ liệu"
-                                          : fact.kind === "growth"
-                                            ? "So với cùng kỳ năm trước"
-                                            : verification(
-                                                selectedFinancial.facts[key]
-                                                  ?.status,
-                                              ).label;
+                                      const entry = selectedFinancial.facts[key];
+                                      const numeric = factNumericValue(entry);
+                                      const isKeyMetric = KEY_FINANCIAL_FACTS.has(key);
+                                      const rowStatus = entry?.status;
+                                      const state = verification(rowStatus);
+                                      const isRatioSource = key === "roe" || key === "roa";
+                                      const isGrowth = fact.kind === "growth";
+                                      const rowBg =
+                                        rowStatus === "MISMATCH"
+                                          ? "bg-rose-50/70 border-l-4 border-l-rose-500"
+                                          : numeric !== null && numeric < 0
+                                            ? "bg-rose-50/35 border-l-4 border-l-rose-400"
+                                            : isKeyMetric
+                                              ? "bg-slate-50/50 border-l-4 border-l-blue-500"
+                                              : "border-l-4 border-l-transparent";
+
                                       return (
                                         <div
                                           key={key}
-                                          className="flex items-center justify-between gap-4 px-4 py-3"
+                                          className={`flex items-center justify-between gap-4 px-4 py-3 ${rowBg}`}
                                         >
                                           <dt className="min-w-0 text-sm text-slate-700">
-                                            {fact.label}
-                                            <span className="mt-0.5 block text-[11px] text-slate-400">
-                                              {note}
+                                            <span className={isKeyMetric ? "font-semibold text-slate-900" : "font-medium"}>
+                                              {fact.label}
+                                            </span>
+                                            <span className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px]">
+                                              {isRatioSource ? (
+                                                <span className="text-slate-500">Chỉ số sinh lời từ nguồn dữ liệu</span>
+                                              ) : isGrowth ? (
+                                                <span className="text-slate-500">So với cùng kỳ năm trước</span>
+                                              ) : rowStatus === "MISMATCH" ? (
+                                                <span className="rounded bg-rose-100 px-1.5 py-0.5 font-semibold text-rose-800">
+                                                  ⚠ {state.label}
+                                                </span>
+                                              ) : rowStatus === "PARTIAL" ? (
+                                                <span className="rounded bg-amber-100/90 px-1.5 py-0.5 font-medium text-amber-900">
+                                                  {state.label}
+                                                </span>
+                                              ) : rowStatus === "VERIFIED" ? (
+                                                <span className="rounded bg-emerald-50 px-1.5 py-0.5 font-medium text-emerald-700">
+                                                  ✓ {state.label}
+                                                </span>
+                                              ) : (
+                                                <span className="text-slate-400">{state.label}</span>
+                                              )}
                                             </span>
                                           </dt>
-                                          <dd className="shrink-0 text-right text-base font-semibold tabular-nums text-slate-900">
-                                            {formatFact(
-                                              selectedFinancial.facts[key],
-                                              fact.kind,
+                                          <dd className="shrink-0 text-right tabular-nums">
+                                            {numeric === null ? (
+                                              <span className="inline-block rounded bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-500">
+                                                {isGrowth ? "Chưa có số cùng kỳ" : "Chưa có dữ liệu"}
+                                              </span>
+                                            ) : isGrowth ? (
+                                              <span
+                                                className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-sm font-bold ${
+                                                  numeric > 0
+                                                    ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                                                    : numeric < 0
+                                                      ? "border-rose-200 bg-rose-50 text-rose-700"
+                                                      : "border-slate-200 bg-slate-50 text-slate-700"
+                                                }`}
+                                              >
+                                                {numeric > 0 && <span aria-hidden="true" className="text-[10px]">▲</span>}
+                                                {numeric < 0 && <span aria-hidden="true" className="text-[10px]">▼</span>}
+                                                {formatFact(entry, fact.kind)}
+                                              </span>
+                                            ) : (
+                                              <span className={`text-base font-bold ${factValueClass(key, entry)}`}>
+                                                {formatFact(entry, fact.kind)}
+                                              </span>
                                             )}
                                           </dd>
                                         </div>
@@ -738,22 +817,27 @@ export default function CompanyDetailPage() {
                         </div>
                         <div>
                           <dt>Kỳ báo cáo</dt>
-                          <dd>{selectedFinancial?.label || "Chưa có"}</dd>
+                          <dd className="flex flex-wrap items-center justify-end gap-1.5">
+                            <span>{selectedFinancial?.label || "Chưa có"}</span>
+                            {selectedFinancial && selectedFinancial.status !== "VERIFIED" && (
+                              <StatusBadge tone={periodStatus.tone}>
+                                {periodStatus.label}
+                              </StatusBadge>
+                            )}
+                          </dd>
                         </div>
                         {["revenue", "netProfit", "roe", "roa"].map((key) => {
                           const fact = FACTS.find((item) => item.key === key);
+                          const entry = selectedFinancial?.facts?.[key];
                           return (
                             <div key={key}>
-                              <dt>
+                              <dt className="font-medium text-slate-700">
                                 {key === "revenue"
                                   ? "Doanh thu / TNHĐ"
                                   : fact.label}
                               </dt>
-                              <dd>
-                                {formatFact(
-                                  selectedFinancial?.facts?.[key],
-                                  fact.kind,
-                                )}
+                              <dd className={`tabular-nums ${factValueClass(key, entry)}`}>
+                                {formatFact(entry, fact.kind)}
                               </dd>
                             </div>
                           );
