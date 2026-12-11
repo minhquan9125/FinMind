@@ -1,9 +1,11 @@
+import io
 from types import SimpleNamespace
+import zipfile
 
 import pytest
 
 from src.documents import admin_news_ocr as ocr
-from src.documents.admin_ingestion import Queue, auto_review_reasons
+from src.documents.admin_ingestion import Queue, auto_review_reasons, crawl_job
 
 
 def source_queue(tmp_path):
@@ -212,3 +214,163 @@ def test_recheck_approves_quarantined_ocr_revision_with_valid_extracted_text(tmp
     assert result['status'] == 'COMPLETED'
     assert result['details']['approved'] == 1
     assert q.article(aid)['status'] == 'APPROVED'
+
+
+def _build_zip_bytes(entries: dict[str, bytes]) -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, 'w', compression=zipfile.ZIP_DEFLATED) as zf:
+        for name, data in entries.items():
+            zf.writestr(name, data)
+    return buf.getvalue()
+
+
+def test_crawl_job_extracts_zip_bundle_of_pdfs_without_partial_error(tmp_path, monkeypatch):
+    zip_bytes = _build_zip_bytes({
+        '__MACOSX/._ignored.pdf': b'junk',
+        'sub/20261210 - TCB - BCKQ ESOP - NGUYEN ANH TUAN.pdf': b'%PDF-1.4-first',
+        '../../20261210 - TCB - BCKQ ESOP - NGUYEN THI TRA MY.pdf': b'%PDF-1.4-second',
+    })
+    reused = SimpleNamespace(
+        count_pdf_pages=lambda p: 1,
+        extract_native_pages=lambda p: [
+            'Báo cáo kết quả giao dịch cổ phiếu ESOP người nội bộ Techcombank A.'
+            if b'first' in p.read_bytes()
+            else 'Báo cáo kết quả giao dịch cổ phiếu ESOP người nội bộ Techcombank B.'
+        ],
+        native_text_usable=lambda t: True,
+    )
+    monkeypatch.setattr(ocr, 'engine', lambda: reused)
+    monkeypatch.setattr(ocr, 'download', lambda url, path: path.write_bytes(zip_bytes))
+
+    article_payload = {
+        'title': 'TCB: Báo cáo kết quả giao dịch cổ phiếu ESOP của Người nội bộ',
+        'content': 'Các tập tin đính kèm:',
+        'source': 'fireant',
+        'url': 'https://fireant.vn/bai-viet/tcb-esop/38400001',
+        'published_at': '2026-12-10T18:37:45+07:00',
+        'symbols': ['TCB'],
+        'raw': {
+            'type': 1,
+            'postID': 38400001,
+            'files': [{'fileName': 'AttachedFile.zip', 'fileContentUrl': 'https://mobiv2.fireant.vn/News/NewsAttachedFile/1931611'}],
+        },
+    }
+    q = Queue(tmp_path)
+    job_id, _ = q.create_job('CRAWL', 'scheduler')
+    crawl_job(q, job_id, collector=lambda limit: ([article_payload], []), notify=False)
+
+    finished = q.get_job(job_id)
+    assert finished['status'] == 'COMPLETED'
+    assert finished['details']['errors'] == []
+    assert finished['details']['extracted'] == 1
+    rev_id = finished['details']['results'][0]['article_id']
+    rev = q.article(rev_id)
+    assert rev['status'] == 'PENDING'
+    files = rev['payload']['extraction']['files']
+    assert [f['name'] for f in files] == [
+        '20261210 - TCB - BCKQ ESOP - NGUYEN ANH TUAN.pdf',
+        '20261210 - TCB - BCKQ ESOP - NGUYEN THI TRA MY.pdf',
+    ]
+    assert all(f['archive_name'] == 'AttachedFile.zip' for f in files)
+    assert '[20261210 - TCB - BCKQ ESOP - NGUYEN ANH TUAN.pdf — trang 1]' in rev['payload']['content']
+    assert '[20261210 - TCB - BCKQ ESOP - NGUYEN THI TRA MY.pdf — trang 1]' in rev['payload']['content']
+
+
+def test_extract_file_directly_handles_zip_with_pdf_and_image(tmp_path, monkeypatch):
+    from PIL import Image
+
+    img_buf = io.BytesIO()
+    Image.new('RGB', (10, 10), 'white').save(img_buf, format='PNG')
+    zip_path = tmp_path / 'bundle.zip'
+    zip_path.write_bytes(_build_zip_bytes({
+        '01.pdf': b'%PDF-native',
+        '02.png': img_buf.getvalue(),
+    }))
+    reused = SimpleNamespace(
+        count_pdf_pages=lambda p: 1,
+        extract_native_pages=lambda p: ['Trang PDF có sẵn chữ dài hợp lệ'],
+        native_text_usable=lambda t: bool(t and len(t) > 10),
+        preprocess_for_tesseract=lambda p: p,
+        run_tesseract=lambda p, exe, lang, psm: 'Trang ảnh OCR tiếng Việt',
+    )
+    monkeypatch.setattr(ocr, 'engine', lambda: reused)
+    monkeypatch.setattr(ocr, 'executable', lambda *args: 'existing-engine')
+
+    pages = ocr.extract_file(zip_path, tmp_path / 'work')
+    assert pages == [
+        {'page_number': 1, 'text': 'Trang PDF có sẵn chữ dài hợp lệ', 'method': 'pdf_text'},
+        {'page_number': 2, 'text': 'Trang ảnh OCR tiếng Việt', 'method': 'tesseract'},
+    ]
+
+
+def test_recheck_recovers_quarantined_zip_attachment_article(tmp_path, monkeypatch):
+    q = Queue(tmp_path)
+    crawl_id, _ = q.create_job('CRAWL', 'scheduler')
+    q.update_job(crawl_id, 'RUNNING')
+    payload = {
+        'title': 'TCB: Báo cáo kết quả giao dịch cổ phiếu ESOP của Người nội bộ',
+        'content': 'Các tập tin đính kèm:',
+        'source': 'fireant',
+        'url': 'https://fireant.vn/bai-viet/tcb-esop/38400002',
+        'published_at': '2026-12-10T18:39:27+07:00',
+        'symbols': ['TCB'],
+        'raw': {
+            'type': 1,
+            'postID': 38400002,
+            'files': [{'fileName': 'AttachedFile.zip', 'fileContentUrl': 'https://mobiv2.fireant.vn/News/NewsAttachedFile/1931617'}],
+        },
+    }
+    aid, _ = q.save_article(crawl_id, payload)
+    q.review(aid, 'QUARANTINED', 'source-preprocess-v1: Đọc nguồn thất bại: UnidentifiedImageError', 'auto:crawl:' + crawl_id)
+    q.update_job(crawl_id, 'PARTIAL')
+
+    zip_bytes = _build_zip_bytes({'esop.pdf': b'%PDF-1.4-recovered'})
+    reused = SimpleNamespace(
+        count_pdf_pages=lambda p: 1,
+        extract_native_pages=lambda p: ['Nội dung báo cáo ESOP sau khi giải nén ZIP thành công.'],
+        native_text_usable=lambda t: True,
+    )
+    monkeypatch.setattr(ocr, 'engine', lambda: reused)
+    monkeypatch.setattr(ocr, 'download', lambda url, path: path.write_bytes(zip_bytes))
+
+    recheck_id, _ = q.create_job('RECHECK', 'admin')
+    ocr.recheck_job(q, recheck_id)
+    res = q.get_job(recheck_id)
+    assert res['status'] == 'COMPLETED'
+    assert res['details']['extracted'] == 1
+    assert q.article(aid)['status'] == 'SUPERSEDED'
+    rev_id = res['details']['results'][0]['article_id']
+    assert q.article(rev_id)['status'] == 'PENDING'
+
+
+def test_zip_security_guards_reject_nested_oversized_ooxml_and_excess_files(tmp_path, monkeypatch):
+    work = tmp_path / 'work'
+    work.mkdir()
+
+    nested_inner = _build_zip_bytes({'a.pdf': b'%PDF-1.4'})
+    nested_outer = tmp_path / 'nested.zip'
+    nested_outer.write_bytes(_build_zip_bytes({'inner.zip': nested_inner}))
+    with pytest.raises(ValueError, match='OCR_NESTED_ARCHIVE_NOT_SUPPORTED'):
+        ocr.extract_file(nested_outer, work)
+
+    docx_like = tmp_path / 'fake.docx'
+    docx_like.write_bytes(_build_zip_bytes({'[Content_Types].xml': b'<Types/>', 'word/document.xml': b'<w/>'}))
+    with pytest.raises(ValueError, match='OCR_OFFICE_DOCUMENT_NOT_SUPPORTED'):
+        ocr.extract_file(docx_like, work)
+
+    too_many = tmp_path / 'many.zip'
+    too_many.write_bytes(_build_zip_bytes({f'f{i}.pdf': b'%PDF-1.4' for i in range(11)}))
+    with pytest.raises(ValueError, match='OCR_EXCEEDS_10_FILES'):
+        ocr.extract_file(too_many, work)
+
+    empty_zip = tmp_path / 'empty.zip'
+    empty_zip.write_bytes(_build_zip_bytes({'__MACOSX/.DS_Store': b'ignored'}))
+    with pytest.raises(ValueError, match='OCR_ZIP_EMPTY'):
+        ocr.extract_file(empty_zip, work)
+
+    monkeypatch.setattr(ocr, 'MAX_ZIP_TOTAL_BYTES', 32)
+    bomb_zip = tmp_path / 'bomb.zip'
+    bomb_zip.write_bytes(_build_zip_bytes({'big.pdf': b'%PDF-' + (b'A' * 100)}))
+    with pytest.raises(ValueError, match='OCR_ZIP_EXCEEDS_50_MB'):
+        ocr.extract_file(bomb_zip, work)
+

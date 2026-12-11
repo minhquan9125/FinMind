@@ -4,9 +4,10 @@ import importlib.util
 import os
 import shutil
 import tempfile
+import zipfile
 from functools import lru_cache
 from html.parser import HTMLParser
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from urllib.parse import urljoin, urlparse
 
 import requests
@@ -78,9 +79,101 @@ def download(url, target):
     raise ValueError('OCR_TOO_MANY_REDIRECTS')
 
 
-def extract_file(path, work):
+_ZIP_MAGIC_PREFIXES = (b'PK\x03\x04', b'PK\x05\x06', b'PK\x07\x08')
+MAX_OCR_FILES = 10
+MAX_SINGLE_FILE_BYTES = 25 * 1024 * 1024
+MAX_ZIP_TOTAL_BYTES = 50 * 1024 * 1024
+MAX_ZIP_ENTRIES = 64
+
+
+def _is_zip_path(path: Path) -> bool:
+    with path.open('rb') as stream:
+        return stream.read(4) in _ZIP_MAGIC_PREFIXES
+
+
+def _should_ignore_zip_entry(raw_name: str) -> bool:
+    norm = (raw_name or '').replace('\\', '/').strip('/')
+    if not norm:
+        return True
+    parts = [part for part in norm.split('/') if part]
+    if not parts or '__MACOSX' in parts:
+        return True
+    base = parts[-1]
+    return base.startswith('._') or base.lower() in {'.ds_store', 'thumbs.db', 'desktop.ini'}
+
+
+def _clean_member_name(raw_name: str, index: int) -> str:
+    norm = (raw_name or '').replace('\\', '/').strip('/')
+    base = PurePosixPath(norm).name
+    cleaned = ''.join(ch for ch in base if ch >= ' ' and ch != '\x7f').strip()
+    return cleaned or f'Tệp đính kèm {index}'
+
+
+def _unpack_zip_members(path: Path, work: Path, *, max_files: int = MAX_OCR_FILES) -> list[dict]:
+    work.mkdir(parents=True, exist_ok=True)
+    try:
+        zf = zipfile.ZipFile(path, 'r')
+    except zipfile.BadZipFile as exc:
+        raise ValueError('OCR_CORRUPT_ZIP_ARCHIVE') from exc
+    with zf:
+        infos = zf.infolist()
+        if len(infos) > MAX_ZIP_ENTRIES:
+            raise ValueError('OCR_ZIP_TOO_MANY_ENTRIES')
+        if any(i.filename.replace('\\', '/').strip('/').lower() == '[content_types].xml' for i in infos):
+            raise ValueError('OCR_OFFICE_DOCUMENT_NOT_SUPPORTED')
+        members = []
+        total_size = 0
+        for info in infos:
+            if info.is_dir():
+                continue
+            if ((info.external_attr >> 16) & 0o170000) == 0o120000:
+                raise ValueError('OCR_ZIP_UNSAFE_ENTRY')
+            if _should_ignore_zip_entry(info.filename):
+                continue
+            if info.flag_bits & 0x1:
+                raise ValueError('OCR_ZIP_ENCRYPTED_NOT_SUPPORTED')
+            if len(members) + 1 > max_files:
+                raise ValueError('OCR_EXCEEDS_10_FILES')
+            member_index = len(members) + 1
+            member_path = work / f'zip-member-{member_index}.bin'
+            hasher = hashlib.sha256()
+            member_size = 0
+            try:
+                with zf.open(info, 'r') as src, member_path.open('wb') as dst:
+                    while True:
+                        chunk = src.read(65536)
+                        if not chunk:
+                            break
+                        member_size += len(chunk)
+                        total_size += len(chunk)
+                        if member_size > MAX_SINGLE_FILE_BYTES:
+                            raise ValueError('OCR_FILE_EXCEEDS_25_MB')
+                        if total_size > MAX_ZIP_TOTAL_BYTES:
+                            raise ValueError('OCR_ZIP_EXCEEDS_50_MB')
+                        hasher.update(chunk)
+                        dst.write(chunk)
+            except zipfile.BadZipFile as exc:
+                raise ValueError('OCR_CORRUPT_ZIP_ARCHIVE') from exc
+            except NotImplementedError as exc:
+                raise ValueError('OCR_ZIP_UNSUPPORTED_COMPRESSION') from exc
+            if member_size == 0:
+                raise ValueError('OCR_EMPTY_DOCUMENT')
+            if _is_zip_path(member_path):
+                raise ValueError('OCR_NESTED_ARCHIVE_NOT_SUPPORTED')
+            members.append({
+                'name': _clean_member_name(info.filename, member_index),
+                'path': member_path,
+                'sha256': hasher.hexdigest(),
+            })
+        if not members:
+            raise ValueError('OCR_ZIP_EMPTY')
+        return members
+
+
+def _extract_single_file(path, work):
     ocr = engine()
-    pdf = path.read_bytes()[:5] == b'%PDF-'
+    with path.open('rb') as stream:
+        pdf = stream.read(5) == b'%PDF-'
     if pdf:
         if ocr.count_pdf_pages(path) > 100: raise ValueError('OCR_PDF_EXCEEDS_100_PAGES')
         texts = ocr.extract_native_pages(path)
@@ -114,6 +207,23 @@ def extract_file(path, work):
     return pages
 
 
+def extract_file(path, work):
+    path = Path(path)
+    work = Path(work)
+    if _is_zip_path(path):
+        members = _unpack_zip_members(path, work, max_files=MAX_OCR_FILES)
+        combined = []
+        for idx, member in enumerate(members, 1):
+            member_work = work / f'member-work-{idx}'
+            member_work.mkdir(parents=True, exist_ok=True)
+            for page in _extract_single_file(member['path'], member_work):
+                combined.append({**page, 'page_number': len(combined) + 1})
+        if not combined:
+            raise ValueError('OCR_EMPTY_DOCUMENT')
+        return combined
+    return _extract_single_file(path, work)
+
+
 def extract_revision(queue, ident, aid, actor):
     record = queue.article(aid)
     if record['replacement_article_id']:
@@ -121,7 +231,7 @@ def extract_revision(queue, ident, aid, actor):
         return child['id'],len((child['payload'].get('extraction') or {}).get('files',[]))
     files = sources(record['payload'])
     if not files: raise ValueError('NO_PDF_OR_IMAGE_SOURCE')
-    if len(files) > 10: raise ValueError('OCR_EXCEEDS_10_FILES')
+    if len(files) > MAX_OCR_FILES: raise ValueError('OCR_EXCEEDS_10_FILES')
     results = []
     folder = queue.root / 'ocr' / ident / aid
     folder.mkdir(parents=True, exist_ok=True)
@@ -131,15 +241,37 @@ def extract_revision(queue, ident, aid, actor):
         path = folder / f'source-{i + 1}.bin'
         download(source['url'], path)
         with tempfile.TemporaryDirectory(dir=folder) as work:
-            pages = extract_file(path, Path(work))
-        results.append({**source, 'sha256': hashlib.sha256(path.read_bytes()).hexdigest(), 'pages': pages})
+            work_path = Path(work)
+            if _is_zip_path(path):
+                remaining = MAX_OCR_FILES - len(results)
+                if remaining <= 0:
+                    raise ValueError('OCR_EXCEEDS_10_FILES')
+                members = _unpack_zip_members(path, work_path, max_files=remaining)
+                archive_sha = hashlib.sha256(path.read_bytes()).hexdigest()
+                for idx, member in enumerate(members, 1):
+                    member_work = work_path / f'member-work-{idx}'
+                    member_work.mkdir(parents=True, exist_ok=True)
+                    pages = extract_file(member['path'], member_work)
+                    results.append({
+                        **source,
+                        'name': member['name'],
+                        'archive_name': source['name'],
+                        'archive_sha256': archive_sha,
+                        'sha256': member['sha256'],
+                        'pages': pages,
+                    })
+            else:
+                if len(results) + 1 > MAX_OCR_FILES:
+                    raise ValueError('OCR_EXCEEDS_10_FILES')
+                pages = extract_file(path, work_path)
+                results.append({**source, 'sha256': hashlib.sha256(path.read_bytes()).hexdigest(), 'pages': pages})
     payload = dict(record['payload'])
     payload['content'] = payload.get('content', '') + '\n\n' + '\n\n'.join(
         f"[{file['name']} — trang {page['page_number']}]\n{page['text']}"
         for file in results for page in file['pages'])
     payload['extraction'] = {'parent_article_id': aid, 'engine': 'annual_reports/OCR_annuals.py',
                              'requires_review': True, 'files': results}
-    return queue.save_ocr_revision(ident, aid, payload, actor), len(files)
+    return queue.save_ocr_revision(ident, aid, payload, actor), len(results)
 
 
 @job_worker
