@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {focusContext,pointInBranch,projectBranches} from './branchModel.js';
+import {bundleGraphEdges} from './graphPresentation.js';
 const entry=(version,id='e')=>({query:{graph_version_id:version,entity_id:'company'},graph:{nodes:[{id:'company',type:'Company',label:'FPT'},{id:'p',type:'Person',label:'Người A'}],edges:[{id,source:'p',target:'company',type:'HOLDS_ROLE',attributes:{position:'Chủ tịch'},evidence_count:1}]}});
 test('collapsed graph retains center and four branch controls',()=>{
  const p=projectBranches('FPT',[entry('v1')],[]);assert.equal(p.nodes.length,5);assert.equal(p.facts.size,0);
@@ -16,6 +17,37 @@ test('expand/collapse keeps other branches and original evidence routing intact'
  assert.deepEqual(projectBranches('FPT',entries,['people','companies']),all);
 });
 test('empty sources do not manufacture business facts',()=>{assert.equal(projectBranches('VCB',[],['people']).facts.size,0);});
+
+function sourceEntry(version, documentId = 'doc', role = 'Chủ tịch') {
+ const result = entry(version, `edge-${version}`);
+ result.graph.meta = {serving_scope:'SOURCE_DOCUMENT_ASSERTIONS'};
+ const [edge] = result.graph.edges;
+ edge.attributes.position = role;
+ edge.evidence_preview = {document_id:documentId};
+ result.graph.nodes[1].id = edge.source = `person-${version}`;
+ return result;
+}
+
+test('matching personnel claims across versions count once before pagination and retain both original facts',()=>{
+ const p = projectBranches('FPT',[sourceEntry('v1'),sourceEntry('v2'),sourceEntry('v3','another-doc')],['people'],{people:1});
+ assert.equal(p.groups[0].total,2);
+ assert.equal(p.groups[0].shown,1);
+ const [person] = p.nodes.filter(node=>node.type==='Person');
+ const edges=p.edges.filter(edge=>!edge.ui);
+ assert.deepEqual(edges.map(edge=>edge.source),[person.id,person.id]);
+ const bundle=bundleGraphEdges(edges);
+ assert.equal(bundle.drawn.length,1);
+ assert.deepEqual(bundle.byId.get(bundle.drawn[0].id),edges);
+ assert.deepEqual([...p.facts.values()].map(fact=>[fact.version,fact.edge.id]),[['v1','edge-v1'],['v2','edge-v2']]);
+});
+
+test('different roles and ambiguous same-name people within one version stay separate',()=>{
+ const first = sourceEntry('v1');
+ first.graph.nodes.push({id:'other',type:'Person',label:'Người A'});
+ first.graph.edges.push({...first.graph.edges[0],id:'another-edge',source:'other'});
+ const p = projectBranches('FPT',[first,sourceEntry('v2'),sourceEntry('v3','doc','Phó Chủ tịch')],['people']);
+ assert.equal(p.groups[0].total,4);
+});
 
 test('focus keeps direct neighbors and leaves other frames and evidence intact',()=>{
  const fixture=entry('v1');

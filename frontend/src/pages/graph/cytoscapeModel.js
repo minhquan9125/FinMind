@@ -64,7 +64,8 @@ export const graphStyles = [
   { selector:'node[kind = "Event"]', style:{shape:'diamond', 'background-color':'#f5f0fb', 'border-color':'#c4b2dc'} },
   { selector:'node.root', style:{width:82, height:82, shape:'roundrectangle', 'background-color':'#2166d8', 'border-color':'#2166d8', 'border-width':0, 'font-size':16, 'font-weight':700, color:'#194b86'} },
   { selector:'node.verified-image[kind = "Company"]', style:{
-    'background-color':'#ffffff', 'background-width':'86%', 'background-height':'77%', 'background-fit':'contain',
+    // Cytoscape applies contain after setting the image dimensions.
+    'background-color':'#ffffff', 'background-width':'auto', 'background-height':'auto', 'background-fit':'contain',
   } },
   { selector:'node.verified-image[kind = "Person"]', style:{
     'background-color':'#ffffff', 'background-fit':'cover',

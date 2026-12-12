@@ -1,25 +1,34 @@
-import { useEffect, useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import AppIcon from '../../shared/ui/AppIcon.jsx';
 import { citationView } from './citationView.js';
 
-export default function EvidencePanel({ result, question, highlightedCitation = null }) {
+export default function EvidencePanel({ result, question, request }) {
   const sources = citationView(result);
-  const cardRefs = useRef({});
+  const panel = useRef(null);
+  const highlightedCitation = request?.citationNumber;
 
-  useEffect(() => {
-    if (highlightedCitation != null && cardRefs.current[highlightedCitation]) {
-      cardRefs.current[highlightedCitation].scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  useLayoutEffect(() => {
+    if (!request || !panel.current?.getClientRects().length) return;
+    const scroller = panel.current.parentElement;
+    const card = panel.current.querySelector('[data-highlighted]');
+    const passage = card?.querySelector('.desk-evidence-passage');
+    if (passage) passage.open = true;
+    let top = 0;
+    if (card) {
+      top = scroller.scrollTop + card.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 12;
     }
-  }, [highlightedCitation, result]);
+    const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
+    scroller.scrollTo({ top, behavior });
+  }, [request, result]);
 
-  return <div className="desk-evidence-content">
+  return <div ref={panel} className="desk-evidence-content">
     <header><div className="desk-preview-kicker">Đối chiếu bằng chứng</div><h2>Nguồn tham khảo <span>{sources.length}</span></h2><p>{question || 'Nguồn của câu trả lời sẽ xuất hiện tại đây.'}</p></header>
     {sources.length ? <div className="desk-evidence-list">{sources.map(source => {
       const isHighlighted = highlightedCitation != null && source.citationNumber === highlightedCitation;
       return <article
         key={source.id}
-        ref={el => { if (source.citationNumber != null) cardRefs.current[source.citationNumber] = el; }}
-        className={`desk-evidence-card ${isHighlighted ? 'ring-2 ring-blue-500 bg-blue-50/30' : ''}`}
+        data-highlighted={isHighlighted ? '' : undefined}
+        className="desk-evidence-card"
       >
         <div className="desk-evidence-number">
           <span>{source.citationNumber ? `[${source.citationNumber}]` : '—'}</span>
@@ -27,7 +36,7 @@ export default function EvidencePanel({ result, question, highlightedCitation = 
         </div>
         <h3>{source.title}</h3>{source.location && <p className="desk-evidence-location">{source.location}</p>}
         {source.sourceNote && <p className="desk-evidence-location">{source.sourceNote}</p>}
-        {source.passage && <details open={isHighlighted ? true : undefined}><summary>Xem đoạn bằng chứng</summary><blockquote>{source.passage}</blockquote></details>}
+        {source.passage && <details className="desk-evidence-passage"><summary>Xem đoạn bằng chứng</summary><blockquote>{source.passage}</blockquote></details>}
         {source.rows.length > 0 && <details className="desk-source-locator"><summary>Vị trí dữ liệu</summary><p>{source.rows.join(', ')}</p></details>}
         {source.url && <a href={source.url} target="_blank" rel="noopener noreferrer">Mở nguồn gốc <AppIcon name="external" /></a>}
         {source.documentLinks.map((link, index) => <a key={index} href={link.url} target="_blank" rel="noopener noreferrer">{link.title}{link.page != null ? ` · Trang ${link.page}` : ''} <AppIcon name="external" /></a>)}

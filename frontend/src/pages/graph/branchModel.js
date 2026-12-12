@@ -8,8 +8,48 @@ export const BRANCHES=[
 ];
 export const BRANCH_FRAME_WIDTH = 620;
 
+const nodeKey = (branch, version, id) => JSON.stringify([branch, version, id]);
+const normalize = value => typeof value === 'string' ? value.normalize('NFC').trim().replace(/\s+/g,' ').toLowerCase() : '';
+
+function matchingPersonnel(entries) {
+ const claims = new Map(), memberships = new Map();
+ for (const {graph,query} of entries) {
+  if (graph.meta?.serving_scope !== 'SOURCE_DOCUMENT_ASSERTIONS') continue;
+  const version = query.graph_version_id;
+  const people = new Map(graph.nodes.filter(node=>node.type==='Person').map(node=>[node.id,node.label]));
+  for (const edge of graph.edges) {
+   if (edge.target !== query.entity_id || !BRANCHES[0].types.includes(edge.type)) continue;
+   const name = normalize(people.get(edge.source)), position = normalize(edge.attributes?.position);
+   const document = edge.evidence_preview?.document_id;
+   if (!name || !position || typeof document !== 'string' || !document.trim()) continue;
+   const {as_of,valid_from,valid_to} = edge.temporal || {};
+   const claim = JSON.stringify([name,position,edge.type,document,as_of,valid_from,valid_to]);
+   const node = nodeKey('people',version,edge.source);
+   const records = claims.get(claim) || [];
+   records.push({version,node,edge:nodeKey('people',version,edge.id)});
+   claims.set(claim,records);
+   const keys = memberships.get(node) || new Set();
+   keys.add(claim);
+   memberships.set(node,keys);
+  }
+ }
+ const aliases = new Map(), groupedEdges = new Map();
+ for (const [claim,records] of claims) {
+  const versions = new Set(records.map(record=>record.version));
+  const members = new Set(records.map(record=>record.node));
+  // Leave an ambiguous match alone when one version already has distinct people for the claim.
+  if (versions.size < 2 || members.size !== versions.size || records.some(record=>memberships.get(record.node).size !== 1)) continue;
+  for (const record of records) {
+   aliases.set(record.node,records[0].node);
+   groupedEdges.set(record.edge,claim);
+  }
+ }
+ return {aliases,groupedEdges};
+}
+
 export function projectBranches(ticker,entries,opened,limits={}){
  const center='ui:company',nodes=[{id:center,label:ticker,type:'Company',x:0,y:0}],edges=[],facts=new Map(),groups=[];
+ const {aliases,groupedEdges} = matchingPersonnel(entries);
  for(const [index,b] of BRANCHES.entries()){
   const upper = groups[index - 2];
    const bx = index % 2 ? 390 : -390;
@@ -18,9 +58,15 @@ export function projectBranches(ticker,entries,opened,limits={}){
   for(const {graph,query} of entries){
    const gid=query.graph_version_id;
    for(const e of graph.edges.filter(e=>b.types.includes(e.type))){
-    const nodeId=id=>id===query.entity_id?center:JSON.stringify([b.id,gid,id]);
-    const id=JSON.stringify([b.id,gid,e.id]);
-    allFacts.push({mapped:{...e,id,source:nodeId(e.source),target:nodeId(e.target)},original:{edge:e,version:gid,graph}});
+     const nodeId=id=>{
+      if(id===query.entity_id)return center;
+      const key=nodeKey(b.id,gid,id);
+      return aliases.get(key) || key;
+     };
+     const id=nodeKey(b.id,gid,e.id), personnelClaim=groupedEdges.get(id);
+     const mapped={...e,id,source:nodeId(e.source),target:nodeId(e.target)};
+     if(personnelClaim)mapped.personnelClaim=personnelClaim;
+     allFacts.push({mapped,original:{edge:e,version:gid,graph}});
     for(const endpoint of [e.source,e.target])if(endpoint!==query.entity_id){
      const n=graph.nodes.find(n=>n.id===endpoint),key=nodeId(endpoint);
      if(n && !members.some(n=>n.id===key)){

@@ -1,15 +1,18 @@
 import { useEffect, useRef, useState } from "react";
-import { useNavigate } from "../../app/router.jsx";
+import { useAuth, useNavigate } from "../../app/router.jsx";
 import CompanyPreviewHero from "./CompanyPreviewHero.jsx";
 import AppIcon from "../../shared/ui/AppIcon.jsx";
 import { Layers3, FileCheck2, MessagesSquare } from "lucide-react";
 import FinMindMark from "../../shared/ui/FinMindMark.jsx";
+import { PATHS } from "../../shared/paths.js";
 import LandingPointerGlow from "./LandingPointerGlow.jsx";
 import "./landingRefinement.css";
 
 /** Approved review layout, implemented as React; internal links keep router guards. */
 export default function HomePage() {
   const navigate = useNavigate();
+  const { isAuthenticated, isSessionExpired } = useAuth();
+  const brandHref = isAuthenticated && !isSessionExpired ? PATHS.dashboard : PATHS.home;
   const host = useRef(null);
   const [motionPaused, setMotionPaused] = useState(false);
   useEffect(() => {
@@ -61,7 +64,7 @@ export default function HomePage() {
         <LandingPointerGlow paused={motionPaused} />
         <header className="v4-nav">
           <div className="v4-width v4-nav-inner">
-            <a className="landing-brand" href="/">
+            <a className="landing-brand" href={brandHref}>
               <FinMindMark />
               <span>{"FinMind"}</span>
             </a>
@@ -375,7 +378,7 @@ export default function HomePage() {
           <div className="v4-width">
             <div className="v4-footer-top">
               <div className="v4-footer-brand">
-                <a className="landing-brand" href="/">
+                <a className="landing-brand" href={brandHref}>
                   <FinMindMark />
                   <span>{"FinMind"}</span>
                 </a>

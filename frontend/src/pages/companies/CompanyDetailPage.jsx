@@ -21,7 +21,7 @@ import {
 } from "../../shared/ui/index.js";
 import { userMenu } from "../../shared/navigation.js";
 import { getCompanyDetail } from "./detailApi.js";
-import { addRevealed } from "./visibleCompanies.js";
+import { addRevealed, recordCompanyVisit } from "./visibleCompanies.js";
 import { FACTS, formatFact, toPeriodCode, verification } from "./financials.js";
 import {
   followCompany,
@@ -132,7 +132,10 @@ export default function CompanyDetailPage() {
     setCompany(null);
     staleFirst(`companies/${ticker}`, () => getCompanyDetail(ticker), (data) => {
       if (cancelled) return;
-      if (data) addRevealed(userId, data.id);
+      if (data) {
+        addRevealed(userId, data.id);
+        recordCompanyVisit(userId, data);
+      }
       setCompany(data);
       setLoading(false);
     })

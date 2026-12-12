@@ -9,9 +9,21 @@ import { getDashboard } from "./api.js";
 import MarketOverview from "./MarketOverview.jsx";
 import MarketNews from "./MarketNews.jsx";
 import CompanyLogo from "../../shared/ui/CompanyLogo.jsx";
+import { getRecentCompanies } from "../companies/visibleCompanies.js";
+import { PATHS } from "../../shared/paths.js";
+
+function CompactCompanyLink({ company }) {
+  return <Link className="desk-compact-company" to={PATHS.companyDetail(company.ticker)}>
+    <CompanyLogo ticker={company.ticker} name={company.name} logoUrl={company.logoUrl} size="sm" />
+    <strong>{company.ticker}</strong>
+    <span>{company.name}</span>
+    <AppIcon name="chevron" />
+  </Link>;
+}
 
 export default function DashboardPage() {
   const { user } = useAuth();
+  const recentCompanies = getRecentCompanies(user?.id);
   const [dashboard, setDashboard] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -79,21 +91,7 @@ export default function DashboardPage() {
                 </p>
               ) : dashboard?.watchlist?.length ? (
                 dashboard.watchlist.map((company) => (
-                  <Link
-                    className="desk-compact-company"
-                    key={company.ticker}
-                    to={`/companies/${company.ticker}`}
-                  >
-                    <CompanyLogo
-                      ticker={company.ticker}
-                      name={company.name}
-                      logoUrl={company.logoUrl}
-                      size="sm"
-                    />
-                    <strong>{company.ticker}</strong>
-                    <span>{company.name}</span>
-                    <AppIcon name="chevron" />
-                  </Link>
+                  <CompactCompanyLink key={company.ticker} company={company} />
                 ))
               ) : (
                 <EmptyState
@@ -102,18 +100,10 @@ export default function DashboardPage() {
                 />
               )}
             </section>
-            <section className="approved-copilot-card">
-              <p>FINMIND RESEARCH COPILOT</p>
-              <h2>
-                Đi sâu hơn
-                <br />
-                với một câu hỏi.
-              </h2>
-              <span>Đọc doanh nghiệp cùng báo cáo và bằng chứng có nguồn.</span>
-              <Link to="/research">
-                Bắt đầu nghiên cứu <AppIcon name="arrow" />
-              </Link>
-            </section>
+            {recentCompanies.length > 0 && <section className="desk-side-section" aria-labelledby="dashboard-recent-companies">
+              <div className="desk-panel-heading"><h2 id="dashboard-recent-companies">Doanh nghiệp xem gần đây</h2></div>
+              {recentCompanies.map(company => <CompactCompanyLink key={company.ticker} company={company} />)}
+            </section>}
           </aside>
         </div>
         <footer className="approved-footer">

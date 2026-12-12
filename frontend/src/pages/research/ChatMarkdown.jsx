@@ -1,21 +1,22 @@
 import { Fragment } from 'react';
 import { isNumericCell, parseChatBlocks, parseInlineTokens } from './chatMarkdown.js';
 
-function InlineContent({ text, onCiteClick }) {
+function InlineContent({ text, citationAction }) {
   const tokens = parseInlineTokens(text);
   return tokens.map((token, idx) => {
     if (token.type === 'strong') {
-      return <strong key={idx} className="font-semibold text-slate-900"><InlineContent text={token.value} onCiteClick={onCiteClick} /></strong>;
+      return <strong key={idx} className="font-semibold text-slate-900"><InlineContent text={token.value} citationAction={citationAction} /></strong>;
     }
     if (token.type === 'code') {
       return <code key={idx} className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-xs text-slate-800">{token.value}</code>;
     }
     if (token.type === 'cite') {
-      return onCiteClick ? (
+      const onClick = citationAction?.(token.number);
+      return onClick ? (
         <button
           key={idx}
           type="button"
-          onClick={() => onCiteClick(token.number)}
+          onClick={onClick}
           title={`Xem nguồn tham khảo [${token.number}]`}
           className="research-inline-cite"
         >
@@ -42,7 +43,7 @@ function InlineContent({ text, onCiteClick }) {
   });
 }
 
-export default function ChatMarkdown({ content, onCiteClick }) {
+export default function ChatMarkdown({ content, citationAction }) {
   const blocks = parseChatBlocks(content);
   if (!blocks.length) {
     return <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{content}</p>;
@@ -54,7 +55,7 @@ export default function ChatMarkdown({ content, onCiteClick }) {
         if (block.type === 'heading') {
           return (
             <h3 key={bIdx} className="pt-1 text-sm font-bold text-slate-900">
-              <InlineContent text={block.text} onCiteClick={onCiteClick} />
+              <InlineContent text={block.text} citationAction={citationAction} />
             </h3>
           );
         }
@@ -70,7 +71,7 @@ export default function ChatMarkdown({ content, onCiteClick }) {
                         style={{ textAlign: block.aligns[hIdx] }}
                         className="border-b border-slate-200 px-3 py-2 font-semibold whitespace-nowrap"
                       >
-                        <InlineContent text={header} onCiteClick={onCiteClick} />
+                        <InlineContent text={header} citationAction={citationAction} />
                       </th>
                     ))}
                   </tr>
@@ -88,7 +89,7 @@ export default function ChatMarkdown({ content, onCiteClick }) {
                             style={{ textAlign: align }}
                             className={`px-3 py-2 align-top ${align === 'right' ? 'tabular-nums whitespace-nowrap font-medium text-slate-900' : 'text-slate-800'}`}
                           >
-                            <InlineContent text={cell} onCiteClick={onCiteClick} />
+                            <InlineContent text={cell} citationAction={citationAction} />
                           </td>
                         );
                       })}
@@ -104,7 +105,7 @@ export default function ChatMarkdown({ content, onCiteClick }) {
             <ul key={bIdx} className="list-disc space-y-1 pl-5">
               {block.items.map((item, iIdx) => (
                 <li key={iIdx} className="break-words">
-                  <InlineContent text={item} onCiteClick={onCiteClick} />
+                  <InlineContent text={item} citationAction={citationAction} />
                 </li>
               ))}
             </ul>
@@ -115,7 +116,7 @@ export default function ChatMarkdown({ content, onCiteClick }) {
             <ol key={bIdx} className="list-decimal space-y-1.5 pl-5" start={block.items[0]?.number || 1}>
               {block.items.map((item, iIdx) => (
                 <li key={iIdx} value={item.number} className="break-words">
-                  <InlineContent text={item.text} onCiteClick={onCiteClick} />
+                  <InlineContent text={item.text} citationAction={citationAction} />
                 </li>
               ))}
             </ol>
@@ -124,7 +125,7 @@ export default function ChatMarkdown({ content, onCiteClick }) {
         if (block.type === 'blockquote') {
           return (
             <blockquote key={bIdx} className="border-l-3 border-blue-300 bg-blue-50/40 py-1.5 pl-3 pr-2 text-slate-700">
-              <InlineContent text={block.text} onCiteClick={onCiteClick} />
+              <InlineContent text={block.text} citationAction={citationAction} />
             </blockquote>
           );
         }
@@ -133,7 +134,7 @@ export default function ChatMarkdown({ content, onCiteClick }) {
             {block.lines.map((line, lIdx) => (
               <Fragment key={lIdx}>
                 {lIdx > 0 && <br />}
-                <InlineContent text={line} onCiteClick={onCiteClick} />
+                <InlineContent text={line} citationAction={citationAction} />
               </Fragment>
             ))}
           </p>

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { addRevealed, getRevealed, visibleCompanies } from "./visibleCompanies.js";
+import * as companies from "./visibleCompanies.js";
+const { addRevealed, getRevealed, visibleCompanies } = companies;
 
 const covered = ["BID", "CMG", "CTG", "ELC", "FPT", "ICT", "ITD", "MBB", "TCB", "VCB"];
 const catalog = [
@@ -54,4 +55,16 @@ test("invalid or inaccessible storage is treated as empty", (t) => {
   Object.defineProperty(globalThis, "localStorage", { configurable: true, get() { throw new Error("blocked"); } });
   assert.deepEqual(getRevealed("alice"), []);
   assert.doesNotThrow(() => addRevealed("alice", "HPG"));
+});
+
+test("recent companies are capped, ordered by last visit, and isolated per account", (t) => {
+  const storage = new Map();
+  mockStorage(t, { value: { getItem: (key) => storage.get(key), setItem: (key, value) => storage.set(key, value) } });
+  assert.deepEqual(companies.getRecentCompanies("alice"), []);
+  for (const id of covered.slice(0, 6)) companies.recordCompanyVisit("alice", { id, name: `Company ${id}` });
+  companies.recordCompanyVisit("alice", { id: "ctg", name: "Updated CTG" });
+  companies.recordCompanyVisit("alice", { id: "../../invalid" });
+  assert.deepEqual(companies.getRecentCompanies("alice").map(({ ticker }) => ticker), ["CTG", "ICT", "FPT", "ELC", "CMG"]);
+  assert.equal(companies.getRecentCompanies("alice")[0].name, "Updated CTG");
+  assert.deepEqual(companies.getRecentCompanies("bob"), []);
 });

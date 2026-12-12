@@ -13,7 +13,8 @@ const navScroll = new Map();
 // groups: [{ label: "Nghiên cứu chính", items: [{ id, label, icon }] }]
 // The parent page owns activeId and decides what onSelect does.
 export default function Sidebar({ groups = [], activeId, onSelect, brand = "FinMind", badge, profile, onProfile, onLogout, renderIcon }) {
-  const { role } = useAuth();
+  const { role, isAuthenticated, isSessionExpired } = useAuth();
+  const signedIn = isAuthenticated && !isSessionExpired;
   const [menuOpen, setMenuOpen] = useState(false);
   const menuId = useId();
   const accountRef = useRef(null);
@@ -54,8 +55,11 @@ export default function Sidebar({ groups = [], activeId, onSelect, brand = "FinM
   return (
     <><aside className="fm-sidebar sticky top-0 flex h-screen w-16 shrink-0 self-start flex-col border-r border-[#E2E8F0] bg-white md:w-64">
       <div className="flex h-16 shrink-0 items-center justify-center gap-2 border-b border-[#F1F5F9] md:justify-start md:px-5">
-        <Link to="/" aria-label="FinMind trang chủ" className="approved-brand-mark"><FinMindMark /></Link>
-        <strong className="approved-sidebar-brand hidden text-base text-[#0F172A] md:block">{brand}<small>{badge === "ADMIN" ? "QUẢN TRỊ WORKSPACE" : "RESEARCH WORKSPACE"}</small></strong>
+        <Link to={signedIn ? PATHS.dashboard : PATHS.home} aria-label={signedIn ? "FinMind Tổng quan" : "FinMind trang chủ"}
+          className="inline-flex min-w-0 items-center gap-2.5">
+          <span className="approved-brand-mark"><FinMindMark /></span>
+          <strong className="approved-sidebar-brand hidden text-base text-[#0F172A] md:block">{brand}<small>{badge === "ADMIN" ? "QUẢN TRỊ WORKSPACE" : "RESEARCH WORKSPACE"}</small></strong>
+        </Link>
         {badge && badge !== "ADMIN" && <span className="hidden rounded bg-[#EFF6FF] px-1.5 py-0.5 text-[10px] font-semibold text-[#1D4ED8] md:block">{badge}</span>}
       </div>
       <nav ref={navRef} onScroll={event => navScroll.set(scrollKey, event.currentTarget.scrollTop)} aria-label={`${brand} menu`} className="flex-1 space-y-5 overflow-y-auto px-2 py-3 md:px-3">

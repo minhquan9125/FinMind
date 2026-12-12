@@ -107,7 +107,6 @@ export default function ResearchChat({ historyOpen, onHistoryClose, resetKey = 0
     finally { setExporting(false); }
   }
   const [sourceSelection, setSourceSelection] = useState(null);
-  const [highlightedCitation, setHighlightedCitation] = useState(null);
   const [sourcesOpen, setSourcesOpen] = useState(false);
   const [pins, setPins] = useState({ owner: null, ids: [], error: null });
   const pinView = pins.owner === owner ? pins : { ids: [], error: null };
@@ -132,7 +131,6 @@ export default function ResearchChat({ historyOpen, onHistoryClose, resetKey = 0
   const scroll = useRef(null);
   const lastMessageRef = useRef(null);
   const prevMsgCount = useRef(0);
-  const evidenceAsideRef = useRef(null);
   const composer = useRef(null);
   const questionHistory = useRef(null);
   const autoSubmittedRef = useRef("");
@@ -142,30 +140,26 @@ export default function ResearchChat({ historyOpen, onHistoryClose, resetKey = 0
   const lastResult = [...(snapshot?.messages || [])].reverse().find(m => m.role !== "user" && m.result)?.result;
   const chips = scopeChips(lastResult);
   const inspection = sourceInspection(snapshot, sourceSelection, owner);
-  const { result: inspectedResult, question: inspectedQuestion } = inspection;
+  const { result: inspectedResult, question: inspectedQuestion, request: evidenceRequest } = inspection;
 
   useEffect(() => {
     setSourcesOpen(false);
     setSourceSelection(null);
-    setHighlightedCitation(null);
     setExportError("");
   }, [owner, snapshot?.session_id]);
 
   function inspectSources(index, citationNumber = null) {
     if (!snapshot) return;
-    setSourceSelection({ owner, session: snapshot.session_id, index });
-    setHighlightedCitation(citationNumber);
+    setSourceSelection({ owner, session: snapshot.session_id, index, citationNumber });
     if (window.matchMedia('(max-width: 1100px)').matches) {
       setSourcesOpen(true);
-    } else if (citationNumber == null && evidenceAsideRef.current) {
-      evidenceAsideRef.current.scrollTo?.({ top: 0, behavior: 'smooth' });
     }
   }
 
   useEffect(() => {
     if (!composer.current) return;
-    composer.current.style.height = 'auto';
-    composer.current.style.height = `${Math.min(composer.current.scrollHeight, 144)}px`;
+    composer.current.style.height = '';
+    if (input) composer.current.style.height = `${Math.min(composer.current.scrollHeight, 144)}px`;
   }, [input]);
 
   const valid = epoch => generation.current === epoch;
@@ -279,6 +273,8 @@ export default function ResearchChat({ historyOpen, onHistoryClose, resetKey = 0
     const count = snapshot?.messages?.length || 0;
     if (pending !== null || view.error) {
       container.scrollTop = container.scrollHeight;
+    } else if (count === 0) {
+      container.scrollTop = 0;
     } else if (count !== prevMsgCount.current) {
       if (count > prevMsgCount.current && lastMessageRef.current) {
         lastMessageRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -410,7 +406,7 @@ export default function ResearchChat({ historyOpen, onHistoryClose, resetKey = 0
   const messages = snapshot?.messages || [];
 
   return <div className="desk-research-workbench"><section aria-label="Hội thoại nghiên cứu" className="research-chat flex min-w-0 min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-    <div className="research-context shrink-0 border-b border-slate-100 px-4 py-3">
+    {(snapshot || messages.length > 0 || exportError) && <div className="research-context shrink-0 border-b border-slate-100 px-4 py-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs text-amber-800">{modeLabel(snapshot)}</p>
         {messages.length > 0 && <div className="flex items-center gap-2" aria-label="Xuất đoạn chat">
@@ -430,12 +426,12 @@ export default function ResearchChat({ historyOpen, onHistoryClose, resetKey = 0
           <span className="text-blue-700">{chip.label}:</span> {chip.value}
         </li>)}
       </ul></details>}
-    </div>
+    </div>}
     <div ref={scroll} className="research-chat-log min-h-0 flex-1 space-y-4 overflow-y-auto p-3 sm:p-4" role="log" aria-label="Các lượt hỏi đáp" aria-live="polite">
       {!messages.length && !view.loading && <div className="research-empty">
-        <ResearchIcon name="document" /><p className="research-empty-kicker">Không gian nghiên cứu</p>
-        <h2>Bắt đầu từ một câu hỏi</h2><p>Tra cứu doanh nghiệp, báo cáo tài chính, báo cáo thường niên, giá cổ phiếu và tin tức trong kho dữ liệu đã kiểm chứng của FinMind.</p>
-        <div className="research-examples"><span>Ví dụ câu hỏi</span>{['Giới thiệu tổng quan về FPT', 'Doanh thu thuần FPT năm 2025 là bao nhiêu?', 'Hội đồng quản trị VCB gồm những ai?', 'Tin tức MBB mới nhất'].map(question => <button type="button" key={question} onClick={() => { setDraft({ owner, text: question }); composer.current?.focus(); }}>{question}<ResearchIcon name="send" /></button>)}</div>
+        <h2>Bắt đầu từ một câu hỏi</h2>
+        <p>Tra cứu doanh nghiệp, báo cáo tài chính, giá cổ phiếu và tin tức có nguồn.</p>
+        <div className="research-examples"><span>Câu hỏi gợi ý</span>{['Giới thiệu tổng quan về FPT', 'Doanh thu thuần FPT năm 2025 là bao nhiêu?', 'Hội đồng quản trị VCB gồm những ai?', 'Tin tức MBB mới nhất'].map(question => <button type="button" key={question} onClick={() => { setDraft({ owner, text: question }); composer.current?.focus({ preventScroll: true }); }}>{question}<ResearchIcon name="send" /></button>)}</div>
       </div>}
       {messages.map((message, index) => {
         const isLast = index === messages.length - 1;
@@ -454,7 +450,8 @@ export default function ResearchChat({ historyOpen, onHistoryClose, resetKey = 0
             </p>
             {message.role === "user"
               ? <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{message.content}</p>
-              : <ChatMarkdown content={message.content} onCiteClick={citations.length > 0 ? (num => inspectSources(index, num)) : undefined} />}
+              : <ChatMarkdown content={message.content} citationAction={num => citations.some(source => source.citationNumber === num)
+                ? () => inspectSources(index, num) : undefined} />}
             {outcomeNotice(message.result) && <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-900">{outcomeNotice(message.result)}</p>}
             {suggestions.length > 0 && <div className="mt-3 flex flex-wrap gap-2" aria-label="Gợi ý tiếp theo">
               {suggestions.map(item => <button key={item.id} type="button"
@@ -498,7 +495,7 @@ export default function ResearchChat({ historyOpen, onHistoryClose, resetKey = 0
           }}
           onChange={event => { questionHistory.current = null; setDraft({ owner, text: event.target.value }); }}
           aria-describedby="question-history-hint"
-          disabled={view.loading} placeholder="Nhập câu hỏi về doanh nghiệp, báo cáo tài chính, giá cổ phiếu hoặc tin tức..." autoComplete="off"
+          disabled={view.loading} placeholder="Nhập câu hỏi nghiên cứu…" autoComplete="off"
           className="h-11 min-w-0 flex-1 rounded-lg border border-slate-200 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-slate-100" />
         {view.loading && view.loadingKind === 'chat'
           ? <button key="stop" type="button" onClick={stopQuestion} aria-label="Dừng trả lời" className="h-11 rounded-lg bg-slate-800 px-4 text-sm font-semibold text-white hover:bg-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500"><ResearchIcon name="stop" /> Dừng</button>
@@ -534,7 +531,7 @@ export default function ResearchChat({ historyOpen, onHistoryClose, resetKey = 0
       </div>
     </Drawer>
   </section>
-    <aside ref={evidenceAsideRef} className="desk-evidence-panel" aria-label="Nguồn của câu trả lời đang xem"><EvidencePanel result={inspectedResult} question={inspectedQuestion} highlightedCitation={highlightedCitation} /></aside>
-    <div className="desk-mobile-evidence"><Drawer open={sourcesOpen} title="Nguồn tham khảo" onClose={() => setSourcesOpen(false)}><EvidencePanel result={inspectedResult} question={inspectedQuestion} highlightedCitation={highlightedCitation} /></Drawer></div>
+    <aside className="desk-evidence-panel" aria-label="Nguồn của câu trả lời đang xem"><EvidencePanel result={inspectedResult} question={inspectedQuestion} request={evidenceRequest} /></aside>
+    <div className="desk-mobile-evidence"><Drawer open={sourcesOpen} title="Nguồn tham khảo" onClose={() => setSourcesOpen(false)}><EvidencePanel result={inspectedResult} question={inspectedQuestion} request={evidenceRequest} /></Drawer></div>
   </div>;
 }

@@ -1,4 +1,4 @@
-.graph-guide .gg-main{display:grid;gap:16px;min-width:0;max-width:1600px;margin:0 auto;padding:0 clamp(14px,2.5vw,32px) 32px}
+.graph-guide .gg-main{display:grid;gap:16px;min-width:0;max-width:var(--workspace-content-width,1740px);margin-inline:0 auto;padding:0 var(--workspace-gutter,32px) 32px}
 .graph-guide .gg-controls{display:flex;align-items:start;gap:12px;position:relative;z-index:20}
 .graph-guide .gg-controls .fm-card{padding:0;border:1px solid #dce5f1;border-radius:10px;background:#fff;min-width:0}
 .graph-guide .gg-company-section{flex:0 1 360px}
@@ -10,6 +10,10 @@
 .graph-guide .gg-control-panel{position:absolute;left:0;right:0;top:calc(100% + 8px);max-height:min(70dvh,620px);overflow:auto;padding:24px;border:1px solid #dce5f1;border-radius:14px;background:#fff;box-shadow:0 12px 32px #1a355415}
 .graph-guide .gg-control-panel>p{font-size:13px;line-height:1.6;color:#64748b;margin-bottom:16px}
 .graph-guide .gg-company-section .gg-control-panel{container-type:inline-size}
+@media(prefers-reduced-motion:no-preference){
+ .graph-guide .gg-controls[data-initial=false] .gg-company-section[open]>.gg-control-panel{animation:gg-company-panel-in 220ms cubic-bezier(.215,.61,.355,1)}
+}
+@keyframes gg-company-panel-in{from{opacity:0}to{opacity:1}}
 .graph-guide .gg-controls[data-initial=true]{flex-wrap:wrap}
 .graph-guide .gg-controls[data-initial=true] .gg-company-section{flex:1 1 100%;padding:8px}
 .graph-guide .gg-controls[data-initial=true] .gg-company-section .gg-control-panel{position:static;max-height:none;border:0;padding:4px 12px 12px;box-shadow:none}
@@ -150,7 +154,7 @@
 .graph-guide :is(button,input,select,a,summary):focus-visible{outline:2px solid #2166d8;outline-offset:3px}
 @media(min-width:1100px){.graph-guide .gg-map-layout[data-inspector=true]{grid-template-columns:minmax(0,1fr) 300px}.graph-guide .gg-selected:not(.gg-selection-picker){max-height:calc(var(--gg-stage-height) + 52px);overflow-y:auto}}
 @media(max-width:760px){
- .graph-guide .gg-main{gap:12px;padding:0 10px 24px}
+ .graph-guide .gg-main{gap:12px;padding-bottom:24px}
  .graph-guide .gg-results{border-radius:12px}
  .graph-guide .gg-controls{gap:8px}.graph-guide .gg-company-section{flex:1}.graph-guide :is(.gg-company-section,.gg-advanced)>summary{padding:10px;gap:6px;font-size:12px}
  .graph-guide .gg-company-section>summary span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

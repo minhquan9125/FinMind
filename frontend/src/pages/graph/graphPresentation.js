@@ -83,7 +83,8 @@ export function graphTooltip(text) {
 export function bundleGraphEdges(edges) {
   const groups = new Map(), byId = new Map();
   for (const edge of edges) {
-    const key = JSON.stringify(edge.ui ? [edge.id] : [edge.source, edge.target, edge.type, edge.attributes?.position]);
+    const key = JSON.stringify(edge.ui ? [edge.id] : [edge.source, edge.target, edge.type,
+      edge.personnelClaim || edge.attributes?.position]);
     const records = groups.get(key) || [];
     if (records[0]?.contextOnly && !edge.contextOnly) records.unshift(edge);
     else records.push(edge);
@@ -91,6 +92,23 @@ export function bundleGraphEdges(edges) {
     byId.set(edge.id, records);
   }
   return { drawn: [...groups.values()].map(records => records[0]), byId };
+}
+
+export function combineRelationDetails(details) {
+  const excerpts = new Map();
+  const sourceRelations = details.map(({meta, relation, evidence}) => {
+    for (const item of evidence) {
+      const chunk = item.locator?.reconstruction?.source_chunk_id || item.chunk_id;
+      const key = JSON.stringify([item.document_id, item.document_version, chunk, item.quote]);
+      const previous = excerpts.get(key);
+      if (!previous || (previous.open?.status !== 'AVAILABLE' && item.open?.status === 'AVAILABLE')) {
+        excerpts.set(key, item);
+      }
+    }
+    return {graph_version_id:meta.graph_version_id, relation_id:relation.id,
+      temporal:relation.temporal, review:relation.review, chunk_ids:evidence.map(item=>item.chunk_id)};
+  });
+  return {...details[0], evidence:[...excerpts.values()], sourceRelations};
 }
 
 export function groupGraphEdges(edges) {

@@ -71,6 +71,7 @@ export default function GraphPage() {
   const [companyInput,setCompanyInput] = useState(companySearch);
   const [catalogQuery,setCatalogQuery] = useState(companySearch);
   const [pendingCompanyKey,setPendingCompanyKey] = useState('');
+  const companyPicker = useRef(null);
   const [catalogRetry,setCatalogRetry] = useState(0);
   const viewPreference=useRef(false);
   const [view,setView] = useState(()=>window.matchMedia('(max-width: 760px)').matches?'list':'map'), [topic,setTopic] = useState('all');
@@ -209,6 +210,12 @@ export default function GraphPage() {
     setRetry(n => n + 1);
   }
   function chooseCandidate(candidate){
+    const picker = companyPicker.current;
+    if (picker?.open) {
+      const returnFocus = picker.contains(document.activeElement);
+      picker.open = false;
+      if (returnFocus) picker.querySelector('summary')?.focus();
+    }
     setPendingCompanyKey('');
     change({graph_version_id:candidate.version.graph_version_id,entity_id:candidate.node.id,company:candidate.node.ticker || null,relation_type:[],from:null,to:null});
   }
@@ -236,7 +243,7 @@ export default function GraphPage() {
     </DeskHeader>
     <main className="gg-main">
       <div className="gg-controls" data-initial={!rootId}>
-      <details className="fm-card gg-company-section" open={!rootId || Boolean(pendingCompanyKey)}><summary><Building2 size={17} aria-hidden="true"/><span>{rootId?`Doanh nghiệp · ${selectedCompany?.ticker || root?.label || "Đang xem"}`:"Chọn doanh nghiệp"}</span><ChevronDown size={15} aria-hidden="true"/></summary><div className="gg-control-panel">
+      <details ref={companyPicker} className="fm-card gg-company-section" open={!rootId || Boolean(pendingCompanyKey)}><summary><Building2 size={17} aria-hidden="true"/><span>{rootId?`Doanh nghiệp · ${selectedCompany?.ticker || root?.label || "Đang xem"}`:"Chọn doanh nghiệp"}</span><ChevronDown size={15} aria-hidden="true"/></summary><div className="gg-control-panel">
         <form className="gg-company-search-form" onSubmit={e=>{e.preventDefault();setCatalogQuery(companyInput.trim());setCatalogRetry(n=>n+1);}}><label className="gg-company-search">Tìm doanh nghiệp trong phạm vi dữ liệu<input value={companyInput} onChange={e=>setCompanyInput(e.target.value)} placeholder="Nhập tên doanh nghiệp hoặc mã cổ phiếu" aria-label="Tìm doanh nghiệp"/></label><Button type="submit" disabled={catalog.loading || versions.loading}>Tìm doanh nghiệp</Button>{catalogQuery && <Button variant="ghost" onClick={()=>{setCompanyInput('');setCatalogQuery('');}}>Hiện toàn bộ</Button>}</form>
         {versions.loading || catalog.loading ? <p role="status">Đang tìm các doanh nghiệp có quan hệ đã công bố…</p> : versions.error || catalog.error ? <ErrorState message={(versions.error || catalog.error).message} onRetry={refresh}/> : <>
           <p className="gg-scope-note">Chọn doanh nghiệp để khám phá các quan hệ và nguồn bằng chứng.</p><div className="gg-company-grid gg-entity-grid">{filteredCompanies.map(company=>{

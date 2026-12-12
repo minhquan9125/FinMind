@@ -6,7 +6,7 @@ import GraphLegend, {GraphMarker} from './GraphLegend.jsx';
 import GraphViewport from './GraphViewport.jsx';
 import {ArrowUpRight, Building2, CalendarDays, Landmark, Users, X} from 'lucide-react';
 import {BRANCHES,projectBranches,focusContext} from './branchModel.js';
-import {bundleGraphEdges,displayDate} from './graphPresentation.js';
+import {bundleGraphEdges,combineRelationDetails,displayDate} from './graphPresentation.js';
 import {graphNodeType} from './graphTypes.js';
 import {relationSentence} from './graphDiscovery.js';
 import {graphImages} from './graphImages.js';
@@ -67,12 +67,18 @@ export default function BranchExplorer({api,company,initialGraph,initialQuery,Ev
   void ensureSources();
  }
  async function evidence(id){
-  const fact=projectionRef.current.facts.get(id);if(!fact)return;
+  const facts=projectionRef.current.facts;
+  const fact=facts.get(id);if(!fact)return;
+  const group=bundles.byId.get(id);
+  const records=group?.[0]?.personnelClaim ? group.map(edge=>facts.get(edge.id)) : [fact];
   if(document.fullscreenElement)await document.exitFullscreen().catch(()=>{});
   detailAbort.current?.abort();const controller=new AbortController();detailAbort.current=controller;
   setSelected(fact);setDetail(null);setDetailError('');
-  try{const result=await api.relation(fact.edge.id,fact.version,fact.edge,{signal:controller.signal});if(!controller.signal.aborted)setDetail(result);}
-  catch(e){if(!controller.signal.aborted)setDetailError(e.message);}
+  const results=await Promise.allSettled(records.map(record=>api.relation(record.edge.id,record.version,record.edge,{signal:controller.signal})));
+  if(controller.signal.aborted)return;
+  const loaded=results.filter(result=>result.status==='fulfilled').map(result=>result.value);
+  if(!loaded.length){setDetailError(results[0].reason.message);return;}
+  setDetail(records.length===1 ? loaded[0] : {...combineRelationDetails(loaded),missingSources:records.length-loaded.length});
  }
  function closeEvidence(){
   detailAbort.current?.abort();setSelected(null);setDetail(null);setDetailError('');
@@ -84,8 +90,9 @@ export default function BranchExplorer({api,company,initialGraph,initialQuery,Ev
  useEffect(()=>{if(pendingBranch.current){network.current?.frame();pendingBranch.current=null;}},[projection]);
  const visibleEntities=projection.nodes.filter(node=>node.type!=='Branch');
  const shownEntities=visibleEntities.filter(node=>focus.visibleNodeIds.has(node.id)).length;
- const shownFacts=[...projection.facts.keys()].filter(id=>focus.visibleEdgeIds.has(id)).length;
- const selectedFacts=[...projection.facts.entries()].filter(([id])=>{const e=projection.edges.find(e=>e.id===id);return e.source===selectedNode||e.target===selectedNode;});
+ const displayedFacts=projection.edges.filter(edge=>!edge.ui && (!edge.personnelClaim || bundles.byId.get(edge.id)[0].id===edge.id));
+ const shownFacts=displayedFacts.filter(edge=>focus.visibleEdgeIds.has(edge.id)).length;
+ const selectedFacts=displayedFacts.filter(edge=>edge.source===selectedNode||edge.target===selectedNode);
  const selectedType=focusedNode && graphNodeType(focusedNode.type);
  return <div className="gg-branch-explorer">
  <div className="gg-branch-tools" role="group" aria-label="Nhóm quan hệ">
@@ -126,11 +133,12 @@ export default function BranchExplorer({api,company,initialGraph,initialQuery,Ev
      {focusedImage && <img className="gg-inspector-thumb" data-kind={focusedNode.type} src={focusedImage} alt="" loading="lazy"/>}
      <strong>{focusedNode.label}</strong>
     </div>
-    {selectedFacts.length ? selectedFacts.map(([id,fact])=>{
+    {selectedFacts.length ? selectedFacts.map(({id,personnelClaim})=>{
+     const fact=projection.facts.get(id);
      const date=fact.edge.temporal?.as_of || fact.edge.temporal?.valid_from || fact.edge.temporal?.valid_to;
      return <button className="gg-fact-row" type="button" key={id} onClick={()=>evidence(id)}>
       <span>{relationSentence(fact.edge,fact.graph.nodes)}</span>
-       <small><ArrowUpRight size={14} aria-hidden="true"/>Xem {fact.edge.evidence_count} bằng chứng{date && ` · ${displayDate(date)}`}</small>
+       <small><ArrowUpRight size={14} aria-hidden="true"/>{personnelClaim?'Xem bằng chứng':`Xem ${fact.edge.evidence_count} bằng chứng`}{date && ` · ${displayDate(date)}`}</small>
      </button>;
     }) : <p>Mở nhánh để xem các liên hệ đã ghi nhận.</p>}
     </> : <p>Có thể chọn từ danh sách hoặc bấm trực tiếp trên sơ đồ.</p>}
