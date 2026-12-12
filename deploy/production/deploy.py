@@ -211,6 +211,11 @@ class Deployer:
             print('DEFERRED_ACTIVE_DATA_JOB', flush=True)
             return
         if shutil.disk_usage(self.home).free < 2 * 1024**3:
+            try:
+                self.cleanup()
+            except Exception:
+                pass
+        if shutil.disk_usage(self.home).free < 2 * 1024**3:
             raise RuntimeError('Less than 2 GiB free; deployment deferred')
         release = self.home / 'releases' / revision
         release.mkdir(parents=True, exist_ok=True)
@@ -251,6 +256,10 @@ class Deployer:
         for image in images:
             if image not in keep_images and re.fullmatch(r'finmind-(backend|frontend):auto-[0-9a-f]{12}',image):
                 subprocess.run(['docker','image','rm',image], stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        subprocess.run(['docker','builder','prune','-f','--keep-storage','2GB'],
+                       stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        subprocess.run(['docker','image','prune','-f'],
+                       stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
 
 
 def main():

@@ -86,4 +86,8 @@ def test_artifact_retention_cannot_remove_persistent_data_or_foreign_images(tmp_
     assert (home/'releases'/current/'context').exists()
     assert (home/'releases'/previous/'context').exists()
     assert (persistent/'keep').read_text()=='data'
-    assert calls==[['docker','image','rm','finmind-backend:auto-aaaaaaaaaaaa']]
+    assert calls==[
+        ['docker','image','rm','finmind-backend:auto-aaaaaaaaaaaa'],
+        ['docker','builder','prune','-f','--keep-storage','2GB'],
+        ['docker','image','prune','-f'],
+    ]
