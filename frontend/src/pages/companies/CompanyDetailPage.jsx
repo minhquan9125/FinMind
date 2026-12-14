@@ -624,9 +624,19 @@ export default function CompanyDetailPage() {
                                     : ""}
                                 </span>
                               </div>
+                              {selectedFinancial.status === "MISMATCH" && (
+                                <p className="mt-1.5 text-[11px] text-rose-900">
+                                  ⚠ Lưu ý đối chiếu: Số liệu tự lập/tổng hợp kỳ này có thể chênh lệch so với báo cáo sau soát xét hoặc kiểm toán.
+                                </p>
+                              )}
                               {selectedFinancial.status === "PARTIAL" && (
                                 <p className="mt-1.5 text-[11px] text-amber-900">
-                                  ⚠ Lưu ý đối chiếu: Một phần chỉ tiêu kỳ này lấy từ nguồn dữ liệu tổng hợp, chưa đối chiếu đủ toàn bộ với BCTC PDF gốc.
+                                  ⚠ Lưu ý đối chiếu: Một phần chỉ tiêu kỳ này lấy từ nguồn dữ liệu tổng hợp, mới đối chiếu một phần với báo cáo kiểm toán (PDF).
+                                </p>
+                              )}
+                              {!["VERIFIED", "PARTIAL", "MISMATCH"].includes(selectedFinancial.status) && (
+                                <p className="mt-1.5 text-[11px] text-slate-600">
+                                  Số liệu kỳ này ghi nhận từ báo cáo định kỳ đã công bố, chưa có bản đối chiếu kiểm toán.
                                 </p>
                               )}
                             </div>
@@ -728,9 +738,11 @@ export default function CompanyDetailPage() {
                                 role="note"
                                 className="mt-4 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800"
                               >
-                                Số liệu kỳ này lệch so với BCTC gốc khi đối
-                                chiếu. Hãy kiểm tra lại tài liệu ở tab “Báo cáo
-                                &amp; nguồn” trước khi dùng.
+                                Số liệu kỳ này có thể lệch so với báo cáo kiểm
+                                toán/soát xét (do điều chỉnh sau kiểm toán hoặc
+                                khác thời điểm tổng hợp). Hãy tham khảo tài liệu
+                                ở tab “Báo cáo &amp; nguồn” khi cần đối chiếu
+                                chi tiết.
                               </p>
                             )}
                           </>
@@ -746,10 +758,10 @@ export default function CompanyDetailPage() {
                     {activeTab === "reports" && (
                       <Card
                         title="Báo cáo & nguồn công bố"
-                        description="BCTC gốc (PDF) đã dùng để đối chiếu số liệu"
+                        description="Tài liệu BCTC công bố / kiểm toán (PDF) dùng để đối chiếu số liệu"
                       >
                         {company.reports.length === 0 && (
-                          <EmptyState title="Chưa có BCTC gốc đã lưu cho mã này" />
+                          <EmptyState title="Chưa có tài liệu BCTC đối chiếu đã lưu cho mã này" />
                         )}
                         <div className="space-y-3">
                           {company.reports.map((report) => {

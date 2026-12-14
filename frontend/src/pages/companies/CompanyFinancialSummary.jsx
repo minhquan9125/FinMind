@@ -158,7 +158,7 @@ export default function CompanyFinancialSummary({ company, selected }) {
                 <small>{selected.label || selected.period}</small>
                 {state && rawEntry?.status === "MISMATCH" && (
                   <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-semibold text-rose-800">
-                    ⚠ Lệch BCTC
+                    ⚠ Có thể lệch kiểm toán
                   </span>
                 )}
                 {state && rawEntry?.status === "PARTIAL" && (

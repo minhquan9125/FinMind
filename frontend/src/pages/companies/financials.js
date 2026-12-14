@@ -59,11 +59,11 @@ export function formatFact(fact, kind) {
 }
 
 export const VERIFICATION = {
-  VERIFIED: { label: "Khớp BCTC gốc", tone: "success" },
-  PARTIAL: { label: "Đối chiếu một phần", tone: "warning" },
-  MISMATCH: { label: "Lệch so với BCTC gốc", tone: "error" },
+  VERIFIED: { label: "Khớp báo cáo kiểm toán", tone: "success" },
+  PARTIAL: { label: "Đối chiếu kiểm toán một phần", tone: "warning" },
+  MISMATCH: { label: "Có thể lệch so với kiểm toán", tone: "error" },
 };
-export const verification = (status) => VERIFICATION[status] || { label: "Chưa đối chiếu BCTC", tone: "neutral" };
+export const verification = (status) => VERIFICATION[status] || { label: "Chưa đối chiếu kiểm toán", tone: "neutral" };
 
 // Old links use FY2025 / Q2/2026; the API uses 2025-YEAR / 2026-Q2.
 export function toPeriodCode(value) {

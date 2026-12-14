@@ -18,7 +18,11 @@ test("old period links map to API period codes", () => {
   assert.equal(toPeriodCode("2026-Q3"), "2026-Q3");
   assert.equal(toPeriodCode("bad"), "");
   assert.equal(verification(null).tone, "neutral");
+  assert.equal(verification(null).label, "Chưa đối chiếu kiểm toán");
+  assert.equal(verification("VERIFIED").label, "Khớp báo cáo kiểm toán");
+  assert.equal(verification("PARTIAL").label, "Đối chiếu kiểm toán một phần");
   assert.equal(verification("MISMATCH").tone, "error");
+  assert.equal(verification("MISMATCH").label, "Có thể lệch so với kiểm toán");
 });
 
 test("unknown company is null, other errors keep their status", async () => {
