@@ -11,13 +11,15 @@ const eventTypes = new Set(['INVOLVES', 'APPOINTS', 'DISMISSES', 'RESIGNS', 'REQ
 const companyTypes = new Set(['HAS_SUBSIDIARY', 'HAS_ASSOCIATE', 'COOPERATES_WITH', 'OWNS_SHARES']);
 export const isEventRelation = edge => eventTypes.has(edge.type);
 
-export function showsEntitySubtitle(node, edge) {
-  if (node?.type === 'Person') return edge.type === 'HOLDS_ROLE' || edge.type === 'FORMER_ROLE';
-  return node?.type === 'Company' && companyTypes.has(edge.type);
+export function showsEntitySubtitle() {
+  // Relationships always belong to connecting edges, never glued under entity names.
+  return false;
 }
 
 export function relationTag(edge) {
-  if (edge.type === 'HOLDS_ROLE' && edge.attributes?.position) return edge.attributes.position;
+  const position = edge.attributes?.position;
+  if (edge.type === 'HOLDS_ROLE' && position) return position;
+  if (edge.type === 'FORMER_ROLE' && position) return `Từng giữ: ${position}`;
   return isPersonnelRelation(edge) ? relationLabel(edge) : relationNames[edge.type] || edge.type;
 }
 

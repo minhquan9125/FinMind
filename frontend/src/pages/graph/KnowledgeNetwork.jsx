@@ -103,11 +103,11 @@ export default forwardRef(function KnowledgeNetwork({ nodes, edges, rootId, visi
         name:'preset', fit:false,
         positions:node => {
           const [x,y] = positions.get(node.data('originalId'));
-          return {x:x*54,y:y*54};
+          return {x:x*60,y:y*58};
         },
       } : {name:'fcose', quality:'proof', randomize:true, fit:false, animate:false,
-        padding:48, nodeDimensionsIncludeLabels:true, nodeSeparation:75,
-        idealEdgeLength:140, nodeRepulsion:6000, numIter:1600,
+        padding:48, nodeDimensionsIncludeLabels:true, nodeSeparation:82,
+        idealEdgeLength:168, nodeRepulsion:6800, numIter:1600,
         packComponents:false, fixedNodeConstraint:cy.getElementById(nodeKey(rootId)).length ? [{nodeId:nodeKey(rootId),position:{x:0,y:0}}] : undefined,
       });
       layout.current.run();

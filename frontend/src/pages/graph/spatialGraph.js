@@ -1,4 +1,4 @@
-import { isEventRelation, relationLabel } from './graphPresentation.js';
+import { isEventRelation, relationTag } from './graphPresentation.js';
 
 const ringCapacity = 12;
 
@@ -78,7 +78,7 @@ export function spatialLayout(nodes, edges, rootId) {
 
 export function relationshipLabels(edges, rootId, selectedNodeId, selectedEdgeId) {
   const meaningful = edges.filter(edge => !edge.ui && !edge.contextOnly);
-  if (meaningful.length <= 10) return new Set(meaningful.map(edge => edge.id));
+  if (meaningful.length <= 24) return new Set(meaningful.map(edge => edge.id));
   const related = id => selectedNodeId && (id.source === selectedNodeId || id.target === selectedNodeId);
   const toRoot = edge => edge.source === rootId || edge.target === rootId;
   const ordered = [
@@ -88,10 +88,10 @@ export function relationshipLabels(edges, rootId, selectedNodeId, selectedEdgeId
     ...meaningful.filter(edge => toRoot(edge) && ['HOLDS_ROLE','FORMER_ROLE','APPOINTS','DISMISSES','RESIGNS','REQUESTS_RESIGNATION'].includes(edge.type)),
     ...meaningful.filter(toRoot),
   ];
-  return new Set([...new Set(ordered.map(edge => edge.id))].slice(0, 10));
+  return new Set([...new Set(ordered.map(edge => edge.id))].slice(0, 24));
 }
 
 export function spatialRelationLabel(edge) {
   if (edge.ui) return 'Mở nguồn';
-  return relationLabel(edge);
+  return relationTag(edge);
 }

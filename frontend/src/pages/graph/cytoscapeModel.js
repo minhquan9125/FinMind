@@ -1,4 +1,4 @@
-import { compactLabel, isEventRelation, isPersonnelRelation, relationLabel, relationNames, relationTag, showsEntitySubtitle } from './graphPresentation.js';
+import { compactLabel, isEventRelation, isPersonnelRelation, relationLabel, relationTag } from './graphPresentation.js';
 import { graphImages } from './graphImages.js';
 
 export const nodeKey = id => `node:${id}`;
@@ -21,29 +21,21 @@ function badge(node, root) {
 export function graphElements(nodes, edges, rootId) {
   const entities = new Map(nodes.map(node => [node.id,node]));
   const images = graphImages(nodes, edges);
-  const attached = new Map();
-  const inlineEdges = new Set();
-  for (const edge of edges) {
-    if (edge.ui || edge.contextOnly || !entities.has(edge.source) || !entities.has(edge.target)) continue;
-    const leaf = edge.source === rootId ? edge.target : edge.target === rootId ? edge.source : null;
-    if (!leaf || attached.has(leaf) || !showsEntitySubtitle(entities.get(leaf),edge)) continue;
-    attached.set(leaf, relationTag(edge));
-    inlineEdges.add(edge.id);
-  }
   return [
     ...nodes.map(node => ({ group:'nodes', data:{
       id:nodeKey(node.id), originalId:node.id, kind:node.type,
-      label:[compactLabel(node.label || node.ticker || node.id, 23, 2), attached.get(node.id)].filter(Boolean).join('\n'),
+      label:compactLabel(node.label || node.ticker || node.id, 23, 2),
       fullLabel:node.label || node.id, badge:images.get(node.id) || badge(node, node.id === rootId),
     }, classes:[node.id === rootId ? 'root' : '', images.has(node.id) ? 'verified-image' : ''].join(' ') })),
     ...edges.filter(edge => entities.has(edge.source) && entities.has(edge.target)).map(edge => ({ group:'edges', data:{
       id:edgeKey(edge.id), originalId:edge.id, source:nodeKey(edge.source), target:nodeKey(edge.target),
-      caption:relationLabel(edge), shortCaption:edge.ui ? 'Mở nguồn' : relationNames[edge.type] || edge.type,
+      caption:relationLabel(edge),
+      shortCaption:edge.ui ? 'Mở nguồn' : compactLabel(relationTag(edge), 24, 2),
     }, classes:[
       edge.type === 'COOPERATES_WITH' ? 'collaboration' : '',
       edge.ui || edge.contextOnly ? 'context' : '',
       isEventRelation(edge) ? 'event-relation' : isPersonnelRelation(edge) ? 'personnel' : '',
-      !edge.ui && !edge.contextOnly && !inlineEdges.has(edge.id) ? 'edge-label' : '',
+      !edge.ui && !edge.contextOnly ? 'edge-label' : '',
     ].join(' ') })),
   ];
 }
@@ -79,8 +71,9 @@ export const graphStyles = [
     'arrow-scale':.95, 'curve-style':'bezier', 'control-point-step-size':48,
     'line-opacity':.85, 'overlay-opacity':0, 'font-family':'Inter, Segoe UI, sans-serif',
     'font-size':11, color:'#47698e', 'text-wrap':'wrap', 'text-max-width':190,
-    'text-background-color':'#ffffff', 'text-background-opacity':1, 'text-background-padding':5,
-    'text-background-shape':'roundrectangle', 'text-rotation':'none', 'text-margin-y':-12,
+    'text-background-color':'#ffffff', 'text-background-opacity':1, 'text-background-padding':4,
+    'text-background-shape':'roundrectangle', 'text-border-color':'#dfe8f3', 'text-border-width':1,
+    'text-border-opacity':1, 'text-rotation':'none', 'text-margin-y':0,
   }},
   { selector:'edge.event-relation', style:{'line-color':'#9877b6','target-arrow-color':'#76549a',color:'#633988'} },
   { selector:'edge.personnel', style:{'line-color':'#68a49f', 'target-arrow-color':'#377f7a'} },
