@@ -46,31 +46,12 @@ def _validate(values):
 
 def runtime_retrieval_config(root=None):
     bounds_view = {k: {'min': lo, 'max': hi} for k, (lo, hi) in BOUNDS.items()}
-    try:
-        path = _runtime_path(root)
-        if path.is_file():
-            raw = json.loads(path.read_text(encoding='utf-8'))
-            if isinstance(raw, dict) and isinstance(raw.get('values'), dict):
-                vals = _validate(raw['values'])
-                is_default = vals == DEFAULTS
-                return {
-                    'values': vals,
-                    'defaults': dict(DEFAULTS),
-                    'bounds': bounds_view,
-                    'fixed': dict(FIXED),
-                    'source': 'default' if is_default else 'runtime',
-                    'updated_at': raw.get('updated_at'),
-                    'updated_by': raw.get('updated_by'),
-                    'reason': raw.get('reason') or '',
-                }
-    except Exception:
-        pass
     return {
         'values': dict(DEFAULTS),
         'defaults': dict(DEFAULTS),
         'bounds': bounds_view,
         'fixed': dict(FIXED),
-        'source': 'default',
+        'source': 'fixed',
         'updated_at': None,
         'updated_by': None,
         'reason': '',
