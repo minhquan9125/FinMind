@@ -139,10 +139,10 @@ export function parseChatBlocks(rawText) {
   return blocks;
 }
 
-const INLINE_PATTERN = /(\*\*[^*\n]+?\*\*|`[^`\n]+?`|\[[^\]]+?\]\(https?:\/\/[^\s)]+\)|https?:\/\/[^\s<>)"']+|\[\d{1,2}\])/g;
+const INLINE_PATTERN = /(\*\*[^*\n]+?\*\*|\*[^*\s][^*\n]*?[^*\s]\*|\*[^*\s]\*|`[^`\n]+?`|\[[^\]]+?\]\(https?:\/\/[^\s)]+\)|https?:\/\/[^\s<>)"']+|\[\d{1,2}\])/g;
 
 /**
- * Tokenize inline text into text, strong, code, link, and cite tokens.
+ * Tokenize inline text into text, strong, em, code, link, and cite tokens.
  */
 export function parseInlineTokens(text) {
   const input = String(text ?? '');
@@ -158,6 +158,8 @@ export function parseInlineTokens(text) {
     const raw = match[0];
     if (raw.startsWith('**') && raw.endsWith('**') && raw.length > 4) {
       tokens.push({ type: 'strong', value: raw.slice(2, -2) });
+    } else if (raw.startsWith('*') && raw.endsWith('*') && !raw.startsWith('**') && raw.length > 2) {
+      tokens.push({ type: 'em', value: raw.slice(1, -1) });
     } else if (raw.startsWith('`') && raw.endsWith('`') && raw.length > 2) {
       tokens.push({ type: 'code', value: raw.slice(1, -1) });
     } else if (/^\[\d{1,2}\]$/.test(raw)) {

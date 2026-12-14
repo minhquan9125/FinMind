@@ -165,7 +165,7 @@ SYNTHESIS_SYSTEM_PROMPT = (
     "     + **Nếu chỉ hỏi giá hiện tại/lịch sử** (VD: 'Giá FPT hiện tại'): Trả lời gọn trong **2–3 câu** (mức giá hiện tại/đóng cửa gần nhất, ngày ghi nhận, biến động ngắn hạn hoặc vị trí trong biên độ 52 tuần nếu có). **TUYỆT ĐỐI KHÔNG** kéo thêm hàng loạt chỉ báo MACD, Bollinger Bands, SMA60/200, tin tức doanh nghiệp hay số liệu BCTC vào!\n"
     "     + **Nếu hỏi 1 chỉ tiêu / 1 nhân sự / 1 thông tin đơn lẻ** (VD: 'Chủ tịch FPT là ai', 'EPS FPT 2025', 'ROE của VCB'): Trả lời thẳng trong **2–3 câu** kèm con số/năm ghi nhận và % so với cùng kỳ (nếu có).\n"
     "     + **Nếu hỏi nhanh 1 nhóm chỉ tiêu tài chính cơ bản** (VD: 'lợi nhuận của FPT', 'doanh thu VCB'): Trả lời bằng **1–2 câu kết luận chính + 1 bảng Markdown nhỏ gọn (tối đa 4–5 dòng cốt lõi nhất)** đúng trọng tâm câu hỏi (VD hỏi lợi nhuận chỉ nêu: Doanh thu thuần, Lợi nhuận gộp, LN trước thuế, LN sau thuế / LNST công ty mẹ kèm % YoY & biên LN ròng; nếu không nêu kỳ cụ thể và `financial_digest` có cả Năm gần nhất lẫn Quý mới nhất thì tóm gọn cả hai). **TUYỆT ĐỐI KHÔNG** kéo thêm chi phí bán hàng, chi phí QLDN, bảng cân đối kế toán, dòng tiền hay tin tức vào!\n"
-    "     + Cuối câu trả lời `CONCISE`, chỉ thêm **tối đa 1 dòng in nghiêng thật ngắn** gợi ý nếu người dùng muốn đào sâu (VD: *Gõ \"chi tiết hơn\" nếu bạn muốn xem phân tích kỹ thuật / cơ cấu chi tiết.*).\n\n"
+    "     + **TUYỆT ĐỐI KHÔNG** viết câu nhắc/gợi ý ở cuối câu trả lời (như `Gõ \"chi tiết hơn\"...`, `Gợi ý:...`, hay `*Gõ ...*`) ở bất kỳ chế độ nào, vì giao diện đã tự động hiển thị các nút bấm gợi ý bên dưới!\n\n"
     "   === TRƯỜNG HỢP B: `response_depth == 'STANDARD'` HOẶC `'DEEP'` (Hỏi phân tích, cơ cấu, nguyên nhân, so sánh, tư vấn đầu tư, hoặc yêu cầu 'chi tiết hơn') ===\n"
     "   - Mở đầu bằng **1 đoạn tóm tắt trọng tâm (2–3 câu)** trả lời thẳng câu hỏi kèm kết luận nổi bật.\n"
     "   - **Tính nhất quán khi người dùng gõ 'chi tiết hơn'**: PHẢI giữ đầy đủ tất cả các kỳ và chỉ tiêu cốt lõi đã có trong `financial_digest` / câu trả lời liền trước (ví dụ cả Quý mới nhất lẫn Năm gần nhất kèm đầy đủ Doanh thu thuần, Lợi nhuận gộp, LNTT, LNST, LNST công ty mẹ và % YoY — TUYỆT ĐỐI KHÔNG để `*Chưa cập nhật*` khi số đã có trong `financial_digest`!), đồng thời **mở rộng sâu hơn** vào cơ cấu chi phí (chi phí giá vốn, bán hàng, QLDN, tài chính), diễn biến biên lợi nhuận các tầng, dòng tiền HĐKD và thuyết minh mảng kinh doanh (nếu có).\n"
@@ -1587,6 +1587,101 @@ def _compact_prompt_passage(item: dict, *, has_bctc_digest: bool) -> str:
     return compact[:MAX_BCTC_PROMPT_CHARS]
 
 
+_TRAILING_TEXT_HINT_RE = re.compile(
+    r"(?:\n+|\s+)\*+\s*(?:Gõ|Nhập|Hỏi thêm|Gợi ý\s*:?|Bạn có thể (?:gõ|hỏi|chọn))[^*\n]*\*+\s*$"
+    r"|(?:\n+)\s*(?:Gõ|Gợi ý\s*:)\s*[\"“']?chi tiết hơn[\"”']?[^\n]*$",
+    re.I,
+)
+
+
+def _strip_trailing_text_hints(text: str) -> str:
+    out = text.strip()
+    while True:
+        nxt = _TRAILING_TEXT_HINT_RE.sub("", out).strip()
+        if nxt == out:
+            break
+        out = nxt
+    # Tidy accidental space between citation bracket and sentence punctuation: `[1] .` -> `[1].`
+    out = re.sub(r"(\[\d+\])\s+([.,;:])", r"\1\2", out)
+    return out
+
+
+def _build_followup_suggestions(plan: dict[str, Any]) -> list[dict[str, str]]:
+    """Build up to 3 clickable UI pill buttons (`result.suggestions`) tailored to intent & depth."""
+    intent = plan.get("intent") or "COMPANY_OVERVIEW"
+    depth = plan.get("response_depth") or "STANDARD"
+    companies = plan.get("companies") or []
+    sym = companies[0] if companies else None
+
+    if depth == "CONCISE":
+        if intent == "PRICE_AND_TECHNICAL":
+            pills = [{"id": "detail", "label": "Chi tiết hơn (chỉ báo kỹ thuật)", "reply": "Chi tiết hơn"}]
+            if sym:
+                pills.append({"id": f"profit_{sym.lower()}", "label": f"Lợi nhuận {sym}", "reply": f"Lợi nhuận của {sym}"})
+                pills.append({"id": f"news_{sym.lower()}", "label": f"Tin tức {sym} mới nhất", "reply": f"Tin tức {sym} mới nhất"})
+            return pills[:3]
+        if intent == "FINANCIAL_DEEP":
+            pills = [{"id": "detail", "label": "Chi tiết hơn (chi phí & dòng tiền)", "reply": "Chi tiết hơn"}]
+            if sym:
+                pills.append({"id": f"seg_{sym.lower()}", "label": f"Cơ cấu mảng doanh thu {sym}", "reply": f"Doanh thu {sym} đến từ mảng nào?"})
+                pills.append({"id": f"price_{sym.lower()}", "label": f"Giá {sym} hiện tại", "reply": f"Giá {sym} hiện tại"})
+            return pills[:3]
+        if intent == "ORG_AND_GRAPH":
+            pills = [{"id": "detail", "label": "Chi tiết hơn (toàn bộ ban lãnh đạo)", "reply": "Chi tiết hơn"}]
+            if sym:
+                pills.append({"id": f"sub_{sym.lower()}", "label": f"Công ty con của {sym}", "reply": f"Các công ty con của {sym}"})
+                pills.append({"id": f"profit_{sym.lower()}", "label": f"Lợi nhuận {sym}", "reply": f"Lợi nhuận của {sym}"})
+            return pills[:3]
+        if intent == "NEWS_AND_EVENTS":
+            pills = [{"id": "detail", "label": "Chi tiết hơn", "reply": "Chi tiết hơn"}]
+            if sym:
+                pills.append({"id": f"price_{sym.lower()}", "label": f"Giá {sym} hiện tại", "reply": f"Giá {sym} hiện tại"})
+                pills.append({"id": f"eval_{sym.lower()}", "label": f"Đánh giá triển vọng {sym}", "reply": f"Đánh giá triển vọng đầu tư {sym}"})
+            return pills[:3]
+        if intent == "SYSTEM_META":
+            return [
+                {"id": "price_fpt", "label": "Giá FPT hiện tại", "reply": "Giá FPT hiện tại"},
+                {"id": "profit_vcb", "label": "Lợi nhuận VCB", "reply": "Lợi nhuận của VCB"},
+                {"id": "sector", "label": "So sánh các nhóm ngành", "reply": "Mã ngành nào ngon"},
+            ]
+        pills = [{"id": "detail", "label": "Chi tiết hơn", "reply": "Chi tiết hơn"}]
+        if sym:
+            pills.append({"id": f"price_{sym.lower()}", "label": f"Giá {sym} hiện tại", "reply": f"Giá {sym} hiện tại"})
+            pills.append({"id": f"profit_{sym.lower()}", "label": f"Lợi nhuận {sym}", "reply": f"Lợi nhuận của {sym}"})
+        return pills[:3]
+
+    # STANDARD or DEEP: already detailed -> offer complementary next-step options
+    if not sym:
+        return [
+            {"id": "eval_fpt", "label": "Đánh giá FPT (Công nghệ)", "reply": "Đánh giá triển vọng đầu tư FPT"},
+            {"id": "eval_mbb", "label": "Đánh giá MBB (Ngân hàng)", "reply": "Đánh giá triển vọng đầu tư MBB"},
+            {"id": "eval_vcb", "label": "Đánh giá VCB (Ngân hàng)", "reply": "Đánh giá triển vọng đầu tư VCB"},
+        ]
+    if intent == "PRICE_AND_TECHNICAL":
+        return [
+            {"id": f"profit_{sym.lower()}", "label": f"Kết quả kinh doanh {sym}", "reply": f"Lợi nhuận của {sym}"},
+            {"id": f"eval_{sym.lower()}", "label": f"Đánh giá đầu tư {sym}", "reply": f"Đánh giá triển vọng đầu tư {sym}"},
+            {"id": f"news_{sym.lower()}", "label": f"Tin tức {sym} mới nhất", "reply": f"Tin tức {sym} mới nhất"},
+        ]
+    if intent == "FINANCIAL_DEEP":
+        return [
+            {"id": f"seg_{sym.lower()}", "label": f"Cơ cấu mảng doanh thu {sym}", "reply": f"Doanh thu {sym} đến từ mảng nào?"},
+            {"id": f"tech_{sym.lower()}", "label": f"Phân tích kỹ thuật {sym}", "reply": f"Phân tích giá và kỹ thuật {sym}"},
+            {"id": f"eval_{sym.lower()}", "label": f"Đánh giá đầu tư {sym}", "reply": f"Đánh giá triển vọng đầu tư {sym}"},
+        ]
+    if intent == "INVESTMENT_EVALUATION":
+        return [
+            {"id": f"fin_{sym.lower()}", "label": f"BCTC chi tiết {sym}", "reply": f"Phân tích chi tiết lợi nhuận {sym}"},
+            {"id": f"org_{sym.lower()}", "label": f"Ban lãnh đạo & công ty con {sym}", "reply": f"Cơ cấu tổ chức {sym}"},
+            {"id": "sector", "label": "So sánh các nhóm ngành", "reply": "Mã ngành nào ngon"},
+        ]
+    return [
+        {"id": f"profit_{sym.lower()}", "label": f"Lợi nhuận {sym}", "reply": f"Lợi nhuận của {sym}"},
+        {"id": f"price_{sym.lower()}", "label": f"Giá {sym} hiện tại", "reply": f"Giá {sym} hiện tại"},
+        {"id": f"news_{sym.lower()}", "label": f"Tin tức {sym} mới nhất", "reply": f"Tin tức {sym} mới nhất"},
+    ]
+
+
 def _rebind_source_citations(
     markdown: str,
     cited_tags: list[str],
@@ -1620,6 +1715,7 @@ def _rebind_source_citations(
         return ""
 
     rendered = re.sub(r"\[(S\d+)\]", replace_tag, cleaned)
+    rendered = _strip_trailing_text_hints(rendered)
     # If LLM forgot inline markers on any paragraph/end but reported valid cited_sources, append them neatly at the end
     if ordered_tags and not re.search(r"\[\d+\]", rendered):
         badges = " ".join(f"[{tag_to_num[t]}]" for t in ordered_tags[:4])
@@ -2019,6 +2115,7 @@ async def answer_with_ai_orchestrator(
         "evidence_packs": evidence_packs_out,
         "retrieval_backend": "multi_source_ai",
         "presentation": {"sources": "USED_LINKS" if filtered_citations else "HIDDEN"},
+        "suggestions": _build_followup_suggestions(plan),
         "errors": [],
         "intent": {
             "label": intent,

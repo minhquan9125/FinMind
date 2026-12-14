@@ -640,22 +640,27 @@ def test_short_question_concise_depth_strips_unrequested_sources_and_anchors_chi
     doc["messages"].append({"role": "assistant", "content": "Lợi nhuận sau thuế FPT đạt 11.232 tỷ VND."})
     doc["metadata"]["live_context"] = {"companies": ["FPT"], "source_type": "BCTC"}
 
-    # Turn 1: Short price question
+    # Turn 1: Short price question -> trailing *Gõ "chi tiết hơn"...* stripped, replaced by clickable result.suggestions pill!
     doc = asyncio.run(append_turn(doc, "Giá FPT hiện tại", service))
     t1_reply = doc["messages"][-1]["content"]
+    t1_res = doc["messages"][-1]["result"]
     t1_synth_req = json.loads(provider.calls[1]["contents"][0]["parts"][0]["text"])
     assert t1_synth_req["response_depth"] == "CONCISE"
     assert market.seen_scopes[0]["source_type"] == "PRICE"
     assert "[Financial Digest]" not in t1_reply
+    assert 'Gõ "chi tiết hơn"' not in t1_reply
     assert "[1]" in t1_reply
+    assert t1_res["suggestions"][0]["id"] == "detail"
+    assert t1_res["suggestions"][0]["reply"] == "Chi tiết hơn"
 
-    # Turn 2: "chi tiết hơn" stays on PRICE_AND_TECHNICAL with DEEP depth!
+    # Turn 2: "chi tiết hơn" stays on PRICE_AND_TECHNICAL with DEEP depth and offers complementary next-step pills!
     doc = asyncio.run(append_turn(doc, "chi tiết hơn", service))
     t2_res = doc["messages"][-1]["result"]
     t2_synth_req = json.loads(provider.calls[3]["contents"][0]["parts"][0]["text"])
     assert t2_res["intent"]["label"] == "PRICE_AND_TECHNICAL"
     assert t2_synth_req["response_depth"] == "DEEP"
     assert market.seen_scopes[1]["source_type"] == "MARKET_ANALYSIS"
+    assert all(s["id"] != "detail" for s in t2_res["suggestions"])
 
     # Turn 3: "mã ngành nào ngon" drops stale ['FPT'] and routes to market-wide INVESTMENT_EVALUATION!
     doc = asyncio.run(append_turn(doc, "mã ngành nào ngon", service))

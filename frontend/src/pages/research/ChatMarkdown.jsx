@@ -7,6 +7,9 @@ function InlineContent({ text, citationAction }) {
     if (token.type === 'strong') {
       return <strong key={idx} className="font-semibold text-slate-900"><InlineContent text={token.value} citationAction={citationAction} /></strong>;
     }
+    if (token.type === 'em') {
+      return <em key={idx} className="italic text-slate-700"><InlineContent text={token.value} citationAction={citationAction} /></em>;
+    }
     if (token.type === 'code') {
       return <code key={idx} className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-xs text-slate-800">{token.value}</code>;
     }
