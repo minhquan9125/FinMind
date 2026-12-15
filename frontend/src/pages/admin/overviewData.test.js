@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { overviewData } from "./overviewData.js";
+import { actorLabel, userDisplayName, userHandle } from "./operationsApi.js";
 
 const fixture = {
   counts: { PENDING: 38, APPROVED: 62, QUARANTINED: 3 }, job_counts: { FAILED: 2 },
@@ -60,4 +61,13 @@ test("service cards use the measured pipeline numbers when telemetry carries the
     total_tokens: 0, unknown_calls: 0, models: [], recent: [], tracking_started_at: "2026-11-01T00:00:00Z", pipeline } }, { items: [] });
   assert.equal(data.services.find(s => s.id === "graph").label, "2 lần hôm nay");
   assert.equal(data.services.find(s => s.id === "gate").label, "Đang tắt");
+});
+
+test("admin user identifiers replace raw email addresses with clean display names and handles", () => {
+  assert.equal(userDisplayName("sinon asada", "sinon382005@gmail.com", "8f3a12b4-1111-2222-3333-444455556666"), "sinon asada");
+  assert.equal(userHandle("sinon asada", "sinon382005@gmail.com", "8f3a12b4-1111-2222-3333-444455556666"), "@sinon_asada · USR-8F3A12B4");
+  assert.equal(userDisplayName("", "admin.team.20261105@finmind.test", "1a2b3c4d"), "Admin Team");
+  assert.equal(userHandle("", "sinon382005@gmail.com", "8f3a12b4"), "@sinon · USR-8F3A12B4");
+  assert.equal(actorLabel("sinon382005@gmail.com", ""), "Sinon");
+  assert.ok(!userHandle("sinon382005@gmail.com", "sinon382005@gmail.com", "8f3a12b4").includes("@gmail.com"));
 });

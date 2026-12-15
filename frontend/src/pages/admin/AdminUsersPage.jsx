@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams, useAuth } from "../../app/router.jsx";
 import { Button, Card, EmptyState, ErrorState, Skeleton, StatusBadge } from "../../shared/ui";
 import AdminLayout, { ADMIN_LINKS } from "./AdminLayout.jsx";
-import { localTime } from "./operationsApi.js";
+import { localTime, userDisplayName, userHandle } from "./operationsApi.js";
 import { clearResponseCache, staleFirst } from "../../shared/api/responseCache.js";
 import {
   VISIBLE_ROLE_CODES,
@@ -124,7 +124,7 @@ export default function AdminUsersPage() {
         },
       });
       clearResponseCache();
-      const promotedLabel = res?.replacement_admin?.full_name || res?.replacement_admin?.email || "người dùng được chọn";
+      const promotedLabel = userDisplayName(res?.replacement_admin?.full_name, res?.replacement_admin?.email, res?.replacement_admin?.user_id) || "người dùng được chọn";
       if (self) {
         await logout();
         navigate("/login", {
@@ -137,7 +137,7 @@ export default function AdminUsersPage() {
       }
       setHandoverReason("");
       setShowHandoverPanel(false);
-      setMessage(`Đã đưa ${promotedLabel} lên làm Quản trị viên mới và hủy quyền Quản trị viên của ${selected.full_name || selected.email}.`);
+      setMessage(`Đã đưa ${promotedLabel} lên làm Quản trị viên mới và hủy quyền Quản trị viên của ${userDisplayName(selected.full_name, selected.email, selected.user_id)}.`);
       setRevision(v => v + 1);
     } catch (e) { setDetailError(e.message); } finally { setBusy(false); }
   }
@@ -181,10 +181,10 @@ export default function AdminUsersPage() {
           return <li key={item.user_id}>
             <Link aria-current={selectedId === item.user_id ? "page" : undefined} className={`block rounded-lg border p-3 ${selectedId === item.user_id ? "border-blue-400 bg-blue-50" : isAdmin ? "border-amber-300 bg-amber-50/40 hover:bg-amber-50/70" : "hover:bg-slate-50"}`} to={`${ADMIN_LINKS.users}/${item.user_id}`}>
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="font-bold text-slate-900">{item.full_name || item.email}</p>
+                <p className="font-bold text-slate-900">{userDisplayName(item.full_name, item.email, item.user_id)}</p>
                 {isAdmin && <span className="inline-flex items-center rounded-full border border-amber-300 bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-900">Quản trị viên</span>}
               </div>
-              <p className="mt-1 break-all text-xs text-slate-500">{item.email}</p>
+              <p className="mt-1 break-all text-xs text-slate-500">{userHandle(item.full_name, item.email, item.user_id)}</p>
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 <StatusBadge tone={item.is_active ? "success" : "error"}>{item.is_active ? "Hoạt động" : "Đã khóa"}</StatusBadge>
                 <span className="text-xs text-slate-700">Chức năng: <strong className="font-bold text-slate-900">{formattedRoles}</strong> · {item.trace_count} truy vấn đã liên kết</span>
@@ -197,15 +197,15 @@ export default function AdminUsersPage() {
       </Card>}
       <section className="min-w-0 space-y-5">{message && <p role="status" className="rounded bg-green-50 p-3 text-sm text-green-800">{message}</p>}{detailError && <ErrorState message={detailError} />}
         {selected && form ? <>
-          <Card title={<span className="text-base font-bold text-slate-900">{selected.full_name || selected.email}</span>}>
+          <Card title={<span className="text-base font-bold text-slate-900">{userDisplayName(selected.full_name, selected.email, selected.user_id)}</span>}>
             <dl className="space-y-2 text-sm">
-              <div>Tên người dùng: <strong className="font-bold text-slate-900">{selected.full_name || selected.email}</strong></div>
+              <div>Tên người dùng: <strong className="font-bold text-slate-900">{userDisplayName(selected.full_name, selected.email, selected.user_id)}</strong></div>
               <div className="flex flex-wrap items-center gap-2">
                 <span>Chức năng hiện tại:</span>
                 <strong className="font-bold text-slate-900">{formatUserRoles(selected.roles)}</strong>
                 {(selected.roles || []).includes("ADMINISTRATOR") && <span className="inline-flex items-center rounded-full border border-amber-300 bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-900">Quản trị viên</span>}
               </div>
-              <div className="break-all">Email: {selected.email}</div>
+              <div className="break-all">Tên định danh: <span className="font-medium text-slate-700">{userHandle(selected.full_name, selected.email, selected.user_id)}</span></div>
               <div>Ngày tạo: {localTime(selected.created_at)}</div>
               <div>Đăng nhập gần nhất: {localTime(selected.last_login_at)}</div>
             </dl>
@@ -298,7 +298,7 @@ export default function AdminUsersPage() {
                     : "Bàn giao quyền Quản trị viên & hủy quyền Admin hiện tại"}
                 </h2>
                 <p className="mt-1 text-xs text-amber-900">
-                  Hệ thống sẽ nâng quyền người dùng được chọn lên làm Quản trị viên trước, sau đó mới hủy quyền Quản trị viên của <strong>{selected.full_name || selected.email}</strong>.
+                  Hệ thống sẽ nâng quyền người dùng được chọn lên làm Quản trị viên trước, sau đó mới hủy quyền Quản trị viên của <strong>{userDisplayName(selected.full_name, selected.email, selected.user_id)}</strong>.
                 </p>
               </div>
               <fieldset disabled={busy} className="space-y-4">
@@ -313,7 +313,7 @@ export default function AdminUsersPage() {
                     >
                       {adminCandidates.map(candidate => (
                         <option key={candidate.user_id} value={candidate.user_id}>
-                          {candidate.full_name ? `${candidate.full_name} — ${candidate.email}` : candidate.email} ({formatUserRoles(candidate.roles)})
+                          {userDisplayName(candidate.full_name, candidate.email, candidate.user_id)} ({userHandle(candidate.full_name, candidate.email, candidate.user_id)} · {formatUserRoles(candidate.roles)})
                         </option>
                       ))}
                     </select>

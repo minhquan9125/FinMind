@@ -3,7 +3,7 @@ import { Button, Card, ErrorState, Skeleton, StatusBadge } from "../../shared/ui
 import AdminLayout from "./AdminLayout.jsx";
 import AdminLimitsPanel from "./AdminLimitsPanel.jsx";
 import BudgetUsage, { money } from "./BudgetUsage.jsx";
-import { getOperations, localTime } from "./operationsApi.js";
+import { actorLabel, getOperations, localTime } from "./operationsApi.js";
 
 function B3ToggleCard() {
   const [state, setState] = useState(null), [busy, setBusy] = useState(false), [notice, setNotice] = useState(null);
@@ -96,7 +96,7 @@ export default function AdminConfigurationPage() {
       </form>
       <AdminLimitsPanel />
       <B3ToggleCard />
-      <Card title="Lịch sử phiên bản cấu hình"><div className="space-y-3">{data.history.map((version, index) => <details key={version.id} className="rounded-lg border p-3"><summary className="cursor-pointer text-sm">{localTime(version.created_at)} · {index === 0 ? "Đang áp dụng" : "Đã thay thế"} · {({ free: "Miễn phí", paid: "Trả phí", unconfigured: "Chưa cấu hình" })[version.config.mode] || version.config.mode} · {money(version.config.limit_usd)}</summary><p className="mt-2 break-all text-xs text-slate-500">Người lưu: {version.actor}</p><p className="mt-2 text-sm">{version.reason}</p><pre className="mt-3 overflow-auto whitespace-pre-wrap text-xs">{JSON.stringify(version.config, null, 2)}</pre></details>)}{!data.history.length && <p className="text-sm text-slate-500">Chưa có phiên bản đã lưu.</p>}</div></Card>
+      <Card title="Lịch sử phiên bản cấu hình"><div className="space-y-3">{data.history.map((version, index) => <details key={version.id} className="rounded-lg border p-3"><summary className="cursor-pointer text-sm">{localTime(version.created_at)} · {index === 0 ? "Đang áp dụng" : "Đã thay thế"} · {({ free: "Miễn phí", paid: "Trả phí", unconfigured: "Chưa cấu hình" })[version.config.mode] || version.config.mode} · {money(version.config.limit_usd)}</summary><p className="mt-2 break-all text-xs text-slate-500">Người lưu: {actorLabel(version.actor)}</p><p className="mt-2 text-sm">{version.reason}</p><pre className="mt-3 overflow-auto whitespace-pre-wrap text-xs">{JSON.stringify(version.config, null, 2)}</pre></details>)}{!data.history.length && <p className="text-sm text-slate-500">Chưa có phiên bản đã lưu.</p>}</div></Card>
     </>}
   </AdminLayout>;
 }
