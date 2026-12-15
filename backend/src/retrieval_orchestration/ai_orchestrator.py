@@ -1682,12 +1682,24 @@ def _build_followup_suggestions(plan: dict[str, Any]) -> list[dict[str, str]]:
     ]
 
 
+def _normalize_llm_markdown(text: str) -> str:
+    """Unescape double-escaped JSON newlines (`\\n`) occasionally emitted by Gemini structured output."""
+    s = text.replace("\\r\\n", "\n")
+    if "\n" not in s and "\\n" in s:
+        s = s.replace("\\n", "\n")
+    else:
+        s = re.sub(r"\\n(?=\\n|\s*[#|*>\-]|\s*\d+\.\s)", "\n", s)
+        s = s.replace("\\n\n", "\n\n").replace("\n\\n", "\n\n").replace("|\\n|", "|\n|")
+    return s
+
+
 def _rebind_source_citations(
     markdown: str,
     cited_tags: list[str],
     tag_to_item: dict[str, dict],
 ) -> tuple[str, list[dict]]:
     """Convert `[S1]`, `[S2]` markers in markdown into sequential `[1]`, `[2]` UI citation buttons."""
+    markdown = _normalize_llm_markdown(markdown)
     # Normalize combined brackets like `[S1, S2]` or `[S1; S2]` into `[S1] [S2]`
     def expand_multi(match: re.Match) -> str:
         inner = match.group(1)

@@ -37,7 +37,16 @@ export function isNumericCell(text) {
  * heading, table, ul, ol, blockquote, paragraph.
  */
 export function parseChatBlocks(rawText) {
-  const text = String(rawText ?? '').replace(/\r\n/g, '\n').trim();
+  let text = String(rawText ?? '').replace(/\r\n/g, '\n').replace(/\\r\\n/g, '\n');
+  if (!text.includes('\n') && text.includes('\\n')) {
+    text = text.replace(/\\n/g, '\n');
+  } else if (text.includes('\\n')) {
+    text = text
+      .replace(/\\n\\n/g, '\n\n')
+      .replace(/\\n(?=\s*[#|*>-]|\s*\d+\.\s)/g, '\n')
+      .replace(/\|\s*\\n\s*\|/g, '|\n|');
+  }
+  text = text.trim();
   if (!text) return [];
   const lines = text.split('\n');
   const blocks = [];

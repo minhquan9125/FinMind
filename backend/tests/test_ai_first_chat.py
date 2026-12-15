@@ -752,6 +752,21 @@ def test_chi_tiet_ho_typo_inherits_profit_focus_and_fair_digest_never_drops_seco
     assert plan["metric_focus"] == "PROFIT"
 
 
+def test_double_escaped_newlines_in_llm_json_table_are_unescaped_cleanly():
+    from src.retrieval_orchestration.ai_orchestrator import _rebind_source_citations
+
+    item = _make_corpus_item("financial_reports", "BCTC", "BCTC FPT 2025", "Doanh thu thuần: 70.112,83 tỷ VND")
+    double_escaped = (
+        "Mô hình kinh doanh FPT gồm 3 khối [S1].\\n\\n"
+        "| Chỉ tiêu | Năm 2025 |\\n| :--- | :--- |\\n| Doanh thu thuần | 70.112,83 tỷ VND [S1] |"
+    )
+    rendered, citations = _rebind_source_citations(double_escaped, ["S1"], {"S1": item})
+    assert "\\n" not in rendered
+    assert "\n| Chỉ tiêu | Năm 2025 |\n| :--- | :--- |\n" in rendered
+    assert len(citations) == 1
+
+
+
 
 
 
