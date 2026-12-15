@@ -503,7 +503,7 @@ export default function ResearchChat({ historyOpen, onHistoryClose, resetKey = 0
       </div>
       <p id="question-history-hint" className="mt-1 text-xs text-slate-500">Enter để gửi · Shift + Enter xuống dòng · ↑ Gọi lại câu hỏi trước</p>
       <p role="note" className="mt-1.5 text-center text-xs font-medium text-slate-500">
-        Chỉ hỗ trợ nghiên cứu · Không phải khuyến nghị đầu tư. Vui lòng đối chiếu nguồn gốc trước khi ra quyết định.
+        Chỉ hỗ trợ nghiên cứu · Không phải khuyến nghị đầu tư. Chúng tôi không chịu trách nhiệm về quyết định đầu tư của bạn.
       </p>
     </form>
     <Drawer open={historyOpen} title="Lịch sử hội thoại" onClose={onHistoryClose}>
