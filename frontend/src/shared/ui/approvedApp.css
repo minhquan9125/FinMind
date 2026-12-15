@@ -35,7 +35,7 @@ body.fm-approved .desk-pagebar-row h1{font-size:30px;line-height:1.35;font-weigh
 body.fm-approved .desk-pagebar-row p{font-size:14px;color:#6c798f;margin-top:7px}
 body.fm-approved .desk-page-actions{gap:9px;font-size:13.5px}
 body.fm-approved .desk-page-actions .date-tag{display:inline-flex;align-items:center;gap:7px;font-size:13.5px;font-weight:500;color:#52637c}
-body.fm-approved .fm-workspace .desk-primary,body.fm-approved .fm-workspace button.bg-blue-600{background:#0c68df;border-color:#0c68df;box-shadow:0 3px 10px #126ee912;border-radius:8px;font-weight:600}
+body.fm-approved .fm-workspace .desk-primary,body.fm-approved .fm-workspace button.bg-blue-600{background:#0c68df;border-color:#0c68df;box-shadow:0 3px 10px #126ee912;border-radius:8px;font-weight:600}body.fm-approved .fm-workspace button.bg-blue-600:disabled{color:#000}
 body.fm-approved .fm-workspace .desk-secondary{background:white;color:#526580;border:1px solid #e2e9f2;border-radius:8px;box-shadow:none}
 body.fm-approved .fm-workspace .fm-card{border:1px solid #e5eaf2;border-radius:12px;box-shadow:none;background:#fff;overflow:hidden}
 body.fm-approved .fm-card .fm-card-heading{padding:20px 22px 15px;border-color:#edf1f6}
