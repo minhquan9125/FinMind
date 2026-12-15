@@ -23,6 +23,9 @@ class SpatialBoundary extends Component {
   render() { return this.state.failed ? null : this.props.children; }
 }
 
+// Tạm ẩn chế độ 3D; đổi thành true để bật lại.
+const SPATIAL_ENABLED = false;
+
 export default forwardRef(function GraphNetwork(props, ref) {
   const network = useRef(null);
   const [supported, setSupported] = useState(hasWebGL);
@@ -31,7 +34,7 @@ export default forwardRef(function GraphNetwork(props, ref) {
     setPreferSpatial(next);
     sessionStorage.setItem('finmind-graph-mode', next ? '3d' : '2d');
   }
-  const spatial = supported && preferSpatial;
+  const spatial = SPATIAL_ENABLED && supported && preferSpatial;
   const disableSpatial = useCallback(() => setSupported(false), []);
   useImperativeHandle(ref, () => ({
     frame: () => network.current?.frame(),
@@ -49,12 +52,12 @@ export default forwardRef(function GraphNetwork(props, ref) {
       <button type="button" aria-label="Xoay phải" title="Xoay phải" onClick={() => network.current?.rotate(Math.PI / 9)}><RotateCw size={15} aria-hidden="true" /></button>
       <button type="button" onClick={() => network.current?.frame()}><ScanLine size={15} aria-hidden="true" />Chính diện</button>
     </div>}
-    <div className="gg-network-mode" role="group" aria-label="Chế độ hiển thị sơ đồ">
+    {SPATIAL_ENABLED && <div className="gg-network-mode" role="group" aria-label="Chế độ hiển thị sơ đồ">
       <motion.button type="button" whileTap={supported ? { scale: 0.97 } : undefined} transition={press}
         aria-pressed={spatial} disabled={!supported} onClick={() => chooseMode(true)}><Box size={14} aria-hidden="true" />3D</motion.button>
       <motion.button type="button" whileTap={{ scale: 0.97 }} transition={press} aria-pressed={!spatial}
         onClick={() => chooseMode(false)}><Waypoints size={14} aria-hidden="true" />2D</motion.button>
 
-    </div>
+    </div>}
   </MotionConfig>;
 });

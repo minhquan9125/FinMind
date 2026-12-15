@@ -87,7 +87,7 @@
 .desk-filter-note p { margin-top: 12px; }
 .desk-explorer-results, .desk-watchlist-table { min-width: 0; background: #fff; border: 1px solid var(--fm-line); border-radius: 8px; overflow: hidden; }
 .desk-explorer-toolbar { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; padding: 16px 20px; border-bottom: 1px solid var(--fm-line); }
-.desk-explorer-toolbar > label:first-child { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 160px; color: #76859a; }
+.desk-explorer-toolbar > label:first-child { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 160px; color: #76859a; border: 1px solid #e2e9f3; border-radius: 8px; padding: 6px 12px; }
 .desk-explorer-toolbar input { background: transparent; outline: 0; width: 100%; min-width: 0; font-size: 13px; padding: 4px 0; }
 .desk-explorer-toolbar > span { font-size: 12px; color: #718095; }
 .desk-company-row { display: flex; align-items: center; gap: 16px; width: 100%; text-align: left; padding: 20px; border-bottom: 1px solid #edf0f4; }

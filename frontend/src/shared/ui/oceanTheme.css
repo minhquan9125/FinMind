@@ -36,9 +36,9 @@ body .fm-workspace h1, body .fm-workspace h2 { text-wrap: balance; }
 body .fm-workspace h1 { font-weight: 700; letter-spacing: -.02em; }
 body .fm-workspace :is(button, a, summary, [role=button]) { touch-action: manipulation; }
 body .fm-workspace :is(button, a, summary, input, select, textarea):focus-visible { outline: 2px solid var(--ocean-blue); outline-offset: 2px; }
-/* Ô tìm kiếm global: viền focus nằm trên khung bo góc, không vẽ outline vuông lên input bên trong */
-body .fm-workspace .approved-global-search input:focus-visible { outline: none; }
-body .fm-workspace .approved-global-search:focus-within { border-color: var(--ocean-blue); box-shadow: 0 0 0 1px var(--ocean-blue); }
+/* Mọi ô tìm kiếm có icon bọc ngoài: viền focus nằm trên khung bo góc, không vẽ outline vuông lên input bên trong */
+body .fm-workspace input[type=search]:focus-visible { outline: none; }
+body .fm-workspace :has(> input[type=search]:focus-visible) { border-color: var(--ocean-blue); box-shadow: 0 0 0 1px var(--ocean-blue); }
 
 /* ---------- Sidebar: trắng, mục đang chọn tô xanh nhạt ---------- */
 body .fm-workspace .fm-sidebar.fm-sidebar { background: #fff; color: var(--fm-secondary); border-color: var(--fm-line); }
