@@ -244,8 +244,10 @@ def _write_cache(path, payload):
             temporary.unlink()
 
 
-def _validate_cache(payload, index_id, model, now, max_age):
-    if not isinstance(payload, dict) or set(payload) != {'version','tokenizer','index_id','model','built_at','fingerprint','rows'}:
+def _validate_cache_header(payload,index_id,model,now,max_age):
+    if not isinstance(payload,dict):
+        raise RetrievalError('INVALID_CACHE')
+    if set(payload) != {'version','tokenizer','index_id','model','built_at','fingerprint','rows'}:
         raise RetrievalError('INVALID_CACHE')
     if payload['version'] != CACHE_VERSION or type(payload['version']) is not int or payload['tokenizer'] != TOKENIZER_VERSION:
         raise RetrievalError('CACHE_VERSION_MISMATCH')
@@ -256,6 +258,10 @@ def _validate_cache(payload, index_id, model, now, max_age):
         raise RetrievalError('CACHE_EXPIRED')
     if not isinstance(payload['fingerprint'],str) or not re.fullmatch('[a-f0-9]{32}',payload['fingerprint']):
         raise RetrievalError('INVALID_CACHE')
+
+
+def _validate_cache(payload, index_id, model, now, max_age):
+    _validate_cache_header(payload,index_id,model,now,max_age)
     rows = payload['rows']
     if not isinstance(rows,list) or len(rows)>100000:
         raise RetrievalError('INVALID_CACHE')
@@ -347,7 +353,7 @@ class HybridRetriever:
             key = (str(path.resolve()),stat.st_mtime_ns,stat.st_size)
             if self._loaded is not None and self._loaded[0]==key:
                 payload, index = self._loaded[1:]
-                _validate_cache(payload,index_id,model,self.clock(),self.max_cache_age)
+                _validate_cache_header(payload,index_id,model,self.clock(),self.max_cache_age)
                 return payload,index
             with path.open('rb') as stream:
                 data = stream.read(MAX_CACHE_BYTES+1)

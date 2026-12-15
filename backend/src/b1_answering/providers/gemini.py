@@ -11,7 +11,7 @@ MAX_RESPONSE_BYTES = 1024 * 1024
 # Gemini overload (502/503/504, "high demand") clears within seconds: one retry on the same key.
 # Persistent overload can try one alternate enabled key; quota rotates separately.
 RETRY_STATUSES = {502, 503, 504}
-RETRY_DELAY_SECONDS = 2
+RETRY_DELAY_SECONDS = 0.4
 
 
 class GeminiError(Exception):

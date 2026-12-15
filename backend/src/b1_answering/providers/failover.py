@@ -35,7 +35,7 @@ class FailoverProvider:
         return await self.primary.generate(request)
 
 
-async def generate_budgeted(provider, request, budget, trace):
+async def generate_budgeted(provider, request, budget, trace, *, precount_tokens: bool = True):
     deadline = time.monotonic() + budget.limits.read_timeout_seconds
 
     async def attempt(selected, until, name):
@@ -46,7 +46,10 @@ async def generate_budgeted(provider, request, budget, trace):
         ticket = None
         try:
             if selected is None: raise GeminiError('MISSING_API_KEY')
-            tokens = await bounded(lambda: selected.count_tokens(request))
+            if precount_tokens or len(repr(request)) > int(budget.limits.max_input_tokens * 2):
+                tokens = await bounded(lambda: selected.count_tokens(request))
+            else:
+                tokens = max(256, min(budget.limits.max_input_tokens, (len(repr(request)) * 2) // 3 + 256))
             ticket = budget.reserve(tokens)
             trace.append({'event': 'generation_reserved', 'input_tokens': tokens, 'provider': name})
             generated = await bounded(lambda: selected.generate(request))

@@ -487,13 +487,13 @@ def _scoped_provider(provider, limits):
 
 
 async def _generate_with_retry(scoped_provider, request: dict, budget, trace: list[dict]):
-    """Run generate_budgeted with 1 short backoff retry on transient HTTP 503 high-demand spikes."""
+    """Run generate_budgeted without redundant :countTokens preflight and fast transient 503 retry."""
     try:
-        return await generate_budgeted(scoped_provider, request, budget, trace)
+        return await generate_budgeted(scoped_provider, request, budget, trace, precount_tokens=False)
     except GeminiError as exc:
         if exc.code == "GEMINI_UNAVAILABLE":
-            await asyncio.sleep(2.0)
-            return await generate_budgeted(scoped_provider, request, budget, trace)
+            await asyncio.sleep(0.3)
+            return await generate_budgeted(scoped_provider, request, budget, trace, precount_tokens=False)
         raise
 
 
@@ -1073,33 +1073,30 @@ async def _collect_bctn_bundle(
     if not companies or not hasattr(retriever, "retrieve"):
         return []
     annual_years = [p[:4] for p in periods if re.match(r"^(?:19|20|21)\d{2}", p)] or ["LATEST_AVAILABLE_PERIOD"]
-    queries = [question]
-    if bctn_query and _fold(bctn_query) != _fold(question):
-        queries.insert(0, bctn_query)
+    q = (bctn_query or "").strip() or question
 
     items: list[dict] = []
     seen: set[str] = set()
     for company in companies[:2]:
-        for q in queries[:2]:
-            scope = {
-                "companies": [company],
-                "periods": annual_years[:1],
-                "source_type": "BCTN",
-                "metric_code": None,
-                "reporting_entity": "UNKNOWN",
-            }
-            try:
-                pack = await asyncio.wait_for(retriever.retrieve(q, scope), 12)
-            except Exception as exc:
-                logger.debug("ai_bctn_retrieve_skipped (%s)", type(exc).__name__)
-                continue
-            for it in (pack or {}).get("items") or []:
-                eid = it.get("evidence_id")
-                if eid and eid not in seen:
-                    seen.add(eid)
-                    items.append(it)
-                if len(items) >= 3:
-                    return items
+        scope = {
+            "companies": [company],
+            "periods": annual_years[:1],
+            "source_type": "BCTN",
+            "metric_code": None,
+            "reporting_entity": "UNKNOWN",
+        }
+        try:
+            pack = await asyncio.wait_for(retriever.retrieve(q, scope), 12)
+        except Exception as exc:
+            logger.debug("ai_bctn_retrieve_skipped (%s)", type(exc).__name__)
+            continue
+        for it in (pack or {}).get("items") or []:
+            eid = it.get("evidence_id")
+            if eid and eid not in seen:
+                seen.add(eid)
+                items.append(it)
+            if len(items) >= 3:
+                return items
     return items
 
 
@@ -1108,7 +1105,7 @@ async def _collect_graph_bundle(
     companies: list[str],
     person_name: str,
 ) -> tuple[list[dict], list[str]]:
-    """Query Neo4j verified relationships safely across roles, subsidiaries/associates, and events."""
+    """Query Neo4j verified relationships in a single shot and replay at most 3 representative sources."""
     hr = getattr(service, "hybrid_router", None)
     graph_retriever = getattr(hr, "graph_retriever", None)
     if graph_retriever is None or (not companies and not person_name):
@@ -1117,6 +1114,125 @@ async def _collect_graph_bundle(
     items_by_id: dict[str, dict] = {}
     fact_lines: list[str] = []
     seen_facts: set[tuple] = set()
+
+    def _record_facts(facts_list: list[dict]):
+        for f in facts_list or []:
+            key = (f.get("relation_type"), f.get("subject"), f.get("object"), f.get("position"))
+            if key in seen_facts:
+                continue
+            seen_facts.add(key)
+            rtype = f.get("relation_type")
+            yr = f.get("source_report_year") or f.get("event_date") or ""
+            yr_note = f" (nguồn ghi nhận: {yr})" if yr else ""
+            eids = [e for e in (f.get("evidence_ids") or []) if e in items_by_id]
+            if rtype == "HOLDS_ROLE":
+                line = f"- Nhân sự: {f.get('subject')} giữ chức vụ '{f.get('position')}' tại {f.get('object')}{yr_note}"
+            elif rtype == "HAS_SUBSIDIARY":
+                line = f"- Công ty con: {f.get('subject')} có công ty con là {f.get('object')}{yr_note}"
+            elif rtype == "HAS_ASSOCIATE":
+                line = f"- Công ty liên kết: {f.get('subject')} có công ty liên kết là {f.get('object')}{yr_note}"
+            else:
+                line = f"- Sự kiện liên quan: {f.get('object')} — {f.get('subject')}{yr_note}"
+            fact_lines.append((line, eids))
+            if len(fact_lines) >= 35:
+                break
+
+    ret_obj = getattr(graph_retriever, "retriever", None)
+    pool = getattr(ret_obj, "pool", None)
+    if pool is not None and hasattr(graph_retriever, "_query") and hasattr(graph_retriever, "_replay"):
+        try:
+            from ..graph_review.sources import PostgresSourceReader
+            from .web_chat_router import citation_source_type
+
+            corpus_meta = await ret_obj._corpus()
+            cid_s = str(ret_obj.corpus_version_id)
+            iid_s = str(corpus_meta["index_version_id"])
+            earlier_s = await graph_retriever._earlier_corpora(cid_s)
+            combined_scope = SessionScope(
+                companies=tuple(companies[:2]),
+                person_name=person_name or None,
+                relation_types=["HOLDS_ROLE", "HAS_SUBSIDIARY", "HAS_ASSOCIATE", "INVOLVES"],
+                periods=["LATEST_AVAILABLE_PERIOD"],
+            )
+            facts = await asyncio.wait_for(
+                asyncio.to_thread(graph_retriever._query, combined_scope, cid_s, iid_s, earlier_s),
+                8,
+            )
+            _record_facts(facts)
+
+            # Select up to 3 representative refs across distinct relation types to replay without >30 chunk stalls
+            selected_refs: list[tuple[dict, dict]] = []
+            seen_chunks: set[str] = set()
+            by_type: dict[str, list[dict]] = {}
+            for f in facts or []:
+                if f.get("evidence"):
+                    by_type.setdefault(str(f.get("relation_type") or ""), []).append(f)
+            for rt in ("HOLDS_ROLE", "HAS_SUBSIDIARY", "HAS_ASSOCIATE", "INVOLVES"):
+                for f in by_type.get(rt, []):
+                    raw = f["evidence"][0]
+                    chk = raw.get("chunk_id")
+                    if chk and chk not in seen_chunks:
+                        seen_chunks.add(chk)
+                        selected_refs.append((raw, f))
+                        break
+                if len(selected_refs) >= 3:
+                    break
+            if len(selected_refs) < 3:
+                for f in facts or []:
+                    for raw in f.get("evidence") or []:
+                        chk = raw.get("chunk_id")
+                        if chk and chk not in seen_chunks:
+                            seen_chunks.add(chk)
+                            selected_refs.append((raw, f))
+                            break
+                    if len(selected_refs) >= 3:
+                        break
+
+            if selected_refs:
+                async with pool.acquire() as conn:
+                    async with conn.transaction(readonly=True, isolation="repeatable_read"):
+                        reader = PostgresSourceReader(conn)
+                        await reader.prefetch([raw["chunk_id"] for raw, _ in selected_refs], cid_s)
+                        origins: dict[str, list[str]] = {}
+                        for raw, f in selected_refs:
+                            origin = raw.get("corpus_id") or f.get("origin_corpus_id")
+                            if origin and str(origin) != cid_s:
+                                origins.setdefault(str(origin), []).append(raw["chunk_id"])
+                        for origin, ids in origins.items():
+                            await reader.prefetch(ids, origin)
+                        for raw, f in selected_refs:
+                            try:
+                                source, row = await graph_retriever._replay(reader, raw, f, cid_s, iid_s)
+                                if source.index_version_id != iid_s or not source.active:
+                                    continue
+                                loc = row["locator_json"]
+                                loc = json.loads(loc) if isinstance(loc, str) else copy.deepcopy(loc)
+                                items_by_id[source.chunk_id] = {
+                                    "evidence_id": source.chunk_id,
+                                    "chunk_id": source.chunk_id,
+                                    "source_id": source.document_id,
+                                    "source_type": citation_source_type(row["doc_type"], loc),
+                                    "title": row["title"],
+                                    "passage": source.text,
+                                    "source_sha256": source.source_sha256,
+                                    "content_sha256": source.content_hash,
+                                    "source_verified": True,
+                                    "locator": loc,
+                                    "source_url": row["source_url"],
+                                    "score": {"type": "RRF", "value": 1.0},
+                                }
+                            except Exception:
+                                continue
+                        if items_by_id:
+                            pack_tmp = {"items": list(items_by_id.values())}
+                            prepare_evidence(pack_tmp)
+            formatted_lines = [line for line, _ in fact_lines]
+            return list(items_by_id.values()), formatted_lines
+        except Exception as exc:
+            logger.debug("ai_graph_single_shot_fallback (%s)", type(exc).__name__)
+            items_by_id.clear()
+            fact_lines.clear()
+            seen_facts.clear()
 
     relation_batches = (
         ["HOLDS_ROLE"],
@@ -1148,26 +1264,7 @@ async def _collect_graph_bundle(
             eid = it.get("evidence_id")
             if eid and eid not in items_by_id and len(items_by_id) < 3:
                 items_by_id[eid] = it
-        for f in facts or []:
-            key = (f.get("relation_type"), f.get("subject"), f.get("object"), f.get("position"))
-            if key in seen_facts:
-                continue
-            seen_facts.add(key)
-            rtype = f.get("relation_type")
-            yr = f.get("source_report_year") or f.get("event_date") or ""
-            yr_note = f" (nguồn ghi nhận: {yr})" if yr else ""
-            eids = [e for e in (f.get("evidence_ids") or []) if e in items_by_id]
-            if rtype == "HOLDS_ROLE":
-                line = f"- Nhân sự: {f.get('subject')} giữ chức vụ '{f.get('position')}' tại {f.get('object')}{yr_note}"
-            elif rtype == "HAS_SUBSIDIARY":
-                line = f"- Công ty con: {f.get('subject')} có công ty con là {f.get('object')}{yr_note}"
-            elif rtype == "HAS_ASSOCIATE":
-                line = f"- Công ty liên kết: {f.get('subject')} có công ty liên kết là {f.get('object')}{yr_note}"
-            else:
-                line = f"- Sự kiện liên quan: {f.get('object')} — {f.get('subject')}{yr_note}"
-            fact_lines.append((line, eids))
-            if len(fact_lines) >= 35:
-                break
+        _record_facts(facts or [])
 
     formatted_lines = [line for line, _ in fact_lines]
     return list(items_by_id.values()), formatted_lines
@@ -1188,72 +1285,77 @@ async def _collect_price_and_technical_bundle(
     evidence_items: list[dict] = []
     digest_blocks: list[str] = []
 
-    # 1. Exact historical price analytics if the question asks about specific historical dates/ranges/extremes
-    if service.prices is not None:
-        try:
-            exact_price = await asyncio.wait_for(service.prices.answer(question, today, context={"companies": companies}), 8)
-            if exact_price and (exact_price.get("answering") or {}).get("draft"):
-                digest_blocks.append("=== SỐ LIỆU LỊCH SỬ GIÁ TÍNH CHÍNH XÁC TỪ KHO PRICE_BARS ===\n" + exact_price["answering"]["draft"])
-                for it in (exact_price.get("evidence_pack") or {}).get("items") or []:
-                    evidence_items.append(it)
-        except Exception:
-            pass
-
     wants_technical = bool(_TECHNICAL_KEYWORDS_RE.search(_fold(question)))
     quote_only = concise and not wants_technical
 
-    # 2. Market Lookup: use pure QUOTE for short price questions (0 news / 0 BCTC bloat), ANALYSIS for technical/deep turns
-    if service.market is not None:
-        for sym in companies[:2]:
-            lookup_scope = (
-                {
-                    "companies": [sym],
-                    "source_type": "PRICE",
-                    "metric_code": "LAST_PRICE",
-                    "periods": [today.isoformat()],
-                    "_market_request": {"kind": "QUOTE", "day": today.isoformat(), "action": "QUOTE"},
-                }
-                if quote_only
-                else {
-                    "companies": [sym],
-                    "source_type": "MARKET_ANALYSIS",
-                    "metric_code": "LAST_PRICE",
-                    "periods": [today.isoformat()],
-                    "_market_request": {
-                        "kind": "ANALYSIS",
-                        "day": today.isoformat(),
-                        "action": "ANALYSIS",
-                        "focus": "STOCK" if allow_health else "TECHNICAL",
-                    },
-                }
-            )
-            try:
-                mkt = await asyncio.wait_for(service.market.lookup(lookup_scope), 12)
-                pack = (mkt or {}).get("evidence_pack")
-                if pack and pack.get("items"):
-                    prepare_evidence(pack)
-                    for it in pack["items"]:
-                        st = it.get("source_type")
-                        if st == "NEWS" and not allow_news:
-                            continue
-                        if st == "FINANCIAL_HEALTH" and not allow_health:
-                            continue
-                        if not any(e.get("evidence_id") == it.get("evidence_id") for e in evidence_items):
-                            evidence_items.append(it)
-            except Exception as exc:
-                logger.debug("ai_market_lookup_skipped (%s)", type(exc).__name__)
+    async def _run_prices():
+        if service.prices is None:
+            return None
+        return await asyncio.wait_for(service.prices.answer(question, today, context={"companies": companies}), 8)
 
-            # Fallback intraday / stored quote if live quote wasn't in pack
-            has_price = any(it.get("source_type") == "PRICE" for it in evidence_items)
-            if not has_price and service.intraday_reader is not None:
-                try:
-                    bar = await asyncio.wait_for(service.intraday_reader(sym, today=today), 6)
-                    if bar is not None and service.prices is not None and hasattr(service.prices, "format_intraday_quote"):
-                        iq = service.prices.format_intraday_quote(bar)
-                        if (iq.get("answering") or {}).get("draft"):
-                            digest_blocks.append(f"=== GIÁ TRONG PHIÊN ({sym}) ===\n" + iq["answering"]["draft"])
-                except Exception:
-                    pass
+    async def _run_market(sym: str):
+        lookup_scope = (
+            {
+                "companies": [sym],
+                "source_type": "PRICE",
+                "metric_code": "LAST_PRICE",
+                "periods": [today.isoformat()],
+                "_market_request": {"kind": "QUOTE", "day": today.isoformat(), "action": "QUOTE"},
+            }
+            if quote_only
+            else {
+                "companies": [sym],
+                "source_type": "MARKET_ANALYSIS",
+                "metric_code": "LAST_PRICE",
+                "periods": [today.isoformat()],
+                "_market_request": {
+                    "kind": "ANALYSIS",
+                    "day": today.isoformat(),
+                    "action": "ANALYSIS",
+                    "focus": "STOCK" if allow_health else "TECHNICAL",
+                },
+            }
+        )
+        return await asyncio.wait_for(service.market.lookup(lookup_scope), 12)
+
+    market_syms = companies[:2] if service.market is not None else []
+    price_res, *mkt_results = await asyncio.gather(
+        _run_prices(),
+        *(_run_market(sym) for sym in market_syms),
+        return_exceptions=True,
+    )
+
+    if isinstance(price_res, dict) and (price_res.get("answering") or {}).get("draft"):
+        digest_blocks.append("=== SỐ LIỆU LỊCH SỬ GIÁ TÍNH CHÍNH XÁC TỪ KHO PRICE_BARS ===\n" + price_res["answering"]["draft"])
+        for it in (price_res.get("evidence_pack") or {}).get("items") or []:
+            evidence_items.append(it)
+
+    for sym, mkt in zip(market_syms, mkt_results):
+        if isinstance(mkt, Exception):
+            logger.debug("ai_market_lookup_skipped (%s)", type(mkt).__name__)
+        else:
+            pack = (mkt or {}).get("evidence_pack")
+            if pack and pack.get("items"):
+                prepare_evidence(pack)
+                for it in pack["items"]:
+                    st = it.get("source_type")
+                    if st == "NEWS" and not allow_news:
+                        continue
+                    if st == "FINANCIAL_HEALTH" and not allow_health:
+                        continue
+                    if not any(e.get("evidence_id") == it.get("evidence_id") for e in evidence_items):
+                        evidence_items.append(it)
+
+        has_price = any(it.get("source_type") == "PRICE" for it in evidence_items)
+        if not has_price and service.intraday_reader is not None:
+            try:
+                bar = await asyncio.wait_for(service.intraday_reader(sym, today=today), 6)
+                if bar is not None and service.prices is not None and hasattr(service.prices, "format_intraday_quote"):
+                    iq = service.prices.format_intraday_quote(bar)
+                    if (iq.get("answering") or {}).get("draft"):
+                        digest_blocks.append(f"=== GIÁ TRONG PHIÊN ({sym}) ===\n" + iq["answering"]["draft"])
+            except Exception:
+                pass
 
     return evidence_items, digest_blocks
 
@@ -1327,12 +1429,12 @@ async def _collect_news_bundle(
     except Exception as exc:
         logger.debug("ai_latest_news_skipped (%s)", type(exc).__name__)
 
-    q_search = news_query or question
-    if companies and len(items) < 3 and hasattr(retriever, "retrieve"):
+    q_search = (news_query or "").strip()
+    if companies and not items and (q_search or getattr(retriever, "pool", None) is None) and hasattr(retriever, "retrieve"):
         try:
             pack2 = await asyncio.wait_for(
                 retriever.retrieve(
-                    q_search,
+                    q_search or question,
                     {"companies": companies[:1], "periods": [None], "source_type": "NEWS"},
                 ),
                 10,
@@ -1352,9 +1454,65 @@ async def _collect_news_bundle(
 
 async def _collect_profile_bundle(service, companies: list[str]) -> list[dict]:
     retriever = service.retriever
-    if not companies or not hasattr(retriever, "retrieve"):
+    if not companies:
         return []
-    items: list[dict] = []
+    pool = getattr(retriever, "pool", None)
+    if pool is not None and getattr(retriever, "corpus_version_id", None):
+        try:
+            corpus = await retriever._corpus()
+            cid = uuid.UUID(str(retriever.corpus_version_id))
+            iid = uuid.UUID(str(corpus["index_version_id"]))
+            items: list[dict] = []
+            async with pool.acquire() as conn:
+                async with conn.transaction(readonly=True, isolation="repeatable_read"):
+                    rows = await conn.fetch(
+                        """
+                        SELECT DISTINCT ON (coalesce(c.symbol, t.locator_json->>'symbol'))
+                               t.chunk_id::text, t.document_id::text, t.index_version_id::text,
+                               t.chunk_index, t.token_count, t.content_hash, t.locator_json,
+                               i.chunker_version, d.title, d.source_url, d.sha256 AS source_sha256
+                        FROM text_chunks t
+                        JOIN documents d USING(document_id)
+                        JOIN index_versions i USING(index_version_id)
+                        JOIN corpus_documents cd ON cd.document_id=d.document_id AND cd.document_hash=d.sha256
+                        LEFT JOIN companies c USING(company_id)
+                        WHERE cd.corpus_version_id=$1 AND t.index_version_id=$2
+                          AND t.superseded_at IS NULL AND d.doc_type='COMPANY_PROFILE'
+                          AND coalesce(c.symbol, t.locator_json->>'symbol') = ANY($3::text[])
+                        ORDER BY coalesce(c.symbol, t.locator_json->>'symbol'), t.chunk_index
+                        """,
+                        cid,
+                        iid,
+                        companies[:2],
+                    )
+                    if rows:
+                        rebuilt = await resolve_result_rows(conn, rows)
+                        for raw_row, rebuilt_row in zip(rows, rebuilt):
+                            loc = rebuilt_row["locator_json"]
+                            if isinstance(loc, str):
+                                loc = json.loads(loc)
+                            items.append(
+                                {
+                                    "evidence_id": rebuilt_row["chunk_id"],
+                                    "chunk_id": rebuilt_row["chunk_id"],
+                                    "source_id": rebuilt_row["document_id"],
+                                    "source_type": "COMPANY_PROFILE",
+                                    "title": raw_row["title"],
+                                    "passage": rebuilt_row["text"],
+                                    "source_url": raw_row["source_url"],
+                                    "source_sha256": str(raw_row["source_sha256"]).strip(),
+                                    "content_sha256": hashlib.sha256(rebuilt_row["text"].encode("utf-8")).hexdigest(),
+                                    "source_verified": True,
+                                    "locator": loc,
+                                    "score": {"type": "RRF", "value": 1.0},
+                                }
+                            )
+            return items
+        except Exception as exc:
+            logger.debug("ai_profile_direct_skipped (%s)", type(exc).__name__)
+    if not hasattr(retriever, "retrieve"):
+        return []
+    items = []
     for sym in companies[:2]:
         try:
             pack = await asyncio.wait_for(
