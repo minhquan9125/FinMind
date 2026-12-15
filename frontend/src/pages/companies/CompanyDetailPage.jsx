@@ -284,9 +284,6 @@ export default function CompanyDetailPage() {
     label: item.label,
   }));
   const periodStatus = verification(selectedFinancial?.status);
-  const visibleCompanySources = (company?.sources || []).filter(
-    (source) => typeof source === "string" && source.trim() && !/entrade/i.test(source),
-  );
   const graphAvailable = Boolean(company);
 
   const newsContent = (
@@ -618,9 +615,6 @@ export default function CompanyDetailPage() {
                                     : ""}
                                   {selectedFinancial.publishedAt
                                     ? ` · Công bố ${new Date(selectedFinancial.publishedAt).toLocaleDateString("vi-VN")}`
-                                    : ""}
-                                  {visibleCompanySources.length
-                                    ? ` · Nguồn số liệu: ${visibleCompanySources.join(", ")}`
                                     : ""}
                                 </span>
                               </div>

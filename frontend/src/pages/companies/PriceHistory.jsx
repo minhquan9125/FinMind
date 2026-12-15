@@ -200,13 +200,11 @@ export default function PriceHistory({ data, variant = "candles", compact = fals
   if (!hasBars) return <EmptyState title="Chưa có nến OHLC hợp lệ để vẽ biểu đồ" />;
 
   const price = value => formatChartPrice(value, unit);
-  const rawSource = latest.source || data.source;
-  const sourceLabel = rawSource && !/entrade/i.test(String(rawSource)) ? String(rawSource) : null;
   const controlClass = "min-h-9 px-2.5 py-1 text-xs";
   return (
     <div className={`price-history ${compact ? "price-history--compact" : ""}`}>
       {!embedded && <p className="text-sm text-slate-700">
-        Dữ liệu đến <time dateTime={latest.date} className="font-semibold">{latest.date}</time> · {statusLabels[latest.status] || "Trạng thái chưa rõ"} · {bars.length} phiên{sourceLabel ? ` · Nguồn: ${sourceLabel}` : ""}
+        Dữ liệu đến <time dateTime={latest.date} className="font-semibold">{latest.date}</time> · {statusLabels[latest.status] || "Trạng thái chưa rõ"} · {bars.length} phiên
       </p>}
       {!compact && <div className="grid gap-3 sm:grid-cols-2">
         <div className="rounded-lg border border-slate-200 bg-slate-50 p-3"><p className="text-sm text-slate-700">Giá đóng cửa gần nhất</p><strong className="text-lg">{price(latest.close)} {priceUnit}</strong></div>
