@@ -766,6 +766,80 @@ def test_double_escaped_newlines_in_llm_json_table_are_unescaped_cleanly():
     assert len(citations) == 1
 
 
+def test_shareholder_query_never_misroutes_to_price_and_collects_owns_shares_facts():
+    from src.b1_answering.core.policy import Budget
+    from src.retrieval_orchestration.ai_orchestrator import _collect_graph_bundle, plan_turn_with_ai
+
+    limits = Limits.load()
+    provider = MockAIProvider(
+        limits,
+        [
+            {
+                "intent": "PRICE_AND_TECHNICAL",
+                "response_depth": "CONCISE",
+                "companies": ["FPT"],
+                "periods": [],
+                "sources": ["PRICE_AND_INDICATORS"],
+                "metric_focus": "ALL",
+                "bctn_query": "",
+                "news_query": "",
+                "person_name": "",
+                "out_of_scope_kind": "NONE",
+                "clarify_question": "",
+            }
+        ],
+    )
+    plan = asyncio.run(
+        plan_turn_with_ai(
+            "cổ đông của fpt thì sao",
+            {"companies": ["BID"], "source_type": "MARKET_ANALYSIS"},
+            provider=provider,
+            limits=limits,
+            budget=Budget(limits),
+            today=date(2026, 12, 16),
+            trace=[],
+        )
+    )
+    assert plan is not None
+    assert plan["intent"] == "ORG_AND_GRAPH"
+    assert plan["companies"] == ["FPT"]
+    assert set(plan["sources"]) == {"GRAPH", "BCTN"}
+
+    retriever = StubRetriever()
+
+    class ShareholderGraphRetriever(StubGraphRetriever):
+        async def retrieve(self, scope):
+            return {"items": [self.retriever.bctn_item]}, [
+                {
+                    "relation_type": "OWNS_SHARES",
+                    "subject": "Trương Gia Bình",
+                    "object": "Công ty Cổ phần FPT",
+                    "event_date": "2026-11-23",
+                    "evidence_ids": [self.retriever.bctn_item["evidence_id"]],
+                },
+                {
+                    "relation_type": "COOPERATES_WITH",
+                    "subject": "Công ty Cổ phần FPT",
+                    "object": "Tập đoàn NVIDIA",
+                    "event_date": "2024-04-23",
+                    "evidence_ids": [],
+                },
+            ]
+
+    service = LiveResearchService(
+        retriever,
+        provider=provider,
+        limits=limits,
+        hybrid_router=StubHybridRouter(ShareholderGraphRetriever(retriever)),
+        ai_first=True,
+    )
+    _, lines = asyncio.run(_collect_graph_bundle(service, ["FPT"], ""))
+    joined = "\n".join(lines)
+    assert "Cổ đông / Sở hữu cổ phần: Trương Gia Bình sở hữu cổ phần tại Công ty Cổ phần FPT" in joined
+    assert "Hợp tác chiến lược: Công ty Cổ phần FPT hợp tác với Tập đoàn NVIDIA" in joined
+
+
+
 
 
 

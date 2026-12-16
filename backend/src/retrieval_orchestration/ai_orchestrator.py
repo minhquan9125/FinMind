@@ -123,7 +123,7 @@ PLANNER_SYSTEM_PROMPT = (
     "4. PHÂN LOẠI `intent` & CHỌN `sources`:\n"
     "   - `FINANCIAL_DEEP`: doanh thu, lợi nhuận, chi phí, tài sản, nợ, vốn chủ, dòng tiền, ROE/ROA/EPS/NIM. (`CONCISE`: `['BCTC_DB']`; `STANDARD`/`DEEP`: `['BCTC_DB', 'FINANCIAL_HEALTH', 'BCTN']`).\n"
     "   - `SEGMENT_OR_REPORT`: doanh thu/lợi nhuận đến từ mảng nào, cơ cấu theo khối/thị trường, thuyết minh, chiến lược, kế hoạch, rủi ro. (`sources=['BCTN', 'BCTC_DB']`, viết `bctn_query` sát chủ đề).\n"
-    "   - `ORG_AND_GRAPH`: cơ cấu tổ chức, HĐQT, chủ tịch, TGĐ, cổ đông, công ty con/liên kết. (`sources=['GRAPH', 'BCTN']`).\n"
+    "   - `ORG_AND_GRAPH`: cơ cấu tổ chức, HĐQT, ban lãnh đạo, chủ tịch, TGĐ, cổ đông / sở hữu cổ phần, công ty con/liên kết, đối tác chiến lược (KHÔNG nhầm với giá cổ phiếu!). (`sources=['GRAPH', 'BCTN']`).\n"
     "   - `PRICE_AND_TECHNICAL`: giá cổ phiếu (`CONCISE`: `['PRICE_AND_INDICATORS']`) hoặc phân tích giá / kỹ thuật RSI, SMA, MACD, xu hướng (`STANDARD`/`DEEP`: `['PRICE_AND_INDICATORS', 'NEWS']`).\n"
     "   - `NEWS_AND_EVENTS`: tin tức, sự kiện doanh nghiệp/thị trường. (`CONCISE`: `['NEWS']`; `STANDARD`/`DEEP`: `['NEWS', 'PRICE_AND_INDICATORS']`).\n"
     "   - `COMPANY_OVERVIEW`: giới thiệu/tóm tắt tổng quan công ty hoặc câu gộp nhiều mảng.\n"
@@ -596,6 +596,13 @@ async def plan_turn_with_ai(
     ):
         if re.search(r"\b(?:ai|nhan su|lanh dao|hdqt|cong ty con|mang|thanh phan)\b", folded_q):
             intent = "ORG_AND_GRAPH"
+
+    # 4. Never misroute explicit shareholder / leadership / subsidiary / partner queries to stock price or BCTC!
+    if intent in ("PRICE_AND_TECHNICAL", "FINANCIAL_DEEP") and re.search(
+        r"\b(?:co dong|so huu co phan|ban lanh dao|lanh dao|hdqt|hoi dong quan tri|chu tich|tong giam doc|cong ty con|cong ty lien ket|doi tac)\b",
+        folded_q,
+    ) and not re.search(r"\b(?:gia|thi gia|co tuc|eps|p/e|rsi|sma|macd|khoi luong|von hoa)\b", folded_q):
+        intent = "ORG_AND_GRAPH"
 
     companies = (
         []
@@ -1116,6 +1123,16 @@ async def _collect_graph_bundle(
     seen_facts: set[tuple] = set()
 
     def _record_facts(facts_list: list[dict]):
+        per_type_caps = {
+            "OWNS_SHARES": 15,
+            "HOLDS_ROLE": 15,
+            "HAS_SUBSIDIARY": 10,
+            "HAS_ASSOCIATE": 6,
+            "COOPERATES_WITH": 5,
+            "INVOLVES": 6,
+        }
+        buckets: dict[str, list[tuple[str, list[str]]]] = {k: [] for k in per_type_caps}
+        other_bucket: list[tuple[str, list[str]]] = []
         for f in facts_list or []:
             key = (f.get("relation_type"), f.get("subject"), f.get("object"), f.get("position"))
             if key in seen_facts:
@@ -1127,18 +1144,42 @@ async def _collect_graph_bundle(
             eids = [e for e in (f.get("evidence_ids") or []) if e in items_by_id]
             if rtype == "HOLDS_ROLE":
                 line = f"- Nhân sự: {f.get('subject')} giữ chức vụ '{f.get('position')}' tại {f.get('object')}{yr_note}"
+            elif rtype == "OWNS_SHARES":
+                line = f"- Cổ đông / Sở hữu cổ phần: {f.get('subject')} sở hữu cổ phần tại {f.get('object')}{yr_note}"
             elif rtype == "HAS_SUBSIDIARY":
                 line = f"- Công ty con: {f.get('subject')} có công ty con là {f.get('object')}{yr_note}"
             elif rtype == "HAS_ASSOCIATE":
                 line = f"- Công ty liên kết: {f.get('subject')} có công ty liên kết là {f.get('object')}{yr_note}"
+            elif rtype == "COOPERATES_WITH":
+                line = f"- Hợp tác chiến lược: {f.get('subject')} hợp tác với {f.get('object')}{yr_note}"
             else:
                 line = f"- Sự kiện liên quan: {f.get('object')} — {f.get('subject')}{yr_note}"
-            fact_lines.append((line, eids))
-            if len(fact_lines) >= 35:
-                break
+            target = buckets.get(rtype)
+            if target is not None:
+                if len(target) < per_type_caps[rtype]:
+                    target.append((line, eids))
+            elif len(other_bucket) < 6:
+                other_bucket.append((line, eids))
+        for rt in ("OWNS_SHARES", "HOLDS_ROLE", "HAS_SUBSIDIARY", "HAS_ASSOCIATE", "COOPERATES_WITH", "INVOLVES"):
+            for entry in buckets[rt]:
+                if len(fact_lines) >= 55:
+                    return
+                fact_lines.append(entry)
+        for entry in other_bucket:
+            if len(fact_lines) >= 55:
+                return
+            fact_lines.append(entry)
 
     ret_obj = getattr(graph_retriever, "retriever", None)
     pool = getattr(ret_obj, "pool", None)
+    all_graph_types = [
+        "OWNS_SHARES",
+        "HOLDS_ROLE",
+        "HAS_SUBSIDIARY",
+        "HAS_ASSOCIATE",
+        "COOPERATES_WITH",
+        "INVOLVES",
+    ]
     if pool is not None and hasattr(graph_retriever, "_query") and hasattr(graph_retriever, "_replay"):
         try:
             from ..graph_review.sources import PostgresSourceReader
@@ -1151,7 +1192,7 @@ async def _collect_graph_bundle(
             combined_scope = SessionScope(
                 companies=tuple(companies[:2]),
                 person_name=person_name or None,
-                relation_types=["HOLDS_ROLE", "HAS_SUBSIDIARY", "HAS_ASSOCIATE", "INVOLVES"],
+                relation_types=list(all_graph_types),
                 periods=["LATEST_AVAILABLE_PERIOD"],
             )
             facts = await asyncio.wait_for(
@@ -1167,7 +1208,7 @@ async def _collect_graph_bundle(
             for f in facts or []:
                 if f.get("evidence"):
                     by_type.setdefault(str(f.get("relation_type") or ""), []).append(f)
-            for rt in ("HOLDS_ROLE", "HAS_SUBSIDIARY", "HAS_ASSOCIATE", "INVOLVES"):
+            for rt in ("OWNS_SHARES", "HOLDS_ROLE", "HAS_SUBSIDIARY", "HAS_ASSOCIATE", "COOPERATES_WITH", "INVOLVES"):
                 for f in by_type.get(rt, []):
                     raw = f["evidence"][0]
                     chk = raw.get("chunk_id")
@@ -1235,6 +1276,7 @@ async def _collect_graph_bundle(
             seen_facts.clear()
 
     relation_batches = (
+        ["OWNS_SHARES", "COOPERATES_WITH"],
         ["HOLDS_ROLE"],
         ["HAS_SUBSIDIARY", "HAS_ASSOCIATE"],
         ["INVOLVES"],
