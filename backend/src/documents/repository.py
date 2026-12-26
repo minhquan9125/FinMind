@@ -41,7 +41,10 @@ async def resolve_result_rows(conn, rows, *, preview_source_changed=False, sourc
         except (TypeError, ValueError) as exc:
             raise ReconstructionError('INVALID_LOCATOR', 'Invalid stored locator') from exc
         row['locator_json'] = locator
-        if 'admin_news_snapshot' in locator:
+        if 'h80_snapshot' in locator:
+            from .evaluation_snapshot import resolve_snapshot
+            row['text'] = await resolve_snapshot(conn, locator, row['content_hash'], sources)
+        elif 'admin_news_snapshot' in locator:
             from .admin_news_index import resolve_snapshot
             row['text'] = await resolve_snapshot(conn, locator, row['content_hash'].strip(), source_cache=sources)
         elif 'reconstruction' in locator:
@@ -171,7 +174,7 @@ async def get_corpus_index(pool, corpus_version_id):
             row = await conn.fetchrow(
                 '''SELECT cv.corpus_version_id::text, cv.index_version_id::text,
                           cv.status AS corpus_status, iv.status AS index_status,
-                          iv.embedding_model
+                          iv.embedding_model, cv.manifest_sha256
                    FROM public.corpus_versions cv
                    JOIN public.index_versions iv USING(index_version_id)
                    WHERE cv.corpus_version_id=$1::uuid''',

@@ -14,7 +14,9 @@ async def prefetch_source_rows(conn, rows, cache):
     for row in rows:
         locator = row.get('locator_json') or {}
         if isinstance(locator, str): locator = json.loads(locator)
-        if 'admin_news_snapshot' in locator:
+        if 'h80_snapshot' in locator:
+            payload_ids.add(uuid.UUID(locator['h80_snapshot']['payload_id']))
+        elif 'admin_news_snapshot' in locator:
             payload_ids.add(uuid.UUID(locator['admin_news_snapshot']['payload_id']))
         elif 'reconstruction' in locator and (
                 row.get('chunker_version') == 'shared-source-v1' or

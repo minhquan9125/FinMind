@@ -56,16 +56,18 @@ function RunDetail({ run }) {
 
 export default function AdminEvaluationPage() {
   const [questions, setQuestions] = useState(null), [runs, setRuns] = useState([]), [selectedRun, setSelectedRun] = useState(null), [runId, setRunId] = useState(null);
+  const [dataset, setDataset] = useState("golden40"), [mode, setMode] = useState("B0");
   const [picked, setPicked] = useState([]), [filters, setFilters] = useState({ category: "", verifiedOnly: false, text: "" });
   const [error, setError] = useState(""), [message, setMessage] = useState(""), [busy, setBusy] = useState(false), [retry, setRetry] = useState(0);
 
   useEffect(() => {
     const abort = new AbortController(); setError("");
-    staleFirst("admin/evaluation", () => Promise.all([getOperations("/evaluation/questions", abort.signal), getOperations("/evaluation/runs", abort.signal)]),
+    const path = dataset === "h80" ? "/evaluation/questions?dataset=h80" : "/evaluation/questions";
+    staleFirst(`admin/evaluation/${dataset}`, () => Promise.all([getOperations(path, abort.signal), getOperations("/evaluation/runs", abort.signal)]),
       ([q, r]) => { if (!abort.signal.aborted) { setQuestions(q); setRuns(r.items); setRunId(id => id || r.items[0]?.id || null); } })
       .catch(e => { if (!abort.signal.aborted) setError(e.message); });
     return () => abort.abort();
-  }, [retry]);
+  }, [retry, dataset]);
 
   const active = runs.find(run => run.status === "RUNNING");
   useEffect(() => {
@@ -87,13 +89,22 @@ export default function AdminEvaluationPage() {
   const toggle = id => setPicked(list => list.includes(id) ? list.filter(x => x !== id) : [...list, id]);
 
   async function start() {
-    if (!window.confirm(estimateNote(picked.length))) return;
+    if (!window.confirm(dataset === "h80" ? `Chạy ${mode} trên ${picked.length} câu H01–H80 qua FinMind?` : estimateNote(picked.length))) return;
     setBusy(true); setError(""); setMessage("");
     try {
-      const result = await send("/runs", "POST", { question_ids: picked });
+      const result = await send("/runs", "POST", dataset === "h80" ? { dataset, mode, question_ids: picked } : { question_ids: picked });
       setMessage(`Đã bắt đầu chạy ${result.total} câu. Kết quả hiện dần bên dưới.`); setRunId(result.run_id); setPicked([]); setRetry(v => v + 1);
     } catch (e) { setError(e.message); }
     finally { setBusy(false); }
+  }
+  function saveLog(run) {
+    const lines = (run.results || []).map(row => JSON.stringify({ run_id: run.id, evaluation: run.summary?.evaluation, ...row }));
+    const url = URL.createObjectURL(new Blob([lines.join("\n") + "\n"], { type: "application/x-ndjson" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `finmind-evaluation-${run.id}.jsonl`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
   async function stop(id) {
     setBusy(true); setError("");
@@ -108,13 +119,23 @@ export default function AdminEvaluationPage() {
       <h1 className="text-xl font-semibold">Đánh giá chất lượng Chat</h1>
       <p className="text-sm text-slate-500">Chạy bộ câu hỏi chuẩn qua Chat thật và chấm tự động theo số liệu, ngày và mã trong đáp án chuẩn. Điểm chỉ để xem nhanh, không thay cho việc đọc câu trả lời; câu không có số liệu để so được đánh dấu "Cần người xem".</p>
     </header>
+    <div className="flex flex-wrap gap-4 text-sm">
+      <label>Bộ câu hỏi<select className="mt-1 block rounded border p-2" value={dataset} onChange={e => {
+        setDataset(e.target.value); setQuestions(null); setPicked([]); setFilters({ category: "", verifiedOnly: false, text: "" });
+      }}><option value="golden40">Golden40</option><option value="h80">H01–H80</option></select></label>
+      {dataset === "h80" && <label>Cấu hình<select className="mt-1 block rounded border p-2" value={mode}
+        onChange={e => setMode(e.target.value)}><option value="B0">B0 · Véc tơ</option><option value="B1">B1 · Thêm dữ kiện</option>
+        <option value="B2">B2 · Thêm đồ thị</option><option value="B3">B3 · Thêm xác minh</option></select></label>}
+    </div>
+    {dataset === "h80" && questions?.available && !questions.modes?.length &&
+      <p role="status" className="text-sm text-slate-600">Hệ thống chưa cấu hình bộ dữ liệu, chỉ mục và phiên đồ thị cho H01–H80.</p>}
     {error && <ErrorState title={questions ? "Không thể thực hiện thao tác" : "Không thể tải dữ liệu"} message={error} onRetry={() => setRetry(v => v + 1)} />}
     {message && <p role="status" className="rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900">{message}</p>}
     {!questions && !error && <Skeleton rows={6} />}
     {questions && !questions.available && <EmptyState title="Chưa có bộ câu hỏi chuẩn" description="Không tìm thấy file bộ câu hỏi chuẩn ở thư mục gốc dự án." />}
     {questions?.available && <Card title={`Chọn câu hỏi (${picked.length}/${items.length})`}
-      description="Mỗi câu là một lượt Chat thật và tính vào hạn mức Gemini. Nên chạy vài câu trước."
-      action={<Button disabled={busy || !canStart(picked, runs)} onClick={start}>{active ? "Đang có lần chạy khác" : `Chạy ${picked.length} câu`}</Button>}>
+      description="Mỗi câu là một lượt Chat thật và tính vào hạn mức mô hình."
+      action={<Button disabled={busy || !canStart(picked, runs) || (dataset === "h80" && !questions.modes?.includes(mode))} onClick={start}>{active ? "Đang có lần chạy khác" : `Chạy ${picked.length} câu`}</Button>}>
       <div className="mb-3 flex flex-wrap items-end gap-3 text-sm">
         <label>Nhóm<select className="mt-1 block rounded border p-2" value={filters.category} onChange={e => setFilters(f => ({ ...f, category: e.target.value }))}><option value="">Tất cả</option>{categories(items).map(c => <option key={c} value={c}>{c}</option>)}</select></label>
         <label>Tìm<input className="mt-1 block rounded border p-2" placeholder="Mã hoặc từ khóa" value={filters.text} onChange={e => setFilters(f => ({ ...f, text: e.target.value }))} /></label>
@@ -134,12 +155,13 @@ export default function AdminEvaluationPage() {
         {!runs.length ? <p className="text-sm text-slate-500">Chưa có lần chạy nào.</p> : <ul className="space-y-2">{runs.map(run => <li key={run.id}>
           <button type="button" onClick={() => setRunId(run.id)} aria-current={runId === run.id ? "true" : undefined} className={`w-full rounded-lg border p-3 text-left text-sm hover:bg-slate-50 ${runId === run.id ? "border-blue-500 bg-blue-50" : ""}`}>
             <span className="flex items-center justify-between gap-2"><span>{localTime(run.created_at)}</span><StatusBadge tone={run.status === "RUNNING" ? "warning" : run.status === "COMPLETED" ? "success" : "neutral"}>{runStatusLabel(run.status)}</StatusBadge></span>
-            <span className="mt-1 block text-slate-600">{run.status === "RUNNING" ? `${run.done}/${run.total} câu` : runSummaryText(run)}</span>
+            <span className="mt-1 block text-slate-600">{run.summary?.evaluation?.mode && `${run.summary.evaluation.mode} · `}{run.status === "RUNNING" ? `${run.done}/${run.total} câu` : runSummaryText(run)}</span>
             {run.status === "RUNNING" && <progress className="mt-2 w-full" max="100" value={progress(run)} />}
           </button></li>)}</ul>}
       </section>
       <div className="space-y-3">{selectedRun ? <>
         <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-semibold">Lần chạy {localTime(selectedRun.created_at)}</h2><p className="text-xs text-slate-500">{runStatusLabel(selectedRun.status)} · {selectedRun.done}/{selectedRun.total} câu</p></div>
+          {selectedRun.summary?.evaluation && selectedRun.results?.length > 0 && <Button variant="secondary" onClick={() => saveLog(selectedRun)}>Tải log JSONL</Button>}
           {selectedRun.status === "RUNNING" && <Button variant="secondary" disabled={busy} onClick={() => stop(selectedRun.id)}>Dừng lần chạy</Button>}</div>
         <RunDetail run={selectedRun} /></> : <EmptyState title="Chưa chọn lần chạy" description="Chọn câu hỏi rồi bấm Chạy, hoặc chọn một lần chạy ở bên trái." />}</div>
     </div>}

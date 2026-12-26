@@ -54,6 +54,10 @@ const ERRORS = {
   EVALUATION_UNKNOWN_QUESTION: "Có câu hỏi không còn trong bộ câu hỏi chuẩn. Tải lại trang.",
   EVALUATION_SET_NOT_FOUND: "Không tìm thấy file bộ câu hỏi chuẩn trên máy chủ.",
   EVALUATION_ENGINE_UNAVAILABLE: "Chat thật chưa sẵn sàng (chưa bật chế độ LIVE hoặc backend đang khởi động).",
+  EVALUATION_PROFILE_UNAVAILABLE: "Luồng Đánh giá H01–H80 chưa sẵn sàng.",
+  EVALUATION_HOLDOUT_INVALID: "Bộ H01–H80 trên máy chủ bị thiếu câu hoặc không đúng định dạng.",
+  EVALUATION_CORPUS_MISMATCH: "Corpus hoặc chỉ mục khác phiên bản đã khóa.",
+  GRAPH_PIN_MISMATCH: "Phiên đồ thị chưa sẵn sàng hoặc khác corpus đã khóa.",
   EVALUATION_NOT_RUNNING: "Lần chạy này đã kết thúc.",
   EVALUATION_NOT_FOUND: "Không tìm thấy lần chạy này.",
 };

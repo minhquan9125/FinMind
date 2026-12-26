@@ -12,6 +12,10 @@ from pathlib import Path
 
 GOLDEN_FILE = 'bo cau hoi cua huyen 40 cau.md'
 FALLBACK_FILE = 'Golden_TestSet_Lo1_Lo2_TinTuc_GiaCoPhieu.md'
+HOLDOUT_FILE = 'FinMind_Holdout80_CauHoi_DapAn_Nguon.md'
+_HOLDOUT_HEADING = re.compile(r'^### (H\d{2}) · ([^\n]+)$', re.M)
+_HOLDOUT_FIELD = re.compile(r'^- \*\*(Câu hỏi|Kỳ vọng|Đáp án|Nguồn)\*\* — ([^\n]+)$', re.M)
+_HOLDOUT_COLUMNS = {'Câu hỏi': 'question', 'Kỳ vọng': 'expected_behavior', 'Đáp án': 'expected', 'Nguồn': 'source'}
 
 _HEAD = re.compile(r'^### (Q\d+)[ \t]*(?:[—-][ \t]*)?(.*)$', re.M)
 _QUESTION = re.compile(r'^\s*(?:-\s*)?\*\*Câu hỏi[^*\n]*\*\*:?\s*(.+)$', re.M)
@@ -59,3 +63,30 @@ def golden_path(root=None):
 def load_golden(root=None):
     path = golden_path(root)
     return parse_golden(path.read_text(encoding='utf-8')) if path else []
+
+
+def load_holdout(root=None):
+    """Read the private evaluation set and reject incomplete or ambiguous versions."""
+    if root is None:
+        from ..core.config import get_settings
+        root = get_settings().admin_ingestion_directory / 'evaluation-h80'
+    path = Path(root) / HOLDOUT_FILE
+    if not path.is_file():
+        return []
+    text = path.read_text(encoding='utf-8')
+    headings = list(_HOLDOUT_HEADING.finditer(text))
+    if [match[1] for match in headings] != [f'H{i:02d}' for i in range(1, 81)]:
+        raise ValueError('EVALUATION_HOLDOUT_INVALID')
+    items = []
+    for i, head in enumerate(headings):
+        end = headings[i + 1].start() if i + 1 < len(headings) else len(text)
+        block = re.split(r'\n## ', text[head.end():end], maxsplit=1)[0]
+        fields = _HOLDOUT_FIELD.findall(block)
+        sources = [value.strip() for name, value in fields if name == 'Nguồn']
+        single = [(name, value.strip()) for name, value in fields if name != 'Nguồn']
+        data = {_HOLDOUT_COLUMNS[name]: value for name, value in single}
+        if len(single) != 3 or len(data) != 3 or not all(data.values()) or not sources or not all(sources):
+            raise ValueError('EVALUATION_HOLDOUT_INVALID')
+        items.append({'id': head[1], 'label': head[2], 'category': head[2], 'verified': False,
+                      'source': '\n'.join(sources), **data})
+    return items

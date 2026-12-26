@@ -661,23 +661,46 @@ async def update_retrieval_config(payload: RetrievalConfigUpdate, principal=Depe
 
 class EvaluationRun(BaseModel):
     model_config = ConfigDict(extra='forbid')
-    question_ids: list[str] = Field(min_length=1, max_length=40)
+    question_ids: list[str] = Field(min_length=1, max_length=80)
+    dataset: Literal['golden40', 'h80'] = 'golden40'
+    mode: Literal['B0', 'B1', 'B2', 'B3'] | None = None
+
+    @model_validator(mode='after')
+    def dataset_and_mode(self):
+        if self.dataset == 'golden40' and (self.mode is not None or len(self.question_ids) > 40):
+            raise ValueError('Golden40 uses the current chat configuration and at most 40 questions.')
+        if self.dataset == 'h80' and self.mode is None:
+            raise ValueError('H80 requires a B0–B3 configuration.')
+        return self
+
+
+async def _evaluation_items(dataset):
+    from ...documents.evaluation_set import load_golden, load_holdout
+    try:
+        if dataset == 'h80':
+            return await run_in_threadpool(load_holdout, get_settings().admin_ingestion_directory / 'evaluation-h80')
+        return await run_in_threadpool(load_golden)
+    except (ValueError, UnicodeError):
+        raise HTTPException(503, detail='EVALUATION_HOLDOUT_INVALID') from None
 
 
 @router.get('/evaluation/questions', dependencies=[Depends(eval_access)])
-async def evaluation_questions():
-    from ...documents.evaluation_set import load_golden
-    items = await run_in_threadpool(load_golden)
-    return {'items': items, 'available': bool(items)}
+async def evaluation_questions(dataset: Literal['golden40', 'h80'] = 'golden40'):
+    items = await _evaluation_items(dataset)
+    result = {'items': items, 'available': bool(items)}
+    if dataset == 'h80':
+        from ...documents.evaluation_profile import MODES, configured
+        result['modes'] = MODES if configured(get_settings()) else ()
+    return result
 
 
 @router.post('/evaluation/runs', status_code=202)
 async def start_evaluation(payload: EvaluationRun, tasks: BackgroundTasks, principal=Depends(eval_access)):
     """Ask the chosen golden questions through the live chat. Each one is a real chat request."""
     from ...documents.evaluation_runner import EvaluationStore, run_evaluation
-    from ...documents.evaluation_set import load_golden
     from .research_chat import get_store
-    golden = {item['id']: item for item in await run_in_threadpool(load_golden)}
+    item_list = await _evaluation_items(payload.dataset)
+    golden = {item['id']: item for item in item_list}
     chosen = list(dict.fromkeys(payload.question_ids))
     if not golden: raise HTTPException(404, detail='EVALUATION_SET_NOT_FOUND')
     if any(qid not in golden for qid in chosen): raise HTTPException(422, detail='EVALUATION_UNKNOWN_QUESTION')
@@ -686,13 +709,24 @@ async def start_evaluation(payload: EvaluationRun, tasks: BackgroundTasks, princ
     except Exception:
         raise HTTPException(503, detail='EVALUATION_ENGINE_UNAVAILABLE') from None
     if engine is None: raise HTTPException(503, detail='EVALUATION_ENGINE_UNAVAILABLE')
-    store = EvaluationStore(get_settings().admin_ingestion_directory)
+    settings = get_settings()
+    meta = None
+    if payload.dataset == 'h80':
+        from ...documents.evaluation_profile import build_holdout_evaluation
+        from ...retrieval_orchestration.web_chat_router import GraphChatError
+        try:
+            engine, meta = await build_holdout_evaluation(settings, engine, payload.mode, item_list)
+        except (ValueError, GraphChatError) as exc:
+            raise HTTPException(503, detail=getattr(exc, 'code', str(exc))) from None
+        except Exception:
+            raise HTTPException(503, detail='EVALUATION_PROFILE_UNAVAILABLE') from None
+    store = EvaluationStore(settings.admin_ingestion_directory)
     def _create_and_audit():
-        run_id = store.create(str(principal.user_id), len(chosen))
+        run_id = store.create(str(principal.user_id), len(chosen), evaluation=meta)
         queue().audit(str(principal.user_id), 'EVALUATION_RUN', run_id)
         return run_id
     ident = await run_in_threadpool(lambda: operation(_create_and_audit))
-    tasks.add_task(run_evaluation, store, engine, ident, [golden[qid] for qid in chosen])
+    tasks.add_task(run_evaluation, store, engine, ident, [golden[qid] for qid in chosen], evaluation=meta)
     return {'run_id': ident, 'status': 'RUNNING', 'total': len(chosen)}
 
 

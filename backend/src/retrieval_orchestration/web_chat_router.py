@@ -161,24 +161,39 @@ def append_graph_extract(answer, facts, pack, relation_types):
 
 class Neo4jChatRetriever:
     """Reuse the viewer's READY/read-only contract and WBS06 source replay."""
-    def __init__(self, retriever, reader_factory, ticker_map_factory=None):
+    def __init__(self, retriever, reader_factory, ticker_map_factory=None, *, graph_version_id=None):
         self.retriever = retriever
         self.reader_factory = reader_factory
         self.ticker_map_factory = ticker_map_factory
+        self.graph_version_id = graph_version_id
+
+    def _pinned_versions(self, reader, corpus_id, index_id):
+        versions = [v for v in reader.versions(include_evaluation=True) if v.get('graph_version_id') == self.graph_version_id]
+        if (len(versions) != 1 or versions[0].get('status') != 'READY'
+                or versions[0].get('corpus_id') != corpus_id
+                or versions[0].get('index_version_id') != index_id):
+            raise GraphChatError('GRAPH_PIN_MISMATCH')
+        return versions
+
+    async def check_pin(self, corpus_id, index_id):
+        await asyncio.to_thread(lambda: self._pinned_versions(self.reader_factory(), corpus_id, index_id))
 
     def _query(self, scope, corpus_id, index_id, earlier_corpora=()):
         reader = self.reader_factory()
+        pinned = getattr(self, 'graph_version_id', None)
         # A graph built for an earlier frozen corpus stays usable after the serving corpus moves on (an admin
         # news run publishes a new corpus): its facts are only used when every source replays in the current one.
-        versions = [v for v in reader.versions() if v['status'] == 'READY'
+        versions = self._pinned_versions(reader, corpus_id, index_id) if pinned else [
+                    v for v in reader.versions() if v['status'] == 'READY'
+                    and not v.get('evaluation_only')
                     and (v.get('serving_scope') == SOURCE_SCOPE
                          or (v.get('corpus_id') == corpus_id and v.get('index_version_id') == index_id)
                          or (v.get('corpus_id') in earlier_corpora and v.get('corpus_id') != corpus_id))]
         concrete_period=any(re.fullmatch(r'\d{4}(?:-Q[1-4])?',p) for p in scope.periods)
         consolidated=[v for v in versions if v.get('source_projection')=='CONSOLIDATED_LATEST_SOURCES']
-        if concrete_period:
+        if not pinned and concrete_period:
             versions=[v for v in versions if v.get('source_projection')!='CONSOLIDATED_LATEST_SOURCES']
-        elif consolidated:
+        elif not pinned and consolidated:
             newest=max(consolidated,key=lambda v:(v.get('published_at') or '',v['graph_version_id']))
             versions=[v for v in versions if v.get('serving_scope')!=SOURCE_SCOPE or v is newest]
         if len(versions) > 8:
@@ -375,7 +390,7 @@ class Neo4jChatRetriever:
     async def retrieve(self, scope):
         corpus = await self.retriever._corpus()
         cid, iid = str(self.retriever.corpus_version_id), str(corpus['index_version_id'])
-        earlier = await self._earlier_corpora(cid)
+        earlier = frozenset() if getattr(self, 'graph_version_id', None) else await self._earlier_corpora(cid)
         facts = await asyncio.to_thread(self._query, scope, cid, iid, earlier)
         items, verified_facts, replayed_sources = {}, [], {}
         async with self.retriever.pool.acquire() as conn:

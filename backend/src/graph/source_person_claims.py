@@ -78,12 +78,21 @@ class SourcePersonClaimStore:
     @staticmethod
     def _write(tx,batch):
         gid=batch['graph_version_id']
+        ev=batch.get('evaluation')
+        scope='H80_EVALUATION_ASSERTIONS' if ev else 'SOURCE_DOCUMENT_ASSERTIONS'
+        contract='official-person-source-claims-v1' if ev else CONTRACT
         row=tx.run('''MERGE (v:SourcePersonGraphVersion {key:$gid})
             ON CREATE SET v.payload_sha256=$sha,v.status='BUILDING',v.contract=$contract,v.created_at=$now,
-                          v.serving_scope='SOURCE_DOCUMENT_ASSERTIONS',v.global_identity_resolved=false
-            SET v.lock=coalesce(v.lock,0)+1 RETURN v.payload_sha256 AS sha,v.status AS status''',
-            gid=gid,sha=batch['payload_sha256'],contract=CONTRACT,now=datetime.now(timezone.utc).isoformat()).single(strict=True)
-        if row['sha']!=batch['payload_sha256']:raise ValueError('Immutable source graph conflict')
+                          v.serving_scope=$scope,v.global_identity_resolved=false,
+                          v.corpus_id=$corpus_id,v.index_version_id=$index_id
+            SET v.lock=coalesce(v.lock,0)+1 RETURN v.payload_sha256 AS sha,v.status AS status,
+              v.serving_scope AS scope,v.corpus_id AS corpus_id,v.index_version_id AS index_id''',
+            gid=gid,sha=batch['payload_sha256'],contract=contract,scope=scope,
+            corpus_id=(ev or {}).get('corpus_id'),index_id=(ev or {}).get('index_id'),
+            now=datetime.now(timezone.utc).isoformat()).single(strict=True)
+        if (row['sha']!=batch['payload_sha256'] or
+                (ev and (row['scope'],row['corpus_id'],row['index_id'])!=(scope,ev['corpus_id'],ev['index_id']))):
+            raise ValueError('Immutable source graph conflict')
         was_ready=row['status']=='READY'
         tx.run('''UNWIND $rows AS row MERGE (p:SourcePersonOccurrence {key:row.key}) ON CREATE SET p+=row''',rows=batch['people']).consume()
         tx.run('''UNWIND $rows AS row MERGE (c:SourcePersonCompany {key:row.key}) ON CREATE SET c+=row''',rows=batch['companies']).consume()

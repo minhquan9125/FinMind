@@ -845,13 +845,16 @@ def analyze_live(text, context=None, *, today=None):
 class DenseEvidenceRetriever:
     """Corpus-bound adapter with dense or independently indexed BM25/RRF retrieval."""
     def __init__(self, pool, embedder, *, corpus_version_id=V4_CORPUS, model_ref=MODEL,
-                 backend='dense', cache_dir=None, corpus_resolver=None):
+                 backend='dense', cache_dir=None, corpus_resolver=None, vector_only=False):
         if backend not in ('dense', 'hybrid'):
             raise ValueError('Unsupported retrieval backend')
+        if vector_only and backend != 'dense':
+            raise ValueError('Vector-only evaluation requires dense retrieval')
         self.pool, self.embedder = pool, embedder
         self.corpus_version_id = str(uuid.UUID(corpus_version_id))
         self.model_ref = model_ref
         self.backend = backend
+        self.vector_only = vector_only
         self.cache_dir = Path(cache_dir) if cache_dir is not None else Path(__file__).resolve().parents[1] / 'vector_retrieval' / '.cache'
         self._hybrid = None
         self._cache_lock = asyncio.Lock()
@@ -1272,8 +1275,10 @@ class DenseEvidenceRetriever:
                     )
                 if doc_type == 'ANNUAL_REPORT':
                     from ..vector_retrieval.ranking import rrf
-                    lexical = await self._annual_lexical_rows(search_question, corpus, company, lookup_period)
-                    pair_trace.append(dict(source='BCTN', method='SCOPED_BM25', company=company, period=lookup_period, items=len(lexical)))
+                    lexical = []
+                    if not getattr(self, 'vector_only', False):
+                        lexical = await self._annual_lexical_rows(search_question, corpus, company, lookup_period)
+                        pair_trace.append(dict(source='BCTN', method='SCOPED_BM25', company=company, period=lookup_period, items=len(lexical)))
                     if lexical:
                         members = {row['chunk_id']: dict(row) for row in [*rows, *lexical]}
                         ranked = rrf([(row['chunk_id'], float(row['score'])) for row in rows],
@@ -1281,7 +1286,7 @@ class DenseEvidenceRetriever:
                         rows = [dict(members[r['chunk_id']], score=r['rrf_score'], score_type='RRF') for r in ranked]
                         rows.sort(key=lambda row: not row.get('_phrase_match', False))
                     rows = await self._annual_rows(rows, corpus, company, lookup_period)
-                elif doc_type == 'NEWS':
+                elif doc_type == 'NEWS' and not getattr(self, 'vector_only', False):
                     from ..vector_retrieval.ranking import rrf
                     if scope.get('_admin_source_url'):
                         lexical = await self._news_lexical_rows(search_question, corpus, company, lookup_period,
@@ -1294,7 +1299,7 @@ class DenseEvidenceRetriever:
                         ranked = rrf([(row['chunk_id'], float(row['score'])) for row in rows],
                                      [(row['chunk_id'], float(row['score'])) for row in lexical], limit=20)
                         rows = [dict(members[r['chunk_id']], score=r['rrf_score'], score_type='RRF') for r in ranked]
-                elif doc_type in ('FINANCIAL_STATEMENT', 'COMPANY_PROFILE'):
+                elif doc_type in ('FINANCIAL_STATEMENT', 'COMPANY_PROFILE') and not getattr(self, 'vector_only', False):
                     # A failed top-k window is not evidence of missing data.
                     # Try one independent, bounded lexical search of the same
                     # frozen company/period/source before composing an answer.

@@ -5,9 +5,10 @@ same image works locally and inside Docker Compose without code changes.
 """
 
 from functools import lru_cache
-
+from datetime import date
 from pathlib import Path
 from typing import Literal
+from uuid import UUID
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from pydantic import SecretStr, Field, field_validator
@@ -22,6 +23,14 @@ class Settings(BaseSettings):
     # Only this directory is exposed by the read-only admin job browser.
     admin_jobs_directory: Path = Path(__file__).resolve().parents[3] / 'outputs' / 'wbs16-jobs'
     admin_ingestion_directory: Path = Path(__file__).resolve().parents[3] / 'outputs' / 'admin-ingestion'
+    # H80 uses frozen source versions and is disabled until they are configured.
+    evaluation_corpus_id: UUID | None = None
+    evaluation_index_id: UUID | None = None
+    evaluation_graph_id: UUID | None = None
+    evaluation_manifest_sha256: str | None = Field(default=None, pattern=r'^[a-f0-9]{64}$')
+    evaluation_reference_date: date | None = None
+    evaluation_omniroute_key: SecretStr = SecretStr('')
+    evaluation_request_interval_seconds: float = Field(default=5, ge=1, le=120, allow_inf_nan=False)
     admin_ingest_database_url: SecretStr | None = None
     # Shared admin state. SQLite is an explicit test/offline option only.
     admin_state_backend: Literal['postgres', 'sqlite'] = 'postgres'

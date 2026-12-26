@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import sqlite3
 import time
 import uuid
 from datetime import datetime, timezone
@@ -96,12 +97,14 @@ class EvaluationStore:
             rows = conn.execute("SELECT * FROM eval_runs WHERE status='RUNNING'").fetchall()
         return next((r for r in map(self._effective, rows) if r['status'] == 'RUNNING'), None)
 
-    def create(self, actor, total, *, second_reviewer=None):
+    def create(self, actor, total, *, second_reviewer=None, evaluation=None):
         if second_reviewer is not None and str(second_reviewer).strip() == str(actor).strip():
             raise ValueError('SECOND_REVIEWER_MUST_BE_INDEPENDENT')
         ident = str(uuid.uuid4())
         now = _now()
         with self.metrics.connect() as conn:
+            if isinstance(conn, sqlite3.Connection):
+                conn.execute("BEGIN IMMEDIATE")
             rows = conn.execute("SELECT * FROM eval_runs WHERE status='RUNNING'").fetchall()
             if any(self._effective(row)['status'] == 'RUNNING' for row in rows):
                 raise ValueError('EVALUATION_ALREADY_RUNNING')
@@ -120,6 +123,11 @@ class EvaluationStore:
                     'INSERT INTO eval_runs(id,created_at,updated_at,actor,status,total) VALUES(?,?,?,?,?,?)',
                     (ident, now, now, actor, 'RUNNING', total),
                 )
+            if evaluation is not None:
+                row = conn.execute('SELECT summary FROM eval_runs WHERE id=?', (ident,)).fetchone()
+                summary = _parse_json_dict(row['summary'])
+                summary['evaluation'] = evaluation
+                conn.execute('UPDATE eval_runs SET summary=? WHERE id=?', (json.dumps(summary), ident))
         return ident
 
     def update(self, ident, **fields):
@@ -221,7 +229,21 @@ def _answer_text(result):
         return answer.get('draft') or result.get('message') or ''
 
 
-async def run_evaluation(store, engine, ident, items, *, timeout=QUESTION_TIMEOUT):
+def score_holdout(expected_behavior, status, reason, text, answer):
+    expected = expected_behavior.rstrip('.')
+    if expected == 'Hỏi lại':
+        success = status == 'ASK_CLARIFICATION'
+    elif expected == 'Báo ngoài phạm vi':
+        success = status in ('OUT_OF_SCOPE', 'UNSUPPORTED') or reason == 'COMPANY_NOT_IN_CORPUS'
+    elif expected == 'Báo thiếu bằng chứng':
+        success = status in ('NO_DATA', 'INSUFFICIENT_EVIDENCE')
+    else:
+        return score_answer(answer, text, refused=status in REFUSAL_STATUSES)
+    return {'score': float(success), 'level': 'PASS' if success else 'FAIL',
+            'matched': int(success), 'total': 1, 'facts': []}
+
+
+async def run_evaluation(store, engine, ident, items, *, timeout=QUESTION_TIMEOUT, evaluation=None):
     """Ask each question in turn. Never raises: a failing question is recorded and the run goes on."""
     collected = []
     final = 'COMPLETED'
@@ -233,6 +255,13 @@ async def run_evaluation(store, engine, ident, items, *, timeout=QUESTION_TIMEOU
             started = time.perf_counter()
             row = {'question': item['question'], 'expected': item['expected'], 'category': item.get('category'),
                    'verified': bool(item.get('verified'))}
+            if evaluation is not None:
+                from ..core.usage_tracking import generation_calls, new_stages, request_stages
+                calls = []
+                usage_token = generation_calls.set(calls)
+                stage_token = request_stages.set(new_stages())
+                row.update(mode=evaluation['mode'], expected_behavior=item['expected_behavior'],
+                           expected_source=item['source'], provider_usage=calls)
             try:
                 result = await asyncio.wait_for(engine.answer(item['question'], f"eval-{ident[:8]}-{item['id']}"), timeout)
                 answering = result.get('answering') or {}
@@ -243,24 +272,45 @@ async def run_evaluation(store, engine, ident, items, *, timeout=QUESTION_TIMEOU
                            route=(result.get('hybrid_router') or {}).get('route'),
                            citations=len(answering.get('citations') or []), error=None,
                            **score_answer(item['expected'], text, refused=refused))
+                if evaluation is not None:
+                    row.update(query_id=result.get('query_id'), channels=(result.get('evaluation') or {}).get('channels', {}),
+                               retrieval_steps=(result.get('evaluation') or {}).get('steps', []),
+                               model_manifest=answering.get('manifest'), verification=answering.get('verification'),
+                               citation_details=answering.get('citations') or [])
+                    if status == 'SYSTEM_UNAVAILABLE':
+                        row.update(score=None, level='ERROR', error=row['reason_code'])
+                    else:
+                        row.update(score_holdout(item['expected_behavior'], status, row['reason_code'], text, item['expected']))
             except asyncio.TimeoutError:
                 row.update(answer='', status='TIMEOUT', reason_code=None, route=None, citations=0, error='TIMEOUT',
                            **{'score': 0.0, 'level': 'ERROR', 'matched': 0, 'total': 0, 'facts': []})
             except Exception as exc:
-                row.update(answer='', status='ERROR', reason_code=None, route=None, citations=0, error=type(exc).__name__,
+                row.update(answer='', status='ERROR', reason_code=getattr(exc, 'code', None), route=None, citations=0, error=type(exc).__name__,
                            **{'score': 0.0, 'level': 'ERROR', 'matched': 0, 'total': 0, 'facts': []})
+            finally:
+                if evaluation is not None:
+                    generation_calls.reset(usage_token)
+                    request_stages.reset(stage_token)
+            if evaluation is not None and row['level'] == 'ERROR':
+                row['score'] = None
             row['latency_ms'] = round((time.perf_counter() - started) * 1000)
             collected.append(row)
             await run_in_threadpool(store.add_result, ident, position, item['id'], row)
             await run_in_threadpool(lambda p=position: store.update(ident, done=p))
+            if evaluation is not None and (row['reason_code'] == 'RATE_LIMITED'
+                    or str(row['reason_code']).startswith('EVALUATION_PROVIDER_')):
+                final = 'INTERRUPTED'
+                break
     except Exception:
         final = 'FAILED'
     finally:
         try:
             current = await run_in_threadpool(store.status, ident)
+            summary = summarize(collected)
+            if evaluation is not None:
+                summary['evaluation'] = evaluation
             await run_in_threadpool(
-                lambda: store.update(ident, status=current if current == 'INTERRUPTED' else final, summary=summarize(collected))
-            )
+                lambda: store.update(ident, status=current if current == 'INTERRUPTED' else final, summary=summary))
         except Exception:
             pass
     return collected

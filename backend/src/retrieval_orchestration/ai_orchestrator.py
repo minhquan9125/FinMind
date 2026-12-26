@@ -729,6 +729,7 @@ async def _collect_bctc_db_bundle(
     metric_focus: str,
     *,
     concise: bool = False,
+    exact_periods: bool = False,
 ) -> tuple[list[dict], list[str]]:
     """Fetch multi-section BCTC chunks for requested + YoY periods and compute exact Python Decimal metrics."""
     retriever = service.retriever
@@ -792,12 +793,14 @@ async def _collect_bctc_db_bundle(
                     for req_p in periods:
                         if req_p in available and req_p not in target_periods:
                             target_periods.append(req_p)
-                        elif req_p.endswith("-YEAR"):
+                        elif not exact_periods and req_p.endswith("-YEAR"):
                             # Fallback if annual report not published yet: pick latest quarter of that year
                             yr = req_p[:4]
                             q_matches = [a for a in available if a.startswith(yr + "-Q")]
                             if q_matches and q_matches[0] not in target_periods:
                                 target_periods.append(q_matches[0])
+                if exact_periods and len(target_periods) != len(set(periods)):
+                    continue
                 if not target_periods:
                     # Include BOTH latest period (e.g. 2026-Q3) AND latest full year (e.g. 2025-YEAR)
                     target_periods.append(available[0])
@@ -806,7 +809,7 @@ async def _collect_bctc_db_bundle(
                         target_periods.append(latest_annual)
 
                 query_periods = list(target_periods)
-                for tp in list(target_periods):
+                for tp in ([] if exact_periods else target_periods):
                     prior = _prior_yoy_period(tp)
                     if prior and prior in available and prior not in query_periods:
                         query_periods.append(prior)

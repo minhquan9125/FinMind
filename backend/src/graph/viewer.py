@@ -11,6 +11,7 @@ from .relation_retrieval import RelationRetrieval
 
 NODE_TYPES = ('Company', 'Person', 'Event')
 SOURCE_SCOPE = 'SOURCE_DOCUMENT_ASSERTIONS'
+EVALUATION_SOURCE_SCOPE = 'H80_EVALUATION_ASSERTIONS'
 SOURCE_TYPES = {'HOLDS_ROLE', 'APPOINTS', 'DISMISSES', 'FORMER_ROLE', 'RESIGNS', 'REQUESTS_RESIGNATION'}
 
 
@@ -61,21 +62,25 @@ class GraphViewerReader:
         with self.driver.session(database=self.database, default_access_mode='READ') as session:
             return list(session.run(Query(cypher, timeout=self.timeout_seconds), **params))
 
-    def versions(self):
+    def versions(self, *, include_evaluation=False):
         rows = self._run('''MATCH (v:GraphVersion {status: 'READY'})
             OPTIONAL MATCH ()-[r:GRAPH_RELATION {graph_version_id: v.id}]->()
             RETURN v.id AS graph_version_id, v.status AS status, v.corpus_id AS corpus_id,
                    v.index_version_id AS index_version_id, v.contract_version AS contract_version,
                    count(r) AS relation_count, toString(v.published_at) AS published_at
             ORDER BY v.id''')
-        source = self._run('''MATCH (v:SourcePersonGraphVersion {status:'READY', serving_scope:'SOURCE_DOCUMENT_ASSERTIONS'})
-            WHERE v.contract IN ['person-source-claims-v1','official-person-source-claims-v1']
+        source = self._run('''MATCH (v:SourcePersonGraphVersion {status:'READY'})
+            WHERE v.serving_scope IN ['SOURCE_DOCUMENT_ASSERTIONS','H80_EVALUATION_ASSERTIONS']
+              AND ($include_evaluation OR v.serving_scope='SOURCE_DOCUMENT_ASSERTIONS')
+              AND v.contract IN ['person-source-claims-v1','official-person-source-claims-v1']
             OPTIONAL MATCH ()-[r:SOURCE_PERSON_CLAIM {graph_version_id:v.key}]->()
             WHERE r.source_review_status IN ['APPROVED_IN_SOURCE_REPORT','VERIFIED_EXACT_OFFICIAL_SOURCE']
             RETURN v.key AS graph_version_id, v.status AS status, v.contract AS contract_version,
-                   v.serving_scope AS serving_scope, v.source_projection AS source_projection, count(r) AS relation_count,
-                   null AS corpus_id, null AS index_version_id,
-                   toString(v.published_at) AS published_at ORDER BY v.key''')
+                   CASE WHEN v.serving_scope='H80_EVALUATION_ASSERTIONS' THEN 'SOURCE_DOCUMENT_ASSERTIONS' ELSE v.serving_scope END AS serving_scope,
+                   v.serving_scope='H80_EVALUATION_ASSERTIONS' AS evaluation_only,
+                   v.source_projection AS source_projection, count(r) AS relation_count,
+                   v.corpus_id AS corpus_id, v.index_version_id AS index_version_id,
+                   toString(v.published_at) AS published_at ORDER BY v.key''', include_evaluation=include_evaluation)
         versions = [dict(row) for row in [*rows, *source]]
         def published(row):
             try:
@@ -91,10 +96,11 @@ class GraphViewerReader:
             RETURN v.id AS graph_version_id, v.status AS status, v.corpus_id AS corpus_id,
                    v.index_version_id AS index_version_id''', id=graph_version_id)
         if not rows:
-            rows = self._run('''MATCH (v:SourcePersonGraphVersion {key:$id, serving_scope:'SOURCE_DOCUMENT_ASSERTIONS'})
-                WHERE v.contract IN ['person-source-claims-v1','official-person-source-claims-v1']
-                RETURN v.key AS graph_version_id, v.status AS status, v.serving_scope AS serving_scope,
-                       v.contract AS contract_version, null AS corpus_id, null AS index_version_id''', id=graph_version_id)
+            rows = self._run('''MATCH (v:SourcePersonGraphVersion {key:$id})
+                WHERE v.serving_scope IN ['SOURCE_DOCUMENT_ASSERTIONS','H80_EVALUATION_ASSERTIONS']
+                  AND v.contract IN ['person-source-claims-v1','official-person-source-claims-v1']
+                RETURN v.key AS graph_version_id, v.status AS status, 'SOURCE_DOCUMENT_ASSERTIONS' AS serving_scope,
+                       v.contract AS contract_version, v.corpus_id AS corpus_id, v.index_version_id AS index_version_id''', id=graph_version_id)
             if not rows:
                 raise VersionNotFound(graph_version_id)
         meta = dict(rows[0])
